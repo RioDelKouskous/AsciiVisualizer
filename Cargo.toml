@@ -1,0 +1,10 @@
+[package]
+name = "ascii_visualizer"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+eframe = "0.33"
+crossterm = "0.29"
+rand = "0.9"
+kira = "0.12.6"

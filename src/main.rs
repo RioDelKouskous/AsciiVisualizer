@@ -2,6 +2,7 @@ mod app;
 mod animations;
 mod engine;
 mod audio;
+mod settings;
 
 use eframe::egui;
 

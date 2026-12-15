@@ -1,4 +1,3 @@
-
 pub mod renderer;
 
 #[derive(Clone, Copy)]
@@ -26,5 +25,15 @@ pub trait Animation {
     // Animations can optionally provide graphical glow effects.
     fn glows(&self) -> &[Glow] {
         &[]
+    }
+
+    fn viewport_offset(&self) -> [f32; 2] {
+        [0.0, 0.0]
+    }
+
+    // One-shot event consumed by the app after the animation has updated.
+    // Most animations do not produce thunder, so the default is false.
+    fn take_thunder_event(&mut self) -> bool {
+        false
     }
 }

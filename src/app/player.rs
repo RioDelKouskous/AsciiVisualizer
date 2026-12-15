@@ -45,8 +45,19 @@ pub fn show(
         *accumulator -= FRAME_TIME;
     }
 
+    let offset = animation.viewport_offset();
+
+    let shaken_rect = rect.translate(egui::vec2(
+        offset[0],
+        offset[1],
+    ));
+    
+    let mut render_ui = ui.new_child(
+        egui::UiBuilder::new().max_rect(shaken_rect),
+    );
+    
     renderer::draw(
-        ui,
+        &mut render_ui,
         frame,
         width,
         height,

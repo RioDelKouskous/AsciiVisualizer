@@ -8,6 +8,16 @@ pub mod aurora;
 pub mod nebula;
 pub mod starfall;
 pub mod hollow;
+pub mod singularity;
+pub mod solstice;
+pub mod abyss;
+pub mod metropolis;
+pub mod tempest;
+pub mod reach;
+pub mod bloom;
+pub mod yokai;
+pub mod rooftops;
+pub mod amethyst;
 
 use crate::engine::Animation;
 
@@ -22,6 +32,16 @@ pub enum AnimationKind {
     Nebula,
     Starfall,
     Hollow,
+    Singularity,
+    Solstice,
+    Abyss,
+    Metropolis,
+    Tempest,
+    Reach,
+    Bloom,
+    Yokai,
+    Rooftops,
+    Amethyst,
 }
 
 impl AnimationKind {
@@ -36,6 +56,16 @@ impl AnimationKind {
             Self::Nebula => "Nebula",
             Self::Starfall => "Starfall",
             Self::Hollow => "The Hollow",
+            Self::Singularity => "Singularity",
+            Self::Solstice => "Solstice",
+            Self::Abyss => "Abyss",
+            Self::Metropolis => "Metropolis",
+            Self::Tempest => "Tempest",
+            Self::Reach => "Reach",
+            Self::Bloom => "Bloom",
+            Self::Yokai => "Yokai",
+            Self::Rooftops => "Rooftops",
+            Self::Amethyst => "Amethyst",
         }
     }
 
@@ -50,6 +80,16 @@ impl AnimationKind {
             Self::Nebula => "Deep space and cosmic clouds",
             Self::Starfall => "A shower of falling stars and glowing meteors.",
             Self::Hollow => "An eerie forest of dead trees beneath a crescent moon",
+            Self::Singularity => "A black hole surrounded by a glowing accretion disk",
+            Self::Solstice => "A beautiful pink-orange sunset over a tropical beach",
+            Self::Abyss => "A sight of the underwater creatures",
+            Self::Metropolis => "Huge city which you'll only see it's true form at night",
+            Self::Tempest => "A storm capable of destroying whatever is on it's way",
+            Self::Reach => "Reach out for the peace thy fate has given you",
+            Self::Bloom => "The two sides of perfection",
+            Self::Yokai => "An entrance to a japanese haven",
+            Self::Rooftops => "Like an... Asylum of items (CHANCE OF MOYAI)",
+            Self::Amethyst => "Geode of wonders",
         }
     }
 
@@ -64,6 +104,16 @@ impl AnimationKind {
             Self::Nebula => Box::new(nebula::Nebula::new(80, 40)),
             Self::Starfall => Box::new(starfall::Starfall::new(80, 40)),
             Self::Hollow => Box::new(hollow::Hollow::new(80, 40)),
+            Self::Singularity => Box::new(singularity::Singularity::new(80, 40)),
+            Self::Solstice => Box::new(solstice::Solstice::new(80, 40)),
+            Self::Abyss => Box::new(abyss::Abyss::new(80, 40)),
+            Self::Metropolis => Box::new(metropolis::Metropolis::new()),
+            Self::Tempest => Box::new(tempest::Tempest::new()),
+            Self::Reach => Box::new(reach::Reach::new()),
+            Self::Bloom => Box::new(bloom::Bloom::new()),
+            Self::Yokai => Box::new(yokai::Yokai::new()),
+            Self::Rooftops => Box::new(rooftops::Rooftops::new()),
+            Self::Amethyst => Box::new(amethyst::Amethyst::new()),
         }
     }
 }

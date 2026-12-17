@@ -8,11 +8,15 @@ pub fn draw(
     width: usize,
     height: usize,
     glows: &[Glow],
+    glow_layers: usize,
+    glow_scale: f32,
+    cell_size: f32,
+    color_scale: f32,
 ) {
     let rect = ui.max_rect();
     let painter = ui.painter_at(rect);
 
-    let font = egui::FontId::monospace(14.0);
+    let font = egui::FontId::monospace(cell_size.clamp(10.0, 24.0));
 
     let (cw, ch) = ui.ctx().fonts_mut(|fonts| {
         (
@@ -31,7 +35,7 @@ pub fn draw(
             rect.min.y + (glow.y + 0.5) * ch,
         );
 
-        let intensity = glow.intensity.clamp(0.0, 1.0);
+        let intensity = (glow.intensity * glow_scale).clamp(0.0, 1.0);
         let base_radius = glow.radius * ch;
 
         if intensity <= 0.001 {
@@ -39,8 +43,9 @@ pub fn draw(
         }
 
         // Multiple translucent circles create a soft bloom approximation.
-        for layer in (0..6).rev() {
-            let t = layer as f32 / 5.0;
+        if glow_layers == 0 { continue; }
+        for layer in (0..glow_layers).rev() {
+            let t = if glow_layers <= 1 { 0.0 } else { layer as f32 / (glow_layers - 1) as f32 };
             let radius = base_radius * (0.25 + t * 1.2);
 
             let alpha = (
@@ -73,9 +78,9 @@ pub fn draw(
                     cell.character,
                     font.clone(),
                     egui::Color32::from_rgb(
-                        cell.color[0],
-                        cell.color[1],
-                        cell.color[2],
+                        (cell.color[0] as f32 * color_scale.clamp(0.65, 1.35)).clamp(0.0, 255.0) as u8,
+                        (cell.color[1] as f32 * color_scale.clamp(0.65, 1.35)).clamp(0.0, 255.0) as u8,
+                        (cell.color[2] as f32 * color_scale.clamp(0.65, 1.35)).clamp(0.0, 255.0) as u8,
                     ),
                 );
             }

@@ -1,7 +1,14 @@
 use crate::animations::AnimationKind;
 use crate::audio::AudioEngine;
+use crate::settings::{self, AtmospherePreset, PerformancePreset, Settings};
 use eframe::egui;
 use super::tag::{self, Tag};
+
+#[derive(Clone, Copy)]
+pub enum MenuAction {
+    Launch(AnimationKind),
+    StartGallery,
+}
 
 const BG: egui::Color32 = egui::Color32::from_rgb(5, 8, 14);
 const PANEL: egui::Color32 = egui::Color32::from_rgb(10, 15, 24);
@@ -28,7 +35,8 @@ struct CardPalette {
 pub fn show(
     ui: &mut egui::Ui,
     mut audio: Option<&mut AudioEngine>,
-) -> Option<AnimationKind> {
+    settings: &mut Settings,
+) -> Option<MenuAction> {
     let ctx = ui.ctx().clone();
     let time = ctx.input(|i| i.time) as f32;
 
@@ -58,14 +66,23 @@ pub fn show(
         data.get_temp::<String>(egui::Id::new("nexus_library_filter_search"))
             .unwrap_or_default()
     });
+    let mut favorite_only = ctx.data(|data| {
+        data.get_temp::<bool>(egui::Id::new("nexus_favorites_only"))
+            .unwrap_or(false)
+    });
+    let mut settings_open = ctx.data(|data| {
+        data.get_temp::<bool>(egui::Id::new("nexus_settings_open"))
+            .unwrap_or(false)
+    });
     let mut filter_anchor: Option<egui::Rect> = None;
 
     let mut requested_page: Option<(usize, f32)> = None;
     let mut query_changed = false;
-    let mut selected = None;
+    let mut selected: Option<MenuAction> = None;
+    let mut hovered_kind: Option<AnimationKind> = None;
 
     let screen = ui.max_rect();
-    paint_background(ui, screen, time);
+    paint_background(ui, screen, time, settings.background_effects);
 
     ui.allocate_ui_with_layout(
         screen.size(),
@@ -106,7 +123,9 @@ pub fn show(
                     let environment_tags = tag::tags_for(*kind);
                     let matches_tags = selected_tags.is_empty()
                         || selected_tags.iter().any(|selected| environment_tags.contains(selected));
-                    matches_query && matches_tags
+                    let matches_favorites = !favorite_only
+                        || settings.is_favorite(environment_key(*kind));
+                    matches_query && matches_tags && matches_favorites
                 })
                 .collect();
 
@@ -278,6 +297,24 @@ pub fn show(
                 ctx.request_repaint();
             }
 
+            // Quick library actions: favourites, Gallery shuffle and settings.
+            ui.add_space(9.0);
+            let action_width = 470.0_f32.min(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.add_space(((ui.available_width() - action_width) * 0.5).max(0.0));
+                if ui.selectable_label(favorite_only, "★ FAVOURITES").clicked() {
+                    favorite_only = !favorite_only;
+                    current_page = 0;
+                    transition_state = None;
+                }
+                if ui.button("↝ GALLERY SHUFFLE").clicked() {
+                    selected = Some(MenuAction::StartGallery);
+                }
+                if ui.button("⚙ SETTINGS").clicked() {
+                    settings_open = true;
+                }
+            });
+
             // Count and instruction share a fixed centered rail, so neither
             // drifts to the extreme edge of a wide desktop window.
             ui.add_space(9.0);
@@ -386,8 +423,10 @@ pub fn show(
                                     card_offset,
                                     !page_is_animating,
                                     audio.as_deref_mut(),
+                                    settings,
+                                    &mut hovered_kind,
                                 ) {
-                                    selected = Some(result);
+                                    selected = Some(MenuAction::Launch(result));
                                 }
                             } else {
                                 let (empty_rect, _) = ui.allocate_exact_size(
@@ -766,14 +805,205 @@ pub fn show(
         data.insert_temp(egui::Id::new("nexus_library_selected_tags"), selected_tags);
         data.insert_temp(egui::Id::new("nexus_library_filter_open"), filter_open);
         data.insert_temp(egui::Id::new("nexus_library_filter_search"), filter_search);
+        data.insert_temp(egui::Id::new("nexus_favorites_only"), favorite_only);
+        data.insert_temp(egui::Id::new("nexus_settings_open"), settings_open);
     });
+
+    // A compact hover dossier, positioned beside the cursor and clamped to
+    // the window. It is paint-only so it never steals the card's hover target.
+    if let Some(kind) = hovered_kind {
+        if let Some(pointer) = ctx.input(|input| input.pointer.hover_pos()) {
+            let width = 294.0;
+            let height = 146.0;
+            let left = (pointer.x + 18.0).clamp(screen.left() + 8.0, screen.right() - width - 8.0);
+            let top = (pointer.y + 16.0).clamp(screen.top() + 8.0, screen.bottom() - height - 8.0);
+            let rect = egui::Rect::from_min_size(egui::pos2(left, top), egui::vec2(width, height));
+            let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("nexus_environment_preview")));
+            let accent = palette_for(kind).middle;
+            painter.rect_filled(rect, 10.0, egui::Color32::from_rgba_unmultiplied(7, 13, 22, 246));
+            painter.rect_stroke(rect, 10.0, egui::Stroke::new(1.0, egui::Color32::from_rgb(accent[0], accent[1], accent[2])), egui::StrokeKind::Outside);
+            painter.text(rect.left_top() + egui::vec2(13.0, 15.0), egui::Align2::LEFT_CENTER, "ENVIRONMENT DOSSIER", egui::FontId::monospace(7.0), MUTED);
+            painter.text(rect.left_top() + egui::vec2(13.0, 38.0), egui::Align2::LEFT_CENTER, kind.name(), egui::FontId::proportional(17.0), TEXT);
+            painter.text(rect.left_top() + egui::vec2(13.0, 61.0), egui::Align2::LEFT_CENTER, kind.description(), egui::FontId::proportional(8.5), egui::Color32::from_rgb(170, 187, 200));
+            painter.text(rect.left_top() + egui::vec2(13.0, 88.0), egui::Align2::LEFT_CENTER, format!("SOUNDTRACK  /  {}", soundtrack_for(kind)), egui::FontId::monospace(7.0), CYAN);
+            painter.text(rect.left_top() + egui::vec2(13.0, 109.0), egui::Align2::LEFT_CENTER, format!("VISUALS  /  {}", visual_style_for(kind)), egui::FontId::monospace(7.0), egui::Color32::from_rgb(173, 193, 205));
+            let tag_labels = tag::tags_for(kind).iter().map(|tag| tag.label()).collect::<Vec<_>>().join(" / ");
+            painter.text(rect.left_top() + egui::vec2(13.0, 124.0), egui::Align2::LEFT_CENTER, format!("TAGS  /  {}", tag_labels), egui::FontId::monospace(6.2), egui::Color32::from_rgb(146, 174, 191));
+            painter.text(rect.left_bottom() + egui::vec2(13.0, -7.0), egui::Align2::LEFT_CENTER, format!("EVENT  /  {}", special_event_for(kind)), egui::FontId::monospace(6.8), egui::Color32::from_rgb(210, 178, 126));
+        }
+    }
+
+    // Central settings window. Every edit is saved immediately, so settings
+    // survive a restart and are shared with the player/audio systems.
+    if settings_open {
+        egui::Window::new("NEXUS SETTINGS")
+            .id(egui::Id::new("nexus_settings_window"))
+            .collapsible(false)
+            .resizable(true)
+            .default_width(430.0)
+            .open(&mut settings_open)
+            .show(&ctx, |ui| {
+                ui.label(egui::RichText::new("PERFORMANCE").strong().color(CYAN));
+                ui.horizontal(|ui| {
+                    for preset in [PerformancePreset::Low, PerformancePreset::Balanced, PerformancePreset::High] {
+                        if ui.selectable_label(settings.performance == preset, preset.label()).clicked() {
+                            settings.apply_performance_preset(preset);
+                        }
+                    }
+                });
+                if settings.performance == PerformancePreset::Custom {
+                    ui.label(egui::RichText::new("CUSTOM CONFIGURATION").small().color(MUTED));
+                }
+                ui.add_space(5.0);
+                ui.label(format!("Frame limit  /  {} FPS", settings.fps_limit));
+                if ui.add(egui::Slider::new(&mut settings.fps_limit, 15..=240).suffix(" FPS")).changed() {
+                    settings.performance = PerformancePreset::Custom;
+                    settings::save_visual(settings.clone());
+                }
+                ui.label(format!("Cell size  /  {:.0}px  (larger cells reduce scene density)", settings.cell_size));
+                if ui.add(egui::Slider::new(&mut settings.cell_size, 10.0..=24.0).suffix(" px")).changed() {
+                    settings.performance = PerformancePreset::Custom;
+                    settings::save_visual(settings.clone());
+                }
+                let mut animation_quality_percent = settings.animation_quality * 100.0;
+                ui.label(format!("Animation update quality  /  {:.0}%", animation_quality_percent));
+                if ui.add(egui::Slider::new(&mut animation_quality_percent, 25.0..=100.0).suffix("%")).changed() {
+                    settings.animation_quality = (animation_quality_percent / 100.0).clamp(0.25, 1.0);
+                    settings.performance = PerformancePreset::Custom;
+                    settings::save_visual(settings.clone());
+                }
+                ui.label(format!("Glow quality  /  {} layers", settings.glow_layers));
+                if ui.add(egui::Slider::new(&mut settings.glow_layers, 0..=10)).changed() {
+                    settings.performance = PerformancePreset::Custom;
+                    settings::save_visual(settings.clone());
+                }
+                if ui.checkbox(&mut settings.background_effects, "Animated menu background").changed() {
+                    settings.performance = PerformancePreset::Custom;
+                    settings::save_visual(settings.clone());
+                }
+
+                ui.separator();
+                ui.label(egui::RichText::new("GLOBAL ATMOSPHERE").strong().color(CYAN));
+                ui.horizontal(|ui| {
+                    for preset in [AtmospherePreset::Calm, AtmospherePreset::Standard, AtmospherePreset::Vivid] {
+                        if ui.selectable_label(settings.atmosphere == preset, preset.label()).clicked() {
+                            settings.atmosphere = preset;
+                            settings::save_visual(settings.clone());
+                        }
+                    }
+                });
+
+                ui.separator();
+                ui.label(egui::RichText::new("GALLERY").strong().color(CYAN));
+                ui.label(format!("Time in each environment  /  {} sec", settings.gallery_interval_seconds));
+                if ui.add(egui::Slider::new(&mut settings.gallery_interval_seconds, 30..=3600).suffix(" sec")).changed() {
+                    settings::save_visual(settings.clone());
+                }
+                ui.label(format!("Transition duration  /  {} ms", settings.gallery_transition_ms));
+                if ui.add(egui::Slider::new(&mut settings.gallery_transition_ms, 500..=5000).suffix(" ms")).changed() {
+                    settings::save_visual(settings.clone());
+                }
+                if ui.checkbox(&mut settings.gallery_favorites_only, "Shuffle favourites only").changed() {
+                    settings::save_visual(settings.clone());
+                }
+                if ui.checkbox(&mut settings.gallery_audio_crossfade, "Crossfade soundtrack during Gallery transitions").changed() {
+                    settings::save_visual(settings.clone());
+                }
+                ui.label(egui::RichText::new("Use the star on any environment card to save it to Favourites.").small().color(MUTED));
+
+                ui.separator();
+                ui.label(egui::RichText::new("PER-ENVIRONMENT OVERRIDES").strong().color(CYAN));
+                let mut environment_key = ctx.data(|data| {
+                    data.get_temp::<String>(egui::Id::new("nexus_settings_environment"))
+                        .unwrap_or_else(|| "matrix".to_owned())
+                });
+                egui::ComboBox::from_id_salt("nexus_settings_environment_picker")
+                    .selected_text(environment_key.replace('_', " ").to_ascii_uppercase())
+                    .show_ui(ui, |ui| {
+                        for (key, label) in [
+                            ("matrix", "Matrix Rain"), ("fire", "Fire"), ("waves", "Waves"),
+                            ("plasma", "Plasma"), ("christmas", "Winter Wonderland"),
+                            ("aurora", "Aurora Borealis"), ("nebula", "Nebula"),
+                            ("starfall", "Starfall"), ("hollow", "The Hollow"),
+                            ("singularity", "Singularity"), ("solstice", "Solstice"),
+                            ("abyss", "Abyss"), ("metropolis", "Metropolis"),
+                            ("tempest", "Tempest"), ("reach", "Reach"), ("bloom", "Bloom"),
+                            ("yokai", "Yokai"), ("rooftops", "Rooftops"),
+                            ("amethyst", "Amethyst"), ("train_station", "Train Station"),
+                            ("balatro", "Balatro"),
+                        ] {
+                            ui.selectable_value(&mut environment_key, key.to_owned(), label);
+                        }
+                    });
+                ctx.data_mut(|data| data.insert_temp(egui::Id::new("nexus_settings_environment"), environment_key.clone()));
+                let mut environment_cell_size = settings.cell_size_for(&environment_key);
+                ui.label(format!("Scene density  /  {:.0}px cells", environment_cell_size));
+                if ui.add(egui::Slider::new(&mut environment_cell_size, 10.0..=24.0).suffix(" px")).changed() {
+                    settings.set_environment_cell_size(&environment_key, environment_cell_size);
+                }
+            });
+    }
+    ctx.data_mut(|data| data.insert_temp(egui::Id::new("nexus_settings_open"), settings_open));
 
     selected
 }
 
-fn paint_background(ui: &egui::Ui, screen: egui::Rect, time: f32) {
+fn soundtrack_for(kind: AnimationKind) -> &'static str {
+    match kind {
+        AnimationKind::Matrix => "Matrix / ambient digital",
+        AnimationKind::Fire => "Fire",
+        AnimationKind::Waves => "Waves",
+        AnimationKind::Plasma => "Plasma",
+        AnimationKind::Christmas => "Christmas",
+        AnimationKind::Aurora => "Aurora",
+        AnimationKind::Nebula => "Nebula",
+        AnimationKind::Starfall => "Starfall",
+        AnimationKind::Hollow => "Hollow",
+        AnimationKind::Singularity => "Singularity",
+        AnimationKind::Solstice => "Solstice",
+        AnimationKind::Abyss => "Abyss",
+        AnimationKind::Metropolis => "Metropolis",
+        AnimationKind::Tempest => "Tempest",
+        AnimationKind::Reach => "Reach",
+        AnimationKind::Bloom => "Bloom",
+        AnimationKind::Yokai => "Yokai",
+        AnimationKind::Rooftops => "Rooftops (Moyai variant possible)",
+        AnimationKind::Amethyst => "Amethyst",
+        AnimationKind::TrainStation => "Train Station",
+        AnimationKind::Balatro => "Balatro",
+    }
+}
+
+fn visual_style_for(kind: AnimationKind) -> &'static str {
+    match kind {
+        AnimationKind::Matrix | AnimationKind::Plasma | AnimationKind::Balatro => "abstract / digital",
+        AnimationKind::Fire | AnimationKind::Tempest => "dynamic / high contrast",
+        AnimationKind::Waves | AnimationKind::Abyss => "fluid / underwater",
+        AnimationKind::Christmas | AnimationKind::Solstice => "warm / scenic",
+        AnimationKind::Aurora | AnimationKind::Nebula | AnimationKind::Starfall | AnimationKind::Singularity => "cosmic / luminous",
+        AnimationKind::Hollow | AnimationKind::Yokai => "dark / atmospheric",
+        AnimationKind::Metropolis | AnimationKind::Rooftops | AnimationKind::TrainStation => "urban / architectural",
+        AnimationKind::Reach | AnimationKind::Bloom => "artistic / botanical",
+        AnimationKind::Amethyst => "crystalline / cavernous",
+    }
+}
+
+fn special_event_for(kind: AnimationKind) -> &'static str {
+    match kind {
+        AnimationKind::Rooftops => "rare Moyai appearance",
+        AnimationKind::TrainStation => "occasional Lag Train rollback",
+        AnimationKind::Tempest => "lightning and thunder",
+        AnimationKind::Yokai => "fading apparition",
+        _ => "no recorded special event",
+    }
+}
+
+fn paint_background(ui: &egui::Ui, screen: egui::Rect, time: f32, effects_enabled: bool) {
     let painter = ui.painter_at(screen);
     painter.rect_filled(screen, 0.0, BG);
+    if !effects_enabled {
+        return;
+    }
 
     // Broad, low-opacity ambient pools add depth without turning the menu into
     // a particle-heavy screensaver.
@@ -1218,6 +1448,8 @@ fn animation_card(
     horizontal_offset: f32,
     interactive: bool,
     mut audio: Option<&mut AudioEngine>,
+    settings: &mut Settings,
+    hovered_kind: &mut Option<AnimationKind>,
 ) -> Option<AnimationKind> {
     let size = egui::vec2(width, CARD_HEIGHT);
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
@@ -1225,14 +1457,25 @@ fn animation_card(
     let opacity = opacity.clamp(0.0, 1.0);
     let palette = palette_for(kind);
 
-    // Keep the muffled hit target distinct from the card's launch targets.
-    let control_rect = egui::Rect::from_min_size(
-        egui::pos2(rect.right() - 111.0, rect.bottom() - 28.0),
-        egui::vec2(101.0, 20.0),
+    let key = environment_key(kind);
+    // Keep the favourite star and per-environment audio switch separate from
+    // the launch hit areas, so toggling either never opens the environment.
+    let favorite_rect = egui::Rect::from_min_size(
+        egui::pos2(rect.right() - 25.0, rect.top() + 10.0),
+        egui::vec2(20.0, 20.0),
+    );
+    let favorite_response = ui.interact(
+        favorite_rect,
+        egui::Id::new(("nexus_environment_favorite", index)),
+        if interactive { egui::Sense::click() } else { egui::Sense::hover() },
     );
     let top_launch_rect = egui::Rect::from_min_max(
         rect.min,
-        egui::pos2(rect.right(), control_rect.top() - 3.0),
+        egui::pos2(favorite_rect.left() - 2.0, rect.bottom() - 31.0),
+    );
+    let control_rect = egui::Rect::from_min_size(
+        egui::pos2(rect.right() - 111.0, rect.bottom() - 28.0),
+        egui::vec2(101.0, 20.0),
     );
     let lower_left_launch_rect = egui::Rect::from_min_max(
         egui::pos2(rect.left(), control_rect.top() - 3.0),
@@ -1251,7 +1494,6 @@ fn animation_card(
         launch_sense,
     );
 
-    let key = environment_key(kind);
     let muffled = audio
         .as_deref()
         .map(|engine| engine.environment_muffled(key))
@@ -1266,7 +1508,10 @@ fn animation_card(
     // Hover follows the actual interactive regions (not the passive card
     // allocation), avoiding the overlapping-hit-test issue in the previous UI.
     let hovered = interactive
-        && (top_response.hovered() || lower_response.hovered() || control_response.hovered());
+        && (top_response.hovered() || lower_response.hovered() || control_response.hovered() || favorite_response.hovered());
+    if hovered {
+        *hovered_kind = Some(kind);
+    }
     let hover = ctx.animate_value_with_time(
         egui::Id::new(("nexus_card_hover_v4", index)),
         if hovered { 1.0 } else { 0.0 },
@@ -1362,6 +1607,27 @@ fn animation_card(
         );
     }
 
+    // Favourite star (independent of the launch action).
+    let favorite = settings.is_favorite(key);
+    let star_color = if favorite {
+        egui::Color32::from_rgb(255, 207, 112)
+    } else {
+        egui::Color32::from_rgb(131, 151, 166)
+    };
+    painter.text(
+        favorite_rect.center() + egui::vec2(horizontal_offset, 0.0),
+        egui::Align2::CENTER_CENTER,
+        if favorite { "★" } else { "☆" },
+        egui::FontId::proportional(16.0 + hover * 1.2),
+        star_color,
+    );
+    if favorite_response.hovered() && interactive {
+        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if favorite_response.clicked() && interactive {
+        settings.toggle_favorite(key);
+    }
+
     // Top metadata and animated module glyph.
     painter.text(
         visual_rect.left_top() + egui::vec2(16.0, 22.0),
@@ -1370,7 +1636,7 @@ fn animation_card(
         egui::FontId::monospace(8.0),
         fade_color(MUTED, opacity),
     );
-    let icon_center = visual_rect.right_top() + egui::vec2(-29.0, 32.0);
+    let icon_center = visual_rect.right_top() + egui::vec2(-43.0, 35.0);
     painter.circle_filled(
         icon_center,
         17.0 + hover * 4.0,

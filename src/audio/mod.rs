@@ -105,12 +105,13 @@ impl AudioEngine {
     }
 
     fn persist(&self) {
-        crate::settings::save(crate::settings::Settings {
-            volume: self.volume,
-            sfx_enabled: self.sfx_enabled,
-            default_muffled: self.default_muffled,
-            muffled_environments: self.muffled_environments.clone(),
-        });
+        // Update only audio preferences; preserve Gallery, favorites and visual settings.
+        let mut settings = crate::settings::load();
+        settings.volume = self.volume;
+        settings.sfx_enabled = self.sfx_enabled;
+        settings.default_muffled = self.default_muffled;
+        settings.muffled_environments = self.muffled_environments.clone();
+        crate::settings::save(settings);
     }
 
     fn apply_volumes(&mut self) {
@@ -131,7 +132,17 @@ impl AudioEngine {
         &mut self,
         path: impl AsRef<Path>,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        self.stop();
+        self.play_with_fade(path, Duration::from_millis(700))
+    }
+
+    /// Starts the next soundtrack while fading the previous one out.
+    /// Keeping both sounds alive during the tween creates a true overlap.
+    pub fn play_with_fade(
+        &mut self,
+        path: impl AsRef<Path>,
+        fade_duration: Duration,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        self.stop_with_fade(fade_duration);
 
         let path = path.as_ref().to_path_buf();
         let environment = Self::environment_from_path(&path);
@@ -140,7 +151,7 @@ impl AudioEngine {
         let sound = StreamingSoundData::from_file(&path)?
             .loop_region(..)
             .fade_in_tween(Tween {
-                duration: Duration::from_millis(700),
+                duration: fade_duration,
                 ..Default::default()
             });
 
@@ -238,9 +249,13 @@ impl AudioEngine {
     }
 
     pub fn stop(&mut self) {
+        self.stop_with_fade(Duration::from_millis(500));
+    }
+
+    pub fn stop_with_fade(&mut self, fade_duration: Duration) {
         if let Some(mut song) = self.current_song.take() {
             song.stop(Tween {
-                duration: Duration::from_millis(500),
+                duration: fade_duration,
                 ..Default::default()
             });
         }

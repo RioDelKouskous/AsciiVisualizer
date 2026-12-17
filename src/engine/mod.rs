@@ -36,4 +36,10 @@ pub trait Animation {
     fn take_thunder_event(&mut self) -> bool {
         false
     }
+
+    // Optional soundtrack override for rare variants of an environment.
+    // Most animations use the normal assets/music/<folder>/<folder>.ogg path.
+    fn music_path_override(&self) -> Option<&'static str> {
+        None
+    }
 }

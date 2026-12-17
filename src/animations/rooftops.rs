@@ -51,11 +51,15 @@ pub struct Rooftops {
     clouds: Vec<Cloud>,
     birds: Vec<Bird>,
     glows: Vec<Glow>,
+    moyai_mode: bool,
 }
 
 impl Rooftops {
     pub fn new() -> Self {
         let mut rng = rand::rng();
+
+        // Roll exactly once per launch: 1 in 20 Rooftops launches becomes Moyai.
+        let moyai_mode = rng.random_range(0..5) == 0;
 
         let clouds = (0..8)
             .map(|i| Cloud {
@@ -82,10 +86,17 @@ impl Rooftops {
             clouds,
             birds,
             glows: Vec::new(),
+            moyai_mode,
         }
     }
 
     fn render(&mut self) -> Frame {
+        // The rare variant is a complete alternate scene, not an overlay on
+        // top of the normal rooftop arena.
+        if self.moyai_mode {
+            return self.render_moyai();
+        }
+
         let mut c = Canvas::new(self.width, self.height);
         let t = self.time;
 
@@ -177,6 +188,213 @@ impl Rooftops {
         });
 
         c.frame
+    }
+
+    fn render_moyai(&mut self) -> Frame {
+        let mut c = Canvas::new(self.width, self.height);
+        let t = self.time;
+
+        // Same bright high-altitude atmosphere as Rooftops, but the arena is
+        // replaced by one absurdly monumental stone head above the clouds.
+        self.draw_sky(&mut c, t * 0.55);
+        self.draw_cloud_void(&mut c, t * 0.75);
+
+        // A small floating rooftop plinth anchors the statue without rebuilding
+        // the five-building arena in the rare scene.
+        c.polygon_n(
+            &[(0.265, 0.805), (0.500, 0.735), (0.735, 0.805), (0.500, 0.885)],
+            '▓',
+            [99, 112, 116],
+        );
+        c.polygon_n(
+            &[(0.265, 0.805), (0.500, 0.885), (0.500, 0.955), (0.265, 0.875)],
+            '▒',
+            [65, 78, 84],
+        );
+        c.polygon_n(
+            &[(0.500, 0.885), (0.735, 0.805), (0.735, 0.875), (0.500, 0.955)],
+            '▒',
+            [79, 91, 94],
+        );
+        c.line_n(0.265, 0.805, 0.500, 0.885, '_', [188, 199, 193]);
+        c.line_n(0.500, 0.885, 0.735, 0.805, '_', [171, 183, 179]);
+
+        self.draw_moyai_bust(&mut c);
+        self.draw_birds(&mut c, t * 0.8);
+
+        // Warm sunlight catches the stone; a cool cloud bounce separates it
+        // from the pale sky so the silhouette remains readable.
+        self.glows.clear();
+        let short_side = self.width.min(self.height) as f32;
+        self.glows.push(Glow {
+            x: self.width as f32 * 0.50,
+            y: self.height as f32 * 0.43,
+            radius: short_side * 0.46,
+            color: [238, 213, 164],
+            intensity: 0.17,
+        });
+        self.glows.push(Glow {
+            x: self.width as f32 * 0.50,
+            y: self.height as f32 * 0.76,
+            radius: short_side * 0.31,
+            color: [221, 238, 244],
+            intensity: 0.16,
+        });
+
+        c.frame
+    }
+
+    fn draw_moyai_bust(&self, c: &mut Canvas) {
+        // Shoulders and the cut-stone base: slightly uneven, like the reference
+        // bust, rather than a perfectly smooth cartoon statue.
+        c.polygon_n(
+            &[
+                (0.425, 0.675), (0.575, 0.675), (0.625, 0.748),
+                (0.613, 0.808), (0.570, 0.835), (0.430, 0.835),
+                (0.387, 0.808), (0.375, 0.748),
+            ],
+            '▓',
+            [119, 116, 102],
+        );
+        c.polygon_n(
+            &[
+                (0.390, 0.742), (0.455, 0.770), (0.470, 0.833),
+                (0.405, 0.822), (0.379, 0.794),
+            ],
+            '▒',
+            [91, 91, 84],
+        );
+        c.polygon_n(
+            &[
+                (0.535, 0.754), (0.612, 0.724), (0.630, 0.774),
+                (0.600, 0.817), (0.540, 0.835),
+            ],
+            '░',
+            [154, 148, 129],
+        );
+
+        // Main head silhouette: broad rounded crown, tall temples, long jaw.
+        // Its outline deliberately follows the squat, solemn Moai proportions.
+        let head = [
+            (0.410, 0.195), (0.426, 0.151), (0.458, 0.123),
+            (0.500, 0.112), (0.545, 0.122), (0.579, 0.151),
+            (0.598, 0.194), (0.608, 0.255), (0.610, 0.341),
+            (0.603, 0.441), (0.594, 0.535), (0.578, 0.624),
+            (0.557, 0.692), (0.536, 0.730), (0.465, 0.730),
+            (0.442, 0.704), (0.423, 0.655), (0.407, 0.574),
+            (0.396, 0.477), (0.392, 0.367), (0.395, 0.270),
+        ];
+        c.polygon_n(&head, '▓', [137, 132, 116]);
+
+        // Broad shaded planes make the face feel carved from one block of stone.
+        c.polygon_n(
+            &[
+                (0.410, 0.204), (0.455, 0.143), (0.490, 0.129),
+                (0.488, 0.704), (0.458, 0.719), (0.426, 0.662),
+                (0.405, 0.535), (0.398, 0.365),
+            ],
+            '▒',
+            [111, 109, 99],
+        );
+        c.polygon_n(
+            &[
+                (0.510, 0.132), (0.552, 0.137), (0.583, 0.183),
+                (0.600, 0.275), (0.598, 0.446), (0.582, 0.599),
+                (0.558, 0.690), (0.535, 0.719), (0.514, 0.694),
+            ],
+            '░',
+            [165, 157, 136],
+        );
+        c.polygon_n(
+            &[
+                (0.439, 0.177), (0.475, 0.143), (0.522, 0.139),
+                (0.565, 0.164), (0.548, 0.193), (0.480, 0.202),
+            ],
+            '·',
+            [190, 181, 157],
+        );
+
+        // Mineral speckling and tiny erosion marks. The distribution stays
+        // inside the head silhouette so it reads as rough stone, not static.
+        for i in 0..92 {
+            let seed = i as f32 + 3.0;
+            let x = 0.402 + moyai_hash(seed * 1.71) * 0.196;
+            let y = 0.166 + moyai_hash(seed * 2.43 + 8.0) * 0.548;
+            let vertical = ((y - 0.425) / 0.325).clamp(-1.0, 1.0);
+            let half_width = 0.105 + 0.045 * (1.0 - vertical * vertical).sqrt();
+            if (x - 0.5).abs() < half_width {
+                let ch = match i % 5 {
+                    0 => '.',
+                    1 => '·',
+                    2 => '`',
+                    3 => ',',
+                    _ => '˙',
+                };
+                let color = match i % 4 {
+                    0 => [91, 88, 79],
+                    1 => [188, 178, 154],
+                    2 => [157, 149, 130],
+                    _ => [116, 111, 98],
+                };
+                c.put_n(x, y, ch, color);
+            }
+        }
+
+
+        // Forehead and temple facets, with a few chipped edges.
+        c.line_n(0.414, 0.248, 0.425, 0.560, '|', [145, 138, 119]);
+        c.line_n(0.585, 0.250, 0.575, 0.560, '|', [186, 176, 151]);
+        c.line_n(0.425, 0.292, 0.455, 0.270, '/', [159, 151, 131]);
+        c.line_n(0.566, 0.285, 0.584, 0.314, '\\', [184, 174, 148]);
+        c.put_n(0.416, 0.332, '`', [91, 88, 79]);
+        c.put_n(0.590, 0.353, '.', [207, 194, 165]);
+
+        // Heavy, inward-sloping stone brow and narrow carved eyes.
+        c.line_n(0.405, 0.382, 0.485, 0.365, '\\', [76, 73, 67]);
+        c.line_n(0.405, 0.393, 0.482, 0.382, '_', [88, 83, 75]);
+        c.line_n(0.518, 0.371, 0.592, 0.389, '/', [83, 78, 70]);
+        c.line_n(0.523, 0.385, 0.586, 0.397, '_', [95, 88, 77]);
+        c.line_n(0.414, 0.410, 0.475, 0.413, '─', [57, 55, 51]);
+        c.line_n(0.526, 0.413, 0.579, 0.421, '─', [61, 58, 52]);
+        c.put_n(0.454, 0.407, '.', [41, 40, 37]);
+        c.put_n(0.554, 0.416, '.', [43, 41, 38]);
+
+        // Long, blocky nose: dark left plane, bright projecting ridge, broad tip.
+        c.polygon_n(
+            &[
+                (0.486, 0.385), (0.513, 0.383), (0.523, 0.475),
+                (0.542, 0.592), (0.565, 0.626), (0.548, 0.649),
+                (0.493, 0.645), (0.476, 0.624), (0.493, 0.581),
+                (0.490, 0.477),
+            ],
+            '▒',
+            [111, 105, 92],
+        );
+        c.polygon_n(
+            &[
+                (0.510, 0.391), (0.521, 0.449), (0.533, 0.585),
+                (0.557, 0.621), (0.540, 0.632), (0.520, 0.615),
+                (0.514, 0.499),
+            ],
+            '░',
+            [190, 178, 153],
+        );
+        c.line_n(0.493, 0.424, 0.503, 0.575, '|', [84, 81, 72]);
+        c.put_n(0.490, 0.635, '.', [65, 61, 55]);
+        c.put_n(0.554, 0.637, '.', [72, 67, 59]);
+
+        // Cheek hollows and the unmistakably straight, deadpan mouth.
+        c.line_n(0.407, 0.492, 0.439, 0.520, '\\', [99, 95, 83]);
+        c.line_n(0.566, 0.519, 0.593, 0.493, '/', [188, 177, 151]);
+        c.line_n(0.458, 0.675, 0.553, 0.679, '─', [67, 63, 56]);
+        c.line_n(0.466, 0.689, 0.547, 0.692, '─', [188, 177, 153]);
+        c.line_n(0.477, 0.706, 0.535, 0.706, '_', [111, 104, 91]);
+        c.put_n(0.452, 0.680, '.', [76, 71, 63]);
+        c.put_n(0.559, 0.682, '.', [82, 77, 68]);
+        c.line_n(0.467, 0.735, 0.542, 0.735, '_', [109, 104, 92]);
+
+        // A tiny plaque is the final silly detail; the expression stays serious.
+        c.text_n(0.468, 0.855, "MOYAI", [229, 222, 197]);
     }
 
     fn draw_sky(&self, c: &mut Canvas, t: f32) {
@@ -492,6 +710,14 @@ impl Animation for Rooftops {
     fn glows(&self) -> &[Glow] {
         &self.glows
     }
+
+    fn music_path_override(&self) -> Option<&'static str> {
+        if self.moyai_mode {
+            Some("assets/music/rooftops/moyai.ogg")
+        } else {
+            None
+        }
+    }
 }
 
 struct Canvas {
@@ -632,6 +858,11 @@ fn point_in_polygon(x: f32, y: f32, points: &[(i32, i32)]) -> bool {
     }
 
     inside
+}
+
+fn moyai_hash(value: f32) -> f32 {
+    let v = (value * 127.1 + 311.7).sin() * 43_758.547;
+    v - v.floor()
 }
 
 fn mix_color(a: [u8; 3], b: [u8; 3], t: f32) -> [u8; 3] {

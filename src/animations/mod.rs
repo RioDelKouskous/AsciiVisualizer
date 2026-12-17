@@ -18,6 +18,8 @@ pub mod bloom;
 pub mod yokai;
 pub mod rooftops;
 pub mod amethyst;
+pub mod train_station;
+pub mod balatro;
 
 use crate::engine::Animation;
 
@@ -42,6 +44,8 @@ pub enum AnimationKind {
     Yokai,
     Rooftops,
     Amethyst,
+    TrainStation,
+    Balatro,
 }
 
 impl AnimationKind {
@@ -66,6 +70,8 @@ impl AnimationKind {
             Self::Yokai => "Yokai",
             Self::Rooftops => "Rooftops",
             Self::Amethyst => "Amethyst",
+            Self::TrainStation => "Train Station",
+            Self::Balatro => "Balatro",
         }
     }
 
@@ -90,6 +96,8 @@ impl AnimationKind {
             Self::Yokai => "An entrance to a japanese haven",
             Self::Rooftops => "Like an... Asylum of items (CHANCE OF MOYAI)",
             Self::Amethyst => "Geode of wonders",
+            Self::TrainStation => "Seems like that train is lagging...",
+            Self::Balatro => "Is that Jimbo?"
         }
     }
 
@@ -114,6 +122,8 @@ impl AnimationKind {
             Self::Yokai => Box::new(yokai::Yokai::new()),
             Self::Rooftops => Box::new(rooftops::Rooftops::new()),
             Self::Amethyst => Box::new(amethyst::Amethyst::new()),
+            Self::TrainStation => Box::new(train_station::TrainStation::new()),
+            Self::Balatro => Box::new(balatro::Balatro::new()),
         }
     }
 }

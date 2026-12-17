@@ -5,5 +5,5 @@ Discord : rioskai_ if you want new environments.
 🚧
 
 How to use :
-- Open Visual Studio Code (Or a similar coding environment), open a terminal inside of the project, and run "cargo run"
-- New version : Just open the .exe
+- Pre-Release version : Open Visual Studio Code (Or a similar coding environment), open a terminal inside of the project, and run "cargo run".
+- Latest version(s) : Extract the .zip file and open the .exe file.

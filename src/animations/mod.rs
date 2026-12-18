@@ -1,4 +1,3 @@
-
 pub mod matrix;
 pub mod fire;
 pub mod waves;
@@ -12,6 +11,7 @@ pub mod singularity;
 pub mod solstice;
 pub mod abyss;
 pub mod metropolis;
+pub mod cloudspire;
 pub mod tempest;
 pub mod reach;
 pub mod bloom;
@@ -38,6 +38,7 @@ pub enum AnimationKind {
     Solstice,
     Abyss,
     Metropolis,
+    Cloudspire,
     Tempest,
     Reach,
     Bloom,
@@ -64,6 +65,7 @@ impl AnimationKind {
             Self::Solstice => "Solstice",
             Self::Abyss => "Abyss",
             Self::Metropolis => "Metropolis",
+            Self::Cloudspire => "Cloudspire",
             Self::Tempest => "Tempest",
             Self::Reach => "Reach",
             Self::Bloom => "Bloom",
@@ -90,6 +92,7 @@ impl AnimationKind {
             Self::Solstice => "A beautiful pink-orange sunset over a tropical beach",
             Self::Abyss => "A sight of the underwater creatures",
             Self::Metropolis => "Huge city which you'll only see it's true form at night",
+            Self::Cloudspire => "A needle-topped skyscraper above a sunlit ocean of clouds",
             Self::Tempest => "A storm capable of destroying whatever is on it's way",
             Self::Reach => "Reach out for the peace thy fate has given you",
             Self::Bloom => "The two sides of perfection",
@@ -97,7 +100,7 @@ impl AnimationKind {
             Self::Rooftops => "Like an... Asylum of items (CHANCE OF MOYAI)",
             Self::Amethyst => "Geode of wonders",
             Self::TrainStation => "Seems like that train is lagging...",
-            Self::Balatro => "Is that Jimbo?"
+            Self::Balatro => "Is that Jimbo?",
         }
     }
 
@@ -116,6 +119,7 @@ impl AnimationKind {
             Self::Solstice => Box::new(solstice::Solstice::new(80, 40)),
             Self::Abyss => Box::new(abyss::Abyss::new(80, 40)),
             Self::Metropolis => Box::new(metropolis::Metropolis::new()),
+            Self::Cloudspire => Box::new(cloudspire::Cloudspire::new()),
             Self::Tempest => Box::new(tempest::Tempest::new()),
             Self::Reach => Box::new(reach::Reach::new()),
             Self::Bloom => Box::new(bloom::Bloom::new()),

@@ -149,6 +149,7 @@ pub fn tags_for(kind: AnimationKind) -> &'static [Tag] {
         AnimationKind::Solstice => &[Calm, Nature, Warm, Relaxing],
         AnimationKind::Abyss => &[Dark, Water, Underwater, Eerie],
         AnimationKind::Metropolis => &[City, Urban, Night, SciFi],
+        AnimationKind::Cloudspire => &[Bright, Atmospheric, Dreamlike, Calm],
         AnimationKind::Tempest => &[Dark, Storm, Nature, Intense],
         AnimationKind::Reach => &[Artistic, Emotional, Nature],
         AnimationKind::Bloom => &[Nature, Flowers, Calm, Relaxing],

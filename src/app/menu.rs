@@ -104,6 +104,7 @@ pub fn show(
                 AnimationKind::Solstice,
                 AnimationKind::Abyss,
                 AnimationKind::Metropolis,
+                AnimationKind::Cloudspire,
                 AnimationKind::Tempest,
                 AnimationKind::Reach,
                 AnimationKind::Bloom,
@@ -1446,6 +1447,7 @@ fn environment_key(kind: AnimationKind) -> &'static str {
         AnimationKind::Solstice => "solstice",
         AnimationKind::Abyss => "abyss",
         AnimationKind::Metropolis => "metropolis",
+        AnimationKind::Cloudspire => "cloudspire",
         AnimationKind::Tempest => "tempest",
         AnimationKind::Reach => "reach",
         AnimationKind::Bloom => "bloom",
@@ -1472,6 +1474,7 @@ fn palette_for(kind: AnimationKind) -> CardPalette {
         AnimationKind::Solstice => CardPalette { start: [129, 64, 29], middle: [226, 145, 69], end: [255, 222, 143] },
         AnimationKind::Abyss => CardPalette { start: [13, 43, 105], middle: [39, 111, 190], end: [97, 213, 203] },
         AnimationKind::Metropolis => CardPalette { start: [39, 59, 83], middle: [103, 135, 165], end: [193, 211, 227] },
+        AnimationKind::Cloudspire => CardPalette { start: [24, 91, 151], middle: [93, 177, 220], end: [255, 213, 126] },
         AnimationKind::Tempest => CardPalette { start: [52, 59, 77], middle: [120, 139, 166], end: [207, 219, 231] },
         AnimationKind::Reach => CardPalette { start: [109, 21, 33], middle: [205, 48, 57], end: [255, 151, 131] },
         AnimationKind::Bloom => CardPalette { start: [74, 42, 139], middle: [160, 94, 202], end: [245, 166, 203] },
@@ -1850,6 +1853,22 @@ fn paint_environment_icon(
             icon_polyline(painter, center, &[(5.0, 5.0), (8.0, 11.0), (11.0, 13.0)], scale, thin);
             icon_dot(painter, center, -5.5, 3.0, 1.0, scale, accent);
             icon_dot(painter, center, 5.5, 3.0, 1.0, scale, accent);
+        }
+        AnimationKind::Cloudspire => {
+            // A tall needle-topped tower rising from cloud layers, with a warm sun behind it.
+            icon_circle(painter, center, 8.0, -8.0, 4.2, scale * 0.72, thin);
+            icon_circle(painter, center, 8.0, -8.0, 2.4, scale * 0.54, egui::Stroke::new(1.0_f32, accent));
+            icon_polyline(painter, center, &[(-4.0, 11.0), (-4.0, -3.0), (-2.0, -5.0),
+                (2.0, -5.0), (4.0, -3.0), (4.0, 11.0)], scale, bold);
+            icon_polyline(painter, center, &[(-2.0, -5.0), (-1.0, -9.0), (0.0, -14.0),
+                (1.0, -9.0), (2.0, -5.0)], scale, stroke);
+            icon_polyline(painter, center, &[(-7.0, 4.0), (-11.0, 2.0), (-13.0, 5.0),
+                (-10.0, 8.0), (-5.0, 7.0)], scale, thin);
+            icon_polyline(painter, center, &[(5.0, 7.0), (10.0, 7.0), (13.0, 4.0),
+                (11.0, 1.0), (7.0, 3.0)], scale, thin);
+            for y in [-1.0_f32, 3.0, 7.0] {
+                icon_polyline(painter, center, &[(-2.0, y), (2.0, y)], scale, thin);
+            }
         }
         AnimationKind::Balatro => {
             // Three overlapping cards with a bright central suit pip.

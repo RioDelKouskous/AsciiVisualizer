@@ -35,6 +35,14 @@ pub struct AudioEngine {
     current_path: Option<PathBuf>,
     current_environment: Option<String>,
 
+    // Dedicated 2048 music bus. Two alternating tracks allow gapless
+    // crossfades between Step1..Step4 without touching environment music.
+    game_music_tracks: [TrackHandle; 2],
+    game_music_songs: [Option<StreamingSoundHandle<kira::sound::FromFileError>>; 2],
+    game_music_active_track: Option<usize>,
+    game_music_stage: Option<u8>,
+    game_music_volume: f32,
+
     volume: f32,
     sfx_enabled: bool,
     default_muffled: bool,
@@ -57,6 +65,12 @@ impl AudioEngine {
             TrackBuilder::new()
                 .with_effect(FilterBuilder::new().cutoff(THUNDER_CUTOFF_HZ)),
         )?;
+
+        // Separate, independently controlled tracks for the hidden 2048 game.
+        let mut game_music_a = manager.add_sub_track(TrackBuilder::new())?;
+        let mut game_music_b = manager.add_sub_track(TrackBuilder::new())?;
+        game_music_a.set_volume(-60.0_f32, Tween::default());
+        game_music_b.set_volume(-60.0_f32, Tween::default());
 
         // Cache short SFX in memory so lightning does not trigger file I/O.
         let mut thunder_sounds = Vec::with_capacity(3);
@@ -86,6 +100,11 @@ impl AudioEngine {
             current_song: None,
             current_path: None,
             current_environment: None,
+            game_music_tracks: [game_music_a, game_music_b],
+            game_music_songs: [None, None],
+            game_music_active_track: None,
+            game_music_stage: None,
+            game_music_volume: 0.65,
             volume: saved.volume,
             sfx_enabled: saved.sfx_enabled,
             default_muffled: saved.default_muffled,
@@ -105,13 +124,16 @@ impl AudioEngine {
     }
 
     fn persist(&self) {
-        // Update only audio preferences; preserve Gallery, favorites and visual settings.
-        let mut settings = crate::settings::load();
-        settings.volume = self.volume;
-        settings.sfx_enabled = self.sfx_enabled;
-        settings.default_muffled = self.default_muffled;
-        settings.muffled_environments = self.muffled_environments.clone();
-        crate::settings::save(settings);
+        // Audio changes must not overwrite unrelated persistent preferences.
+        let saved_settings = crate::settings::load();
+        crate::settings::save(crate::settings::Settings {
+            volume: self.volume,
+            sfx_enabled: self.sfx_enabled,
+            default_muffled: self.default_muffled,
+            muffled_environments: self.muffled_environments.clone(),
+            always_on_top: saved_settings.always_on_top,
+            borderless: saved_settings.borderless,
+        });
     }
 
     fn apply_volumes(&mut self) {
@@ -132,17 +154,7 @@ impl AudioEngine {
         &mut self,
         path: impl AsRef<Path>,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        self.play_with_fade(path, Duration::from_millis(700))
-    }
-
-    /// Starts the next soundtrack while fading the previous one out.
-    /// Keeping both sounds alive during the tween creates a true overlap.
-    pub fn play_with_fade(
-        &mut self,
-        path: impl AsRef<Path>,
-        fade_duration: Duration,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        self.stop_with_fade(fade_duration);
+        self.stop();
 
         let path = path.as_ref().to_path_buf();
         let environment = Self::environment_from_path(&path);
@@ -151,7 +163,7 @@ impl AudioEngine {
         let sound = StreamingSoundData::from_file(&path)?
             .loop_region(..)
             .fade_in_tween(Tween {
-                duration: fade_duration,
+                duration: Duration::from_millis(700),
                 ..Default::default()
             });
 
@@ -249,19 +261,109 @@ impl AudioEngine {
     }
 
     pub fn stop(&mut self) {
-        self.stop_with_fade(Duration::from_millis(500));
-    }
-
-    pub fn stop_with_fade(&mut self, fade_duration: Duration) {
         if let Some(mut song) = self.current_song.take() {
             song.stop(Tween {
-                duration: fade_duration,
+                duration: Duration::from_millis(500),
                 ..Default::default()
             });
         }
 
         self.current_path = None;
         self.current_environment = None;
+    }
+
+    /// Starts or crossfades the hidden 2048 game's stage music.
+    /// `stage` is zero-based: 0=Step1, 1=Step2, 2=Step3, 3=Step4.
+    pub fn sync_2048_music(&mut self, stage: u8) {
+        let stage = stage.min(3);
+        if self.game_music_stage == Some(stage) {
+            return;
+        }
+
+        let next_track = self.game_music_active_track.map_or(0, |active| 1 - active);
+
+        // A track may still contain the song from two stage changes ago.
+        // Stop it before reusing that mixer lane.
+        if let Some(mut stale_song) = self.game_music_songs[next_track].take() {
+            stale_song.stop(Tween::default());
+        }
+        self.game_music_tracks[next_track].set_volume(-60.0_f32, Tween::default());
+
+        let path = Path::new("assets/music/2048").join(format!("Step{}.ogg", stage + 1));
+        let sound_data = match StreamingSoundData::from_file(&path) {
+            Ok(sound) => sound.loop_region(..),
+            Err(error) => {
+                self.game_music_stage = Some(stage);
+                eprintln!("Could not load 2048 stage music {}: {error}", path.display());
+                return;
+            }
+        };
+
+        let new_song = match self.game_music_tracks[next_track].play(sound_data) {
+            Ok(song) => song,
+            Err(error) => {
+                self.game_music_stage = Some(stage);
+                eprintln!("Could not play 2048 stage music {}: {error}", path.display());
+                return;
+            }
+        };
+
+        // Fade the previous stage out while the new stage rises in.
+        if let Some(active_track) = self.game_music_active_track {
+            if let Some(mut old_song) = self.game_music_songs[active_track].take() {
+                old_song.stop(Tween {
+                    duration: Duration::from_millis(1_250),
+                    ..Default::default()
+                });
+            }
+        }
+
+        self.game_music_tracks[next_track].set_volume(
+            to_decibels(self.game_music_volume),
+            Tween {
+                duration: Duration::from_millis(1_250),
+                ..Default::default()
+            },
+        );
+        self.game_music_songs[next_track] = Some(new_song);
+        self.game_music_active_track = Some(next_track);
+        self.game_music_stage = Some(stage);
+    }
+
+    /// Independent volume for the 2048 soundtrack (0.0..=1.0).
+    pub fn game_music_volume(&self) -> f32 {
+        self.game_music_volume
+    }
+
+    pub fn set_game_music_volume(&mut self, volume: f32) {
+        self.game_music_volume = if volume.is_finite() {
+            volume.clamp(0.0, 1.0)
+        } else {
+            0.65
+        };
+
+        if let Some(active_track) = self.game_music_active_track {
+            self.game_music_tracks[active_track].set_volume(
+                to_decibels(self.game_music_volume),
+                Tween {
+                    duration: Duration::from_millis(140),
+                    ..Default::default()
+                },
+            );
+        }
+    }
+
+    /// Smoothly stops only the 2048 soundtrack when leaving the mini-game.
+    pub fn stop_2048_music(&mut self) {
+        self.game_music_stage = None;
+        if let Some(active_track) = self.game_music_active_track {
+            if let Some(mut song) = self.game_music_songs[active_track].take() {
+                song.stop(Tween {
+                    duration: Duration::from_millis(500),
+                    ..Default::default()
+                });
+            }
+        }
     }
 
     // Backward-compatible accessors for any older code still using a global

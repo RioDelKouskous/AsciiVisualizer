@@ -8,6 +8,7 @@ eframe = "0.33"
 crossterm = "0.29"
 rand = "0.9"
 kira = "0.12.6"
+raw-window-handle = "0.6.2"
 
 [build-dependencies]
 winres = "0.1"

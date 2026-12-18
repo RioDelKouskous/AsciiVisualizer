@@ -491,8 +491,8 @@ impl Yokai {
         }
 
         // A soft halo around the gate and a trail of reflected light on the path.
-        self.add_glow(cx as f32, (h as f32 * 0.34), (w as f32 * 0.19).max(8.0), [188, 94, 83], 0.16);
-        self.add_glow(cx as f32, (h as f32 * 0.67), (w as f32 * 0.12).max(6.0), [100, 177, 185], 0.14);
+        self.add_glow(cx as f32, h as f32 * 0.34, (w as f32 * 0.19).max(8.0), [188, 94, 83], 0.16);
+        self.add_glow(cx as f32, h as f32 * 0.67, (w as f32 * 0.12).max(6.0), [100, 177, 185], 0.14);
         for i in 0..5 {
             let t = i as f32 / 5.0;
             let y = h as f32 * (0.70 + t * 0.25);

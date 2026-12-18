@@ -230,6 +230,7 @@ dependencies = [
  "eframe",
  "kira",
  "rand",
+ "raw-window-handle",
  "winres",
 ]
 

@@ -1,14 +1,7 @@
 use crate::animations::AnimationKind;
 use crate::audio::AudioEngine;
-use crate::settings::{self, AtmospherePreset, PerformancePreset, Settings};
 use eframe::egui;
 use super::tag::{self, Tag};
-
-#[derive(Clone, Copy)]
-pub enum MenuAction {
-    Launch(AnimationKind),
-    StartGallery,
-}
 
 const BG: egui::Color32 = egui::Color32::from_rgb(5, 8, 14);
 const PANEL: egui::Color32 = egui::Color32::from_rgb(10, 15, 24);
@@ -16,7 +9,7 @@ const TEXT: egui::Color32 = egui::Color32::from_rgb(229, 239, 247);
 const MUTED: egui::Color32 = egui::Color32::from_rgb(112, 132, 151);
 const CYAN: egui::Color32 = egui::Color32::from_rgb(91, 220, 245);
 
-const PAGE_SIZE: usize = 10;
+const DESKTOP_PAGE_SIZE: usize = 10;
 const CARD_HEIGHT: f32 = 154.0;
 const CARD_GAP: f32 = 14.0;
 const PAGE_TRANSITION_DURATION: f32 = 0.42;
@@ -32,10 +25,17 @@ struct CardPalette {
     end: [u8; 3],
 }
 
+#[derive(Clone, Copy)]
+pub enum MenuAction {
+    Launch(AnimationKind),
+    Open2048,
+}
+
 pub fn show(
     ui: &mut egui::Ui,
     mut audio: Option<&mut AudioEngine>,
-    settings: &mut Settings,
+    always_on_top: &mut bool,
+    borderless: &mut bool,
 ) -> Option<MenuAction> {
     let ctx = ui.ctx().clone();
     let time = ctx.input(|i| i.time) as f32;
@@ -66,28 +66,30 @@ pub fn show(
         data.get_temp::<String>(egui::Id::new("nexus_library_filter_search"))
             .unwrap_or_default()
     });
-    let mut favorite_only = ctx.data(|data| {
-        data.get_temp::<bool>(egui::Id::new("nexus_favorites_only"))
-            .unwrap_or(false)
-    });
     let mut settings_open = ctx.data(|data| {
-        data.get_temp::<bool>(egui::Id::new("nexus_settings_open"))
+        data.get_temp::<bool>(egui::Id::new("nexus_system_settings_open"))
             .unwrap_or(false)
     });
     let mut filter_anchor: Option<egui::Rect> = None;
 
     let mut requested_page: Option<(usize, f32)> = None;
     let mut query_changed = false;
-    let mut selected: Option<MenuAction> = None;
-    let mut hovered_kind: Option<AnimationKind> = None;
+    let mut selected = None;
 
     let screen = ui.max_rect();
-    paint_background(ui, screen, time, settings.background_effects);
+    paint_background(ui, screen, time);
 
-    ui.allocate_ui_with_layout(
-        screen.size(),
-        egui::Layout::top_down(egui::Align::Center),
-        |ui| {
+    // The library is responsive to the actual logical window size. The
+    // ScrollArea is a safety net for short windows, unusual DPI scaling, and
+    // users who resize NEXUS to a compact floating panel.
+    egui::ScrollArea::vertical()
+        .id_salt("nexus_library_vertical_failsafe")
+        .auto_shrink([false, false])
+        .show(ui, |scroll_ui| {
+            scroll_ui.set_min_height(screen.height());
+            scroll_ui.with_layout(
+                egui::Layout::top_down(egui::Align::Center),
+                |ui| {
             let kinds = [
                 AnimationKind::Matrix,
                 AnimationKind::Fire,
@@ -123,22 +125,52 @@ pub fn show(
                     let environment_tags = tag::tags_for(*kind);
                     let matches_tags = selected_tags.is_empty()
                         || selected_tags.iter().any(|selected| environment_tags.contains(selected));
-                    let matches_favorites = !favorite_only
-                        || settings.is_favorite(environment_key(*kind));
-                    matches_query && matches_tags && matches_favorites
+                    matches_query && matches_tags
                 })
                 .collect();
 
-            let page_count = filtered_kinds.len().div_ceil(PAGE_SIZE).max(1);
+            let columns = if ui.available_width() >= 650.0 { 2 } else { 1 };
+            let viewport_height = screen.height();
+            let compact_layout = viewport_height < 1120.0;
+            let very_compact_layout = viewport_height < 780.0;
+
+            // At 1080p with 120% Windows scaling the logical height is usually
+            // around 900 points. Show fewer cards per page and use shorter cards
+            // so pagination remains visible without scrolling in the common case.
+            let page_size = if very_compact_layout {
+                if columns == 2 { 4 } else { 3 }
+            } else if compact_layout {
+                if columns == 2 { 6 } else { 4 }
+            } else {
+                DESKTOP_PAGE_SIZE
+            };
+            let card_height = if very_compact_layout {
+                112.0_f32
+            } else if compact_layout {
+                124.0_f32
+            } else {
+                CARD_HEIGHT
+            };
+            let card_gap = if compact_layout { 10.0_f32 } else { CARD_GAP };
+
+            let page_count = filtered_kinds.len().div_ceil(page_size).max(1);
             current_page = current_page.min(page_count - 1);
 
-            let columns = if ui.available_width() >= 650.0 { 2 } else { 1 };
-            let rows = PAGE_SIZE.div_ceil(columns);
-            let cards_height = rows as f32 * CARD_HEIGHT
-                + (rows.saturating_sub(1)) as f32 * CARD_GAP;
-            let content_height = 126.0 + 58.0 + cards_height + 78.0 + 154.0 + 28.0;
-            let top_space = ((ui.available_height() - content_height) * 0.5).max(14.0);
+            let rows = page_size.div_ceil(columns);
+            let cards_height = rows as f32 * card_height
+                + (rows.saturating_sub(1)) as f32 * card_gap;
+            let content_height = 126.0 + 58.0 + cards_height + 78.0 + 140.0 + 34.0;
+            let top_space = ((viewport_height - content_height) * 0.5)
+                .max(if compact_layout { 8.0 } else { 14.0 });
             ui.add_space(top_space);
+            if compact_layout {
+                ui.label(
+                    egui::RichText::new("COMPACT VIEW  ·  SCROLL IF THE FOOTER IS OUT OF VIEW")
+                        .size(7.0)
+                        .color(egui::Color32::from_rgb(70, 99, 116)),
+                );
+                ui.add_space(3.0);
+            }
 
             // Clean, centered title. The old cyan NEXUS wordmark and rails
             // have been removed to give the library more breathing room.
@@ -255,7 +287,7 @@ pub fn show(
                             icon_center + egui::vec2(-8.5, y),
                             icon_center + egui::vec2(8.5, y),
                         ],
-                        egui::Stroke::new(1.35, icon_color),
+                        egui::Stroke::new(1.35_f32, icon_color),
                     );
                     filter_painter.circle_filled(
                         icon_center + egui::vec2(knob_x, y),
@@ -265,7 +297,7 @@ pub fn show(
                     filter_painter.circle_stroke(
                         icon_center + egui::vec2(knob_x, y),
                         2.15 + filter_hover * 0.25,
-                        egui::Stroke::new(1.25, icon_color),
+                        egui::Stroke::new(1.25_f32, icon_color),
                     );
                 }
                 if !selected_tags.is_empty() {
@@ -296,24 +328,6 @@ pub fn show(
                 transition_state = None;
                 ctx.request_repaint();
             }
-
-            // Quick library actions: favourites, Gallery shuffle and settings.
-            ui.add_space(9.0);
-            let action_width = 470.0_f32.min(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.add_space(((ui.available_width() - action_width) * 0.5).max(0.0));
-                if ui.selectable_label(favorite_only, "★ FAVOURITES").clicked() {
-                    favorite_only = !favorite_only;
-                    current_page = 0;
-                    transition_state = None;
-                }
-                if ui.button("↝ GALLERY SHUFFLE").clicked() {
-                    selected = Some(MenuAction::StartGallery);
-                }
-                if ui.button("⚙ SETTINGS").clicked() {
-                    settings_open = true;
-                }
-            });
 
             // Count and instruction share a fixed centered rail, so neither
             // drifts to the extreme edge of a wide desktop window.
@@ -391,26 +405,26 @@ pub fn show(
                 }
             }
 
-            let start = current_page * PAGE_SIZE;
-            let end = (start + PAGE_SIZE).min(filtered_kinds.len());
+            let start = current_page * page_size;
+            let end = (start + page_size).min(filtered_kinds.len());
             let visible_kinds = &filtered_kinds[start..end];
 
             // ── Gradient environment cards ────────────────────────────────
             let available_width = ui.available_width();
             let card_width = ((available_width.min(770.0)
-                - (columns - 1) as f32 * CARD_GAP)
+                - (columns - 1) as f32 * card_gap)
                 / columns as f32)
                 .clamp(240.0, 360.0);
             let grid_width = columns as f32 * card_width
-                + (columns - 1) as f32 * CARD_GAP;
+                + (columns - 1) as f32 * card_gap;
 
             ui.horizontal(|ui| {
                 ui.add_space(((available_width - grid_width) * 0.5).max(0.0));
                 egui::Grid::new("nexus_library_grid_v2")
                     .num_columns(columns)
-                    .spacing(egui::vec2(CARD_GAP, CARD_GAP))
+                    .spacing(egui::vec2(card_gap, card_gap))
                     .show(ui, |ui| {
-                        for slot in 0..PAGE_SIZE {
+                        for slot in 0..page_size {
                             if let Some(kind) = visible_kinds.get(slot) {
                                 let index = start + slot;
                                 if let Some(result) = animation_card(
@@ -418,19 +432,18 @@ pub fn show(
                                     *kind,
                                     index,
                                     card_width,
+                                    card_height,
                                     time,
                                     card_opacity,
                                     card_offset,
                                     !page_is_animating,
                                     audio.as_deref_mut(),
-                                    settings,
-                                    &mut hovered_kind,
                                 ) {
                                     selected = Some(MenuAction::Launch(result));
                                 }
                             } else {
                                 let (empty_rect, _) = ui.allocate_exact_size(
-                                    egui::vec2(card_width, CARD_HEIGHT),
+                                    egui::vec2(card_width, card_height),
                                     egui::Sense::hover(),
                                 );
                                 if filtered_kinds.is_empty() && slot == 0 {
@@ -444,7 +457,7 @@ pub fn show(
                                         empty_rect,
                                         11.0,
                                         egui::Stroke::new(
-                                            1.0,
+                                            1.0_f32,
                                             egui::Color32::from_rgb(47, 74, 91),
                                         ),
                                         egui::StrokeKind::Outside,
@@ -566,27 +579,209 @@ pub fn show(
             ui.horizontal(|ui| {
                 ui.add_space(((ui.available_width() - footer_width) * 0.5).max(0.0));
                 ui.allocate_ui_with_layout(
-                    egui::vec2(footer_width, 16.0),
+                    egui::vec2(footer_width, 22.0),
                     egui::Layout::left_to_right(egui::Align::Center),
                     |ui| {
                         ui.set_width(footer_width);
+
+                        // Always-on-top pin: drawn with vectors so it never
+                        // depends on a font glyph being available.
+                        let (pin_rect, pin_response) = ui.allocate_exact_size(
+                            egui::vec2(24.0, 20.0),
+                            egui::Sense::click(),
+                        );
+                        let pin_color = if *always_on_top {
+                            egui::Color32::from_rgb(116, 225, 245)
+                        } else {
+                            egui::Color32::from_rgb(92, 119, 137)
+                        };
+                        let pin_center = pin_rect.center();
+                        let pin_painter = ui.painter();
+                        pin_painter.line_segment(
+                            [pin_center + egui::vec2(-4.5, -6.0), pin_center + egui::vec2(4.5, -6.0)],
+                            egui::Stroke::new(1.35_f32, pin_color),
+                        );
+                        pin_painter.line_segment(
+                            [pin_center + egui::vec2(-3.5, -6.0), pin_center + egui::vec2(-2.0, 1.0)],
+                            egui::Stroke::new(1.35_f32, pin_color),
+                        );
+                        pin_painter.line_segment(
+                            [pin_center + egui::vec2(3.5, -6.0), pin_center + egui::vec2(2.0, 1.0)],
+                            egui::Stroke::new(1.35_f32, pin_color),
+                        );
+                        pin_painter.line_segment(
+                            [pin_center + egui::vec2(-2.0, 1.0), pin_center + egui::vec2(2.0, 1.0)],
+                            egui::Stroke::new(1.35_f32, pin_color),
+                        );
+                        pin_painter.line_segment(
+                            [pin_center + egui::vec2(0.0, 1.0), pin_center + egui::vec2(0.0, 7.0)],
+                            egui::Stroke::new(1.5_f32, pin_color),
+                        );
+                        let _pin_tooltip = pin_response.clone().on_hover_text(if *always_on_top {
+                            "Release NEXUS from always on top"
+                        } else {
+                            "Keep NEXUS always on top"
+                        });
+                        if pin_response.clicked() {
+                            *always_on_top = !*always_on_top;
+                        }
+
+                        ui.add_space(5.0);
                         ui.label(
                             egui::RichText::new("NEXUS  /  ENVIRONMENT ENGINE")
                                 .size(7.0)
                                 .color(egui::Color32::from_rgb(65, 83, 101)),
                         );
+
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.label(
                                 egui::RichText::new("F11 FULLSCREEN   ·   ESC BACK")
                                     .size(7.0)
                                     .color(egui::Color32::from_rgb(75, 96, 111)),
                             );
+
+                            // Secret 2048 launcher: a tiny custom 3x3 grid.
+                            let (game_rect, game_response) = ui.allocate_exact_size(
+                                egui::vec2(23.0, 20.0),
+                                egui::Sense::click(),
+                            );
+                            let game_color = if game_response.hovered() {
+                                egui::Color32::from_rgb(123, 225, 245)
+                            } else {
+                                egui::Color32::from_rgb(77, 111, 130)
+                            };
+                            let cell = 4.0_f32;
+                            let gap = 1.5_f32;
+                            let grid_w = cell * 3.0 + gap * 2.0;
+                            let grid_h = grid_w;
+                            let start = game_rect.center() - egui::vec2(grid_w, grid_h) * 0.5;
+                            for row in 0..3 {
+                                for column in 0..3 {
+                                    let cell_rect = egui::Rect::from_min_size(
+                                        start + egui::vec2(column as f32 * (cell + gap), row as f32 * (cell + gap)),
+                                        egui::vec2(cell, cell),
+                                    );
+                                    ui.painter().rect_filled(cell_rect, 1.0, game_color);
+                                }
+                            }
+                            let _game_tooltip = game_response
+                                .clone()
+                                .on_hover_text("There is something hidden here");
+                            if game_response.clicked() {
+                                selected = Some(MenuAction::Open2048);
+                            }
+
+                            // Settings launcher: vector-drawn gear, not a font glyph.
+                            let (settings_rect, settings_response) = ui.allocate_exact_size(
+                                egui::vec2(23.0, 20.0),
+                                egui::Sense::click(),
+                            );
+                            let settings_color = if settings_response.hovered() || settings_open {
+                                egui::Color32::from_rgb(123, 225, 245)
+                            } else {
+                                egui::Color32::from_rgb(77, 111, 130)
+                            };
+                            let settings_center = settings_rect.center();
+                            let settings_painter = ui.painter();
+                            settings_painter.circle_stroke(
+                                settings_center,
+                                5.2,
+                                egui::Stroke::new(1.35_f32, settings_color),
+                            );
+                            settings_painter.circle_filled(
+                                settings_center,
+                                1.8,
+                                settings_color,
+                            );
+                            for spoke in 0..8 {
+                                let angle = spoke as f32 * std::f32::consts::TAU / 8.0;
+                                let inner = settings_center + egui::vec2(angle.cos(), angle.sin()) * 6.0;
+                                let outer = settings_center + egui::vec2(angle.cos(), angle.sin()) * 8.2;
+                                settings_painter.line_segment(
+                                    [inner, outer],
+                                    egui::Stroke::new(1.45_f32, settings_color),
+                                );
+                            }
+                            let _settings_tooltip = settings_response
+                                .clone()
+                                .on_hover_text("System settings");
+                            if settings_response.clicked() {
+                                settings_open = !settings_open;
+                            }
                         });
                     },
                 );
             });
-        },
-    );
+                },
+            );
+        });
+
+    ctx.data_mut(|data| {
+        data.insert_temp(egui::Id::new("nexus_system_settings_open"), settings_open);
+    });
+
+    // Compact system-settings panel, opened from the gear in the library footer.
+    // It floats above the library instead of shifting the environment cards.
+    if settings_open {
+        let popup_width = 292.0_f32;
+        let popup_x = (screen.right() - popup_width - 12.0).max(screen.left() + 12.0);
+        let popup_y = (screen.bottom() - 156.0).max(screen.top() + 12.0);
+        egui::Area::new(egui::Id::new("nexus_system_settings_panel"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(egui::pos2(popup_x, popup_y))
+            .show(&ctx, |ui| {
+                ui.set_width(popup_width);
+                egui::Frame::new()
+                    .fill(egui::Color32::from_rgb(8, 15, 25))
+                    .stroke(egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(56, 125, 151)))
+                    .corner_radius(13)
+                    .inner_margin(egui::Margin::same(14))
+                    .show(ui, |ui| {
+                        ui.set_width(popup_width - 28.0);
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.label(
+                                    egui::RichText::new("SYSTEM SETTINGS")
+                                        .size(10.0)
+                                        .strong()
+                                        .color(TEXT),
+                                );
+                                ui.label(
+                                    egui::RichText::new("WINDOW / APPEARANCE")
+                                        .size(7.0)
+                                        .color(MUTED),
+                                );
+                            });
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let close = ui.add(
+                                        egui::Button::new(
+                                            egui::RichText::new("X")
+                                                .size(9.0)
+                                                .strong()
+                                                .color(MUTED),
+                                        )
+                                        .fill(egui::Color32::TRANSPARENT)
+                                        .stroke(egui::Stroke::NONE),
+                                    );
+                                    if close.clicked() {
+                                        settings_open = false;
+                                    }
+                                },
+                            );
+                        });
+
+                        ui.add_space(10.0);
+                        if borderless_toggle_row(ui, *borderless) {
+                            *borderless = !*borderless;
+                        }
+                    });
+            });
+        ctx.data_mut(|data| {
+            data.insert_temp(egui::Id::new("nexus_system_settings_open"), settings_open);
+        });
+    }
 
     // Animate the tag picker as a compact foreground popover. Because this
     // Area is drawn after the library, it floats over the cards below instead
@@ -617,7 +812,7 @@ pub fn show(
                             8, 15, 25, (248.0 * popup_alpha) as u8,
                         ))
                         .stroke(egui::Stroke::new(
-                            1.0,
+                            1.0_f32,
                             egui::Color32::from_rgba_unmultiplied(
                                 65, 158, 190, (125.0 * popup_alpha) as u8,
                             ),
@@ -665,7 +860,7 @@ pub fn show(
                                     4, 9, 16, (245.0 * popup_alpha) as u8,
                                 ))
                                 .stroke(egui::Stroke::new(
-                                    0.8,
+                                    0.8_f32,
                                     egui::Color32::from_rgba_unmultiplied(
                                         49, 91, 112, (155.0 * popup_alpha) as u8,
                                     ),
@@ -805,205 +1000,14 @@ pub fn show(
         data.insert_temp(egui::Id::new("nexus_library_selected_tags"), selected_tags);
         data.insert_temp(egui::Id::new("nexus_library_filter_open"), filter_open);
         data.insert_temp(egui::Id::new("nexus_library_filter_search"), filter_search);
-        data.insert_temp(egui::Id::new("nexus_favorites_only"), favorite_only);
-        data.insert_temp(egui::Id::new("nexus_settings_open"), settings_open);
     });
-
-    // A compact hover dossier, positioned beside the cursor and clamped to
-    // the window. It is paint-only so it never steals the card's hover target.
-    if let Some(kind) = hovered_kind {
-        if let Some(pointer) = ctx.input(|input| input.pointer.hover_pos()) {
-            let width = 294.0;
-            let height = 146.0;
-            let left = (pointer.x + 18.0).clamp(screen.left() + 8.0, screen.right() - width - 8.0);
-            let top = (pointer.y + 16.0).clamp(screen.top() + 8.0, screen.bottom() - height - 8.0);
-            let rect = egui::Rect::from_min_size(egui::pos2(left, top), egui::vec2(width, height));
-            let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("nexus_environment_preview")));
-            let accent = palette_for(kind).middle;
-            painter.rect_filled(rect, 10.0, egui::Color32::from_rgba_unmultiplied(7, 13, 22, 246));
-            painter.rect_stroke(rect, 10.0, egui::Stroke::new(1.0, egui::Color32::from_rgb(accent[0], accent[1], accent[2])), egui::StrokeKind::Outside);
-            painter.text(rect.left_top() + egui::vec2(13.0, 15.0), egui::Align2::LEFT_CENTER, "ENVIRONMENT DOSSIER", egui::FontId::monospace(7.0), MUTED);
-            painter.text(rect.left_top() + egui::vec2(13.0, 38.0), egui::Align2::LEFT_CENTER, kind.name(), egui::FontId::proportional(17.0), TEXT);
-            painter.text(rect.left_top() + egui::vec2(13.0, 61.0), egui::Align2::LEFT_CENTER, kind.description(), egui::FontId::proportional(8.5), egui::Color32::from_rgb(170, 187, 200));
-            painter.text(rect.left_top() + egui::vec2(13.0, 88.0), egui::Align2::LEFT_CENTER, format!("SOUNDTRACK  /  {}", soundtrack_for(kind)), egui::FontId::monospace(7.0), CYAN);
-            painter.text(rect.left_top() + egui::vec2(13.0, 109.0), egui::Align2::LEFT_CENTER, format!("VISUALS  /  {}", visual_style_for(kind)), egui::FontId::monospace(7.0), egui::Color32::from_rgb(173, 193, 205));
-            let tag_labels = tag::tags_for(kind).iter().map(|tag| tag.label()).collect::<Vec<_>>().join(" / ");
-            painter.text(rect.left_top() + egui::vec2(13.0, 124.0), egui::Align2::LEFT_CENTER, format!("TAGS  /  {}", tag_labels), egui::FontId::monospace(6.2), egui::Color32::from_rgb(146, 174, 191));
-            painter.text(rect.left_bottom() + egui::vec2(13.0, -7.0), egui::Align2::LEFT_CENTER, format!("EVENT  /  {}", special_event_for(kind)), egui::FontId::monospace(6.8), egui::Color32::from_rgb(210, 178, 126));
-        }
-    }
-
-    // Central settings window. Every edit is saved immediately, so settings
-    // survive a restart and are shared with the player/audio systems.
-    if settings_open {
-        egui::Window::new("NEXUS SETTINGS")
-            .id(egui::Id::new("nexus_settings_window"))
-            .collapsible(false)
-            .resizable(true)
-            .default_width(430.0)
-            .open(&mut settings_open)
-            .show(&ctx, |ui| {
-                ui.label(egui::RichText::new("PERFORMANCE").strong().color(CYAN));
-                ui.horizontal(|ui| {
-                    for preset in [PerformancePreset::Low, PerformancePreset::Balanced, PerformancePreset::High] {
-                        if ui.selectable_label(settings.performance == preset, preset.label()).clicked() {
-                            settings.apply_performance_preset(preset);
-                        }
-                    }
-                });
-                if settings.performance == PerformancePreset::Custom {
-                    ui.label(egui::RichText::new("CUSTOM CONFIGURATION").small().color(MUTED));
-                }
-                ui.add_space(5.0);
-                ui.label(format!("Frame limit  /  {} FPS", settings.fps_limit));
-                if ui.add(egui::Slider::new(&mut settings.fps_limit, 15..=240).suffix(" FPS")).changed() {
-                    settings.performance = PerformancePreset::Custom;
-                    settings::save_visual(settings.clone());
-                }
-                ui.label(format!("Cell size  /  {:.0}px  (larger cells reduce scene density)", settings.cell_size));
-                if ui.add(egui::Slider::new(&mut settings.cell_size, 10.0..=24.0).suffix(" px")).changed() {
-                    settings.performance = PerformancePreset::Custom;
-                    settings::save_visual(settings.clone());
-                }
-                let mut animation_quality_percent = settings.animation_quality * 100.0;
-                ui.label(format!("Animation update quality  /  {:.0}%", animation_quality_percent));
-                if ui.add(egui::Slider::new(&mut animation_quality_percent, 25.0..=100.0).suffix("%")).changed() {
-                    settings.animation_quality = (animation_quality_percent / 100.0).clamp(0.25, 1.0);
-                    settings.performance = PerformancePreset::Custom;
-                    settings::save_visual(settings.clone());
-                }
-                ui.label(format!("Glow quality  /  {} layers", settings.glow_layers));
-                if ui.add(egui::Slider::new(&mut settings.glow_layers, 0..=10)).changed() {
-                    settings.performance = PerformancePreset::Custom;
-                    settings::save_visual(settings.clone());
-                }
-                if ui.checkbox(&mut settings.background_effects, "Animated menu background").changed() {
-                    settings.performance = PerformancePreset::Custom;
-                    settings::save_visual(settings.clone());
-                }
-
-                ui.separator();
-                ui.label(egui::RichText::new("GLOBAL ATMOSPHERE").strong().color(CYAN));
-                ui.horizontal(|ui| {
-                    for preset in [AtmospherePreset::Calm, AtmospherePreset::Standard, AtmospherePreset::Vivid] {
-                        if ui.selectable_label(settings.atmosphere == preset, preset.label()).clicked() {
-                            settings.atmosphere = preset;
-                            settings::save_visual(settings.clone());
-                        }
-                    }
-                });
-
-                ui.separator();
-                ui.label(egui::RichText::new("GALLERY").strong().color(CYAN));
-                ui.label(format!("Time in each environment  /  {} sec", settings.gallery_interval_seconds));
-                if ui.add(egui::Slider::new(&mut settings.gallery_interval_seconds, 30..=3600).suffix(" sec")).changed() {
-                    settings::save_visual(settings.clone());
-                }
-                ui.label(format!("Transition duration  /  {} ms", settings.gallery_transition_ms));
-                if ui.add(egui::Slider::new(&mut settings.gallery_transition_ms, 500..=5000).suffix(" ms")).changed() {
-                    settings::save_visual(settings.clone());
-                }
-                if ui.checkbox(&mut settings.gallery_favorites_only, "Shuffle favourites only").changed() {
-                    settings::save_visual(settings.clone());
-                }
-                if ui.checkbox(&mut settings.gallery_audio_crossfade, "Crossfade soundtrack during Gallery transitions").changed() {
-                    settings::save_visual(settings.clone());
-                }
-                ui.label(egui::RichText::new("Use the star on any environment card to save it to Favourites.").small().color(MUTED));
-
-                ui.separator();
-                ui.label(egui::RichText::new("PER-ENVIRONMENT OVERRIDES").strong().color(CYAN));
-                let mut environment_key = ctx.data(|data| {
-                    data.get_temp::<String>(egui::Id::new("nexus_settings_environment"))
-                        .unwrap_or_else(|| "matrix".to_owned())
-                });
-                egui::ComboBox::from_id_salt("nexus_settings_environment_picker")
-                    .selected_text(environment_key.replace('_', " ").to_ascii_uppercase())
-                    .show_ui(ui, |ui| {
-                        for (key, label) in [
-                            ("matrix", "Matrix Rain"), ("fire", "Fire"), ("waves", "Waves"),
-                            ("plasma", "Plasma"), ("christmas", "Winter Wonderland"),
-                            ("aurora", "Aurora Borealis"), ("nebula", "Nebula"),
-                            ("starfall", "Starfall"), ("hollow", "The Hollow"),
-                            ("singularity", "Singularity"), ("solstice", "Solstice"),
-                            ("abyss", "Abyss"), ("metropolis", "Metropolis"),
-                            ("tempest", "Tempest"), ("reach", "Reach"), ("bloom", "Bloom"),
-                            ("yokai", "Yokai"), ("rooftops", "Rooftops"),
-                            ("amethyst", "Amethyst"), ("train_station", "Train Station"),
-                            ("balatro", "Balatro"),
-                        ] {
-                            ui.selectable_value(&mut environment_key, key.to_owned(), label);
-                        }
-                    });
-                ctx.data_mut(|data| data.insert_temp(egui::Id::new("nexus_settings_environment"), environment_key.clone()));
-                let mut environment_cell_size = settings.cell_size_for(&environment_key);
-                ui.label(format!("Scene density  /  {:.0}px cells", environment_cell_size));
-                if ui.add(egui::Slider::new(&mut environment_cell_size, 10.0..=24.0).suffix(" px")).changed() {
-                    settings.set_environment_cell_size(&environment_key, environment_cell_size);
-                }
-            });
-    }
-    ctx.data_mut(|data| data.insert_temp(egui::Id::new("nexus_settings_open"), settings_open));
 
     selected
 }
 
-fn soundtrack_for(kind: AnimationKind) -> &'static str {
-    match kind {
-        AnimationKind::Matrix => "Matrix / ambient digital",
-        AnimationKind::Fire => "Fire",
-        AnimationKind::Waves => "Waves",
-        AnimationKind::Plasma => "Plasma",
-        AnimationKind::Christmas => "Christmas",
-        AnimationKind::Aurora => "Aurora",
-        AnimationKind::Nebula => "Nebula",
-        AnimationKind::Starfall => "Starfall",
-        AnimationKind::Hollow => "Hollow",
-        AnimationKind::Singularity => "Singularity",
-        AnimationKind::Solstice => "Solstice",
-        AnimationKind::Abyss => "Abyss",
-        AnimationKind::Metropolis => "Metropolis",
-        AnimationKind::Tempest => "Tempest",
-        AnimationKind::Reach => "Reach",
-        AnimationKind::Bloom => "Bloom",
-        AnimationKind::Yokai => "Yokai",
-        AnimationKind::Rooftops => "Rooftops (Moyai variant possible)",
-        AnimationKind::Amethyst => "Amethyst",
-        AnimationKind::TrainStation => "Train Station",
-        AnimationKind::Balatro => "Balatro",
-    }
-}
-
-fn visual_style_for(kind: AnimationKind) -> &'static str {
-    match kind {
-        AnimationKind::Matrix | AnimationKind::Plasma | AnimationKind::Balatro => "abstract / digital",
-        AnimationKind::Fire | AnimationKind::Tempest => "dynamic / high contrast",
-        AnimationKind::Waves | AnimationKind::Abyss => "fluid / underwater",
-        AnimationKind::Christmas | AnimationKind::Solstice => "warm / scenic",
-        AnimationKind::Aurora | AnimationKind::Nebula | AnimationKind::Starfall | AnimationKind::Singularity => "cosmic / luminous",
-        AnimationKind::Hollow | AnimationKind::Yokai => "dark / atmospheric",
-        AnimationKind::Metropolis | AnimationKind::Rooftops | AnimationKind::TrainStation => "urban / architectural",
-        AnimationKind::Reach | AnimationKind::Bloom => "artistic / botanical",
-        AnimationKind::Amethyst => "crystalline / cavernous",
-    }
-}
-
-fn special_event_for(kind: AnimationKind) -> &'static str {
-    match kind {
-        AnimationKind::Rooftops => "rare Moyai appearance",
-        AnimationKind::TrainStation => "occasional Lag Train rollback",
-        AnimationKind::Tempest => "lightning and thunder",
-        AnimationKind::Yokai => "fading apparition",
-        _ => "no recorded special event",
-    }
-}
-
-fn paint_background(ui: &egui::Ui, screen: egui::Rect, time: f32, effects_enabled: bool) {
+fn paint_background(ui: &egui::Ui, screen: egui::Rect, time: f32) {
     let painter = ui.painter_at(screen);
     painter.rect_filled(screen, 0.0, BG);
-    if !effects_enabled {
-        return;
-    }
 
     // Broad, low-opacity ambient pools add depth without turning the menu into
     // a particle-heavy screensaver.
@@ -1168,6 +1172,73 @@ fn page_arrow(ui: &mut egui::Ui, left: bool, enabled: bool, time: f32) -> bool {
     }
     let _ = time;
     enabled && response.clicked()
+}
+
+fn borderless_toggle_row(ui: &mut egui::Ui, enabled: bool) -> bool {
+    let width = ui.available_width();
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(width, 50.0),
+        egui::Sense::click(),
+    );
+    let ctx = ui.ctx();
+    let hover = ctx.animate_value_with_time(
+        egui::Id::new("nexus_borderless_toggle_hover"),
+        if response.hovered() { 1.0 } else { 0.0 },
+        0.13,
+    );
+    let painter = ui.painter();
+    let fill = egui::Color32::from_rgb(
+        11 + (hover * 4.0) as u8,
+        20 + (hover * 7.0) as u8,
+        30 + (hover * 9.0) as u8,
+    );
+    painter.rect_filled(rect, 8.0, fill);
+    painter.rect_stroke(
+        rect,
+        8.0,
+        egui::Stroke::new(
+            1.0_f32,
+            egui::Color32::from_rgba_unmultiplied(72, 173, 198, (48.0 + hover * 82.0) as u8),
+        ),
+        egui::StrokeKind::Outside,
+    );
+    painter.text(
+        rect.left_center() + egui::vec2(11.0, -6.0),
+        egui::Align2::LEFT_CENTER,
+        "BORDERLESS WINDOW",
+        egui::FontId::proportional(9.0),
+        TEXT,
+    );
+    painter.text(
+        rect.left_center() + egui::vec2(11.0, 10.0),
+        egui::Align2::LEFT_CENTER,
+        "HIDE THE WINDOWS TITLE BAR",
+        egui::FontId::monospace(6.5),
+        MUTED,
+    );
+
+    let switch_rect = egui::Rect::from_center_size(
+        egui::pos2(rect.right() - 27.0, rect.center().y),
+        egui::vec2(31.0, 17.0),
+    );
+    let track_color = if enabled {
+        egui::Color32::from_rgb(39, 139, 158)
+    } else {
+        egui::Color32::from_rgb(35, 49, 61)
+    };
+    painter.rect_filled(switch_rect, 9.0, track_color);
+    let knob_x = if enabled { switch_rect.right() - 8.5 } else { switch_rect.left() + 8.5 };
+    painter.circle_filled(
+        egui::pos2(knob_x, switch_rect.center().y),
+        6.2,
+        if enabled { egui::Color32::from_rgb(213, 249, 255) } else { egui::Color32::from_rgb(132, 151, 164) },
+    );
+
+    if response.hovered() {
+        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+        ctx.request_repaint();
+    }
+    response.clicked()
 }
 
 fn audio_panel(ui: &mut egui::Ui, audio: &mut AudioEngine) {
@@ -1412,29 +1483,382 @@ fn palette_for(kind: AnimationKind) -> CardPalette {
     }
 }
 
-fn glyph_for(kind: AnimationKind) -> &'static str {
+fn icon_point(center: egui::Pos2, x: f32, y: f32, scale: f32) -> egui::Pos2 {
+    center + egui::vec2(x * scale, y * scale)
+}
+
+fn icon_polyline(
+    painter: &egui::Painter,
+    center: egui::Pos2,
+    points: &[(f32, f32)],
+    scale: f32,
+    stroke: egui::Stroke,
+) {
+    for pair in points.windows(2) {
+        painter.line_segment(
+            [
+                icon_point(center, pair[0].0, pair[0].1, scale),
+                icon_point(center, pair[1].0, pair[1].1, scale),
+            ],
+            stroke,
+        );
+    }
+}
+
+fn icon_circle(
+    painter: &egui::Painter,
+    center: egui::Pos2,
+    x: f32,
+    y: f32,
+    radius: f32,
+    scale: f32,
+    stroke: egui::Stroke,
+) {
+    painter.circle_stroke(icon_point(center, x, y, scale), radius * scale, stroke);
+}
+
+fn icon_dot(
+    painter: &egui::Painter,
+    center: egui::Pos2,
+    x: f32,
+    y: f32,
+    radius: f32,
+    scale: f32,
+    color: egui::Color32,
+) {
+    painter.circle_filled(icon_point(center, x, y, scale), radius * scale, color);
+}
+
+fn icon_rect(
+    painter: &egui::Painter,
+    center: egui::Pos2,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    scale: f32,
+    radius: f32,
+    stroke: egui::Stroke,
+) {
+    let rect = egui::Rect::from_center_size(
+        icon_point(center, x, y, scale),
+        egui::vec2(width * scale, height * scale),
+    );
+    painter.rect_stroke(rect, radius * scale, stroke, egui::StrokeKind::Outside);
+}
+
+fn icon_rotated_rect(
+    painter: &egui::Painter,
+    center: egui::Pos2,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    angle: f32,
+    scale: f32,
+    stroke: egui::Stroke,
+) {
+    let (sin, cos) = angle.sin_cos();
+    let mut points = Vec::with_capacity(5);
+    for (px, py) in [
+        (-width * 0.5, -height * 0.5),
+        (width * 0.5, -height * 0.5),
+        (width * 0.5, height * 0.5),
+        (-width * 0.5, height * 0.5),
+        (-width * 0.5, -height * 0.5),
+    ] {
+        let rx = px * cos - py * sin;
+        let ry = px * sin + py * cos;
+        points.push((x + rx, y + ry));
+    }
+    icon_polyline(painter, center, &points, scale, stroke);
+}
+
+fn paint_environment_icon(
+    painter: &egui::Painter,
+    kind: AnimationKind,
+    center: egui::Pos2,
+    radius: f32,
+    palette: CardPalette,
+    time: f32,
+    hover: f32,
+    opacity: f32,
+) {
+    let scale = (radius / 14.0).clamp(0.9, 1.2);
+    let pulse = (time * 1.7).sin() * 0.5 + 0.5;
+    let main = egui::Color32::from_rgba_unmultiplied(
+        palette.end[0], palette.end[1], palette.end[2], (235.0 * opacity) as u8,
+    );
+    let accent = egui::Color32::from_rgba_unmultiplied(
+        palette.middle[0], palette.middle[1], palette.middle[2], (220.0 * opacity) as u8,
+    );
+    let dim = egui::Color32::from_rgba_unmultiplied(
+        palette.end[0], palette.end[1], palette.end[2], (115.0 * opacity) as u8,
+    );
+    let stroke = egui::Stroke::new(1.55 * scale, main);
+    let thin = egui::Stroke::new(1.05 * scale, dim);
+    let bold = egui::Stroke::new(2.0 * scale, accent);
+
+    // A very restrained animated halo keeps the icons feeling alive without
+    // depending on symbol fonts or distracting from the card titles.
+    painter.circle_stroke(
+        center,
+        (radius * 0.88) + pulse * 0.45 + hover * 0.55,
+        egui::Stroke::new(0.7 * scale, egui::Color32::from_rgba_unmultiplied(
+            palette.end[0], palette.end[1], palette.end[2], (42.0 * opacity) as u8,
+        )),
+    );
+
     match kind {
-        AnimationKind::Matrix => "▥",
-        AnimationKind::Fire => "♨",
-        AnimationKind::Waves => "≈",
-        AnimationKind::Plasma => "✧",
-        AnimationKind::Christmas => "❄",
-        AnimationKind::Aurora => "≋",
-        AnimationKind::Nebula => "✦",
-        AnimationKind::Starfall => "☄",
-        AnimationKind::Hollow => "☾",
-        AnimationKind::Singularity => "◉",
-        AnimationKind::Solstice => "☼",
-        AnimationKind::Abyss => "∿",
-        AnimationKind::Metropolis => "▦",
-        AnimationKind::Tempest => "ϟ",
-        AnimationKind::Reach => "♡",
-        AnimationKind::Bloom => "✿",
-        AnimationKind::Yokai => "⛩",
-        AnimationKind::Rooftops => "⌂",
-        AnimationKind::Amethyst => "◆",
-        AnimationKind::TrainStation => "↠",
-        AnimationKind::Balatro => "◌",
+        AnimationKind::Matrix => {
+            // Falling code columns with bright data blocks.
+            for (x, shift) in [(-8.0_f32, 0.0_f32), (0.0, 4.0), (8.0, 2.0)] {
+                icon_polyline(painter, center, &[(x, -10.0 + shift), (x, 10.0)], scale, thin);
+                for j in 0..3 {
+                    let y = -8.0 + j as f32 * 7.0 + shift * 0.35;
+                    painter.line_segment(
+                        [icon_point(center, x - 2.0, y, scale), icon_point(center, x + 2.0, y, scale)],
+                        if j == 1 { bold } else { stroke },
+                    );
+                }
+            }
+        }
+        AnimationKind::Fire => {
+            let outer = [
+                (0.0, 11.0), (-7.0, 8.0), (-10.0, 2.0), (-8.0, -3.0),
+                (-5.0, 0.0), (-4.0, -8.0), (0.0, -12.0), (2.0, -5.0),
+                (6.0, -8.0), (9.0, -1.0), (9.0, 5.0), (5.0, 10.0), (0.0, 11.0),
+            ];
+            let inner = [(-3.0, 8.0), (-4.0, 4.0), (-1.0, 0.0), (0.0, -4.0),
+                (3.0, 0.0), (4.0, 4.0), (2.0, 8.0), (-3.0, 8.0)];
+            icon_polyline(painter, center, &outer, scale, stroke);
+            icon_polyline(painter, center, &inner, scale, bold);
+        }
+        AnimationKind::Waves => {
+            for row in 0..3 {
+                let mut points = Vec::with_capacity(19);
+                for step in 0..19 {
+                    let x = -12.0 + step as f32 * 1.35;
+                    let y = -6.0 + row as f32 * 6.0
+                        + (x * 0.52 + time * 1.25 + row as f32).sin() * 1.65;
+                    points.push((x, y));
+                }
+                icon_polyline(painter, center, &points, scale, if row == 1 { bold } else { stroke });
+            }
+        }
+        AnimationKind::Plasma => {
+            // A bright plasma spark with an asymmetric corona.
+            let rotation = time * 0.18;
+            for i in 0..8 {
+                let angle = rotation + i as f32 * std::f32::consts::TAU / 8.0;
+                let inner = 3.8;
+                let outer = if i % 2 == 0 { 11.0 } else { 8.0 };
+                let a = icon_point(center, angle.cos() * inner, angle.sin() * inner, scale);
+                let b = icon_point(center, angle.cos() * outer, angle.sin() * outer, scale);
+                painter.line_segment([a, b], if i % 2 == 0 { bold } else { thin });
+            }
+            icon_circle(painter, center, 0.0, 0.0, 4.0, scale, stroke);
+            icon_dot(painter, center, 0.0, 0.0, 1.8, scale, main);
+        }
+        AnimationKind::Christmas => {
+            // Six-armed snowflake, fully drawn from vector strokes.
+            for i in 0..3 {
+                let angle = i as f32 * std::f32::consts::PI / 3.0;
+                let (sin, cos) = angle.sin_cos();
+                let a = icon_point(center, -11.0 * cos, -11.0 * sin, scale);
+                let b = icon_point(center, 11.0 * cos, 11.0 * sin, scale);
+                painter.line_segment([a, b], stroke);
+                for side in [-1.0_f32, 1.0] {
+                    let bx = 7.0 * cos * side;
+                    let by = 7.0 * sin * side;
+                    let branch_angle = angle + side * 0.62;
+                    let p1 = icon_point(center, bx, by, scale);
+                    let p2 = icon_point(center, bx - 3.0 * branch_angle.cos(), by - 3.0 * branch_angle.sin(), scale);
+                    painter.line_segment([p1, p2], thin);
+                }
+            }
+            icon_dot(painter, center, 0.0, 0.0, 1.5, scale, accent);
+        }
+        AnimationKind::Aurora => {
+            // Three flowing curtains with subtly moving wave crests.
+            for band in 0..3 {
+                let mut points = Vec::with_capacity(25);
+                for step in 0..25 {
+                    let t = step as f32 / 24.0;
+                    let x = -12.0 + t * 24.0;
+                    let y = -5.0 + band as f32 * 4.1
+                        + (t * 8.0 + time * 0.65 + band as f32 * 0.8).sin() * (2.0 + band as f32 * 0.25)
+                        + (t * 15.0 - time * 0.35).cos() * 0.8;
+                    points.push((x, y));
+                }
+                icon_polyline(painter, center, &points, scale, if band == 1 { bold } else { stroke });
+            }
+        }
+        AnimationKind::Nebula => {
+            // Small star inside a drifting elliptical nebula orbit.
+            let mut orbit = Vec::with_capacity(49);
+            for step in 0..=48 {
+                let a = step as f32 / 48.0 * std::f32::consts::TAU + time * 0.12;
+                orbit.push((a.cos() * 10.0, a.sin() * 6.0));
+            }
+            icon_polyline(painter, center, &orbit, scale, thin);
+            for i in 0..4 {
+                let a = time * 0.18 + i as f32 * std::f32::consts::FRAC_PI_2;
+                icon_dot(painter, center, a.cos() * 9.5, a.sin() * 5.8, 1.5, scale, accent);
+            }
+            icon_polyline(painter, center, &[(0.0, -6.5), (1.4, -1.5), (6.5, 0.0), (1.4, 1.5),
+                (0.0, 6.5), (-1.4, 1.5), (-6.5, 0.0), (-1.4, -1.5), (0.0, -6.5)], scale, stroke);
+        }
+        AnimationKind::Starfall => {
+            // Meteor with a sharp head and three tapering trails.
+            icon_polyline(painter, center, &[(-11.0, 9.0), (-4.0, 3.0), (2.0, -3.0), (9.0, -10.0)], scale, bold);
+            icon_polyline(painter, center, &[(0.0, -4.0), (3.0, -5.0), (4.0, -8.0), (5.0, -5.0), (8.0, -4.0),
+                (5.0, -2.0), (4.0, 1.0), (2.0, -2.0), (0.0, -4.0)], scale, stroke);
+            icon_polyline(painter, center, &[(-10.0, 2.0), (-5.0, -2.0)], scale, thin);
+            icon_polyline(painter, center, &[(-8.0, 7.0), (-3.0, 3.0)], scale, thin);
+        }
+        AnimationKind::Hollow => {
+            // Open crescent silhouette with a small distant star.
+            let mut crescent = Vec::with_capacity(31);
+            for step in 0..31 {
+                let a = (-std::f32::consts::FRAC_PI_2)
+                    + step as f32 / 30.0 * std::f32::consts::PI * 1.55;
+                crescent.push((a.cos() * 10.0, a.sin() * 10.0));
+            }
+            icon_polyline(painter, center, &crescent, scale, bold);
+            icon_polyline(painter, center, &[(3.0, -8.0), (4.0, -5.0), (7.0, -4.0), (4.0, -3.0),
+                (3.0, 0.0), (2.0, -3.0), (-1.0, -4.0), (2.0, -5.0), (3.0, -8.0)], scale, thin);
+            icon_dot(painter, center, -6.0, 7.0, 1.0, scale, accent);
+        }
+        AnimationKind::Singularity => {
+            // Event horizon surrounded by two warped accretion rings.
+            icon_circle(painter, center, 0.0, 0.0, 4.3, scale, bold);
+            icon_circle(painter, center, 0.0, 0.0, 8.0, scale, thin);
+            let mut ring = Vec::with_capacity(49);
+            for step in 0..=48 {
+                let a = step as f32 / 48.0 * std::f32::consts::TAU + time * 0.2;
+                ring.push((a.cos() * 11.0, a.sin() * 5.1));
+            }
+            icon_polyline(painter, center, &ring, scale, stroke);
+            icon_dot(painter, center, 0.0, 0.0, 2.4, scale,
+                egui::Color32::from_rgba_unmultiplied(5, 8, 14, (230.0 * opacity) as u8));
+            icon_dot(painter, center, 8.0, -5.0, 1.2, scale, accent);
+        }
+        AnimationKind::Solstice => {
+            // Sun rising above a clean horizon.
+            icon_polyline(painter, center, &[(-12.0, 7.0), (12.0, 7.0)], scale, stroke);
+            let mut sun = Vec::with_capacity(25);
+            for step in 0..=24 {
+                let a = std::f32::consts::PI + step as f32 / 24.0 * std::f32::consts::PI;
+                sun.push((a.cos() * 7.0, 7.0 + a.sin() * 7.0));
+            }
+            icon_polyline(painter, center, &sun, scale, bold);
+            for x in [-9.0_f32, -4.5, 0.0, 4.5, 9.0] {
+                icon_polyline(painter, center, &[(x, 10.0), (x, 12.0)], scale, thin);
+            }
+            icon_polyline(painter, center, &[(0.0, -12.0), (0.0, -9.0)], scale, thin);
+            icon_polyline(painter, center, &[(-10.0, -7.0), (-8.0, -5.5)], scale, thin);
+            icon_polyline(painter, center, &[(10.0, -7.0), (8.0, -5.5)], scale, thin);
+        }
+        AnimationKind::Abyss => {
+            // Jellyfish bell, trailing tentacles, and surrounding bubbles.
+            let mut bell = Vec::with_capacity(21);
+            for step in 0..=20 {
+                let x = -9.0 + step as f32 * 0.9;
+                let y = 1.0 - (1.0 - (x / 9.0).powi(2)).max(0.0).sqrt() * 8.0;
+                bell.push((x, y));
+            }
+            icon_polyline(painter, center, &bell, scale, bold);
+            icon_polyline(painter, center, &[(-8.0, 1.0), (8.0, 1.0)], scale, stroke);
+            for tentacle in 0..4 {
+                let x = -6.0 + tentacle as f32 * 4.0;
+                icon_polyline(painter, center, &[(x, 1.0), (x - 1.0, 5.0), (x + 1.0, 8.0), (x, 12.0)], scale, thin);
+            }
+            icon_circle(painter, center, -10.0, -7.0, 1.6, scale, thin);
+            icon_dot(painter, center, 10.0, -9.0, 1.3, scale, accent);
+        }
+        AnimationKind::Metropolis => {
+            // Three distinct buildings with lit windows.
+            icon_rect(painter, center, -7.5, 1.5, 7.0, 18.0, scale, 0.8, stroke);
+            icon_rect(painter, center, 1.5, -1.0, 8.0, 23.0, scale, 0.8, bold);
+            icon_rect(painter, center, 8.0, 3.0, 5.0, 15.0, scale, 0.8, thin);
+            for (x, y) in [(-9.0_f32, -4.0_f32), (-6.0, -4.0), (-9.0, 1.0), (-6.0, 1.0),
+                (0.0, -8.0), (3.0, -8.0), (0.0, -3.0), (3.0, -3.0), (0.0, 2.0),
+                (8.0, -1.0), (8.0, 4.0)] {
+                icon_dot(painter, center, x, y, 0.75, scale, accent);
+            }
+            icon_polyline(painter, center, &[(-12.0, 11.0), (12.0, 11.0)], scale, thin);
+        }
+        AnimationKind::Tempest => {
+            // Angular lightning bolt with a secondary electric branch.
+            icon_polyline(painter, center, &[ (2.0, -12.0), (-7.0, 1.0), (-1.0, 1.0),
+                (-4.0, 12.0), (8.0, -3.0), (2.0, -3.0), (2.0, -12.0) ], scale, bold);
+            icon_polyline(painter, center, &[(-9.0, -7.0), (-12.0, -9.0)], scale, thin);
+            icon_polyline(painter, center, &[(9.0, 7.0), (12.0, 9.0)], scale, thin);
+        }
+        AnimationKind::Reach => {
+            // Smooth heart outline, drawn procedurally.
+            let mut heart = Vec::with_capacity(65);
+            for step in 0..=64 {
+                let t = step as f32 / 64.0 * std::f32::consts::TAU;
+                let x = 16.0 * t.sin().powi(3) / 1.45;
+                let y = -(13.0 * t.cos() - 5.0 * (2.0 * t).cos()
+                    - 2.0 * (3.0 * t).cos() - (4.0 * t).cos()) / 1.45;
+                heart.push((x, y));
+            }
+            icon_polyline(painter, center, &heart, scale * 0.88, bold);
+        }
+        AnimationKind::Bloom => {
+            // Six luminous petals around a small center.
+            for i in 0..6 {
+                let a = i as f32 * std::f32::consts::TAU / 6.0;
+                icon_circle(painter, center, a.cos() * 6.5, a.sin() * 6.5, 4.1, scale * 0.78, stroke);
+            }
+            icon_dot(painter, center, 0.0, 0.0, 2.4, scale, accent);
+        }
+        AnimationKind::Yokai => {
+            // A torii gate silhouette: swept cap, crossbeam, and two pillars.
+            icon_polyline(painter, center, &[(-12.0, -7.0), (-9.0, -9.0), (9.0, -9.0),
+                (12.0, -7.0), (9.0, -6.0), (-9.0, -6.0), (-12.0, -7.0)], scale, bold);
+            icon_polyline(painter, center, &[(-8.0, -5.0), (-8.0, 11.0)], scale, stroke);
+            icon_polyline(painter, center, &[(8.0, -5.0), (8.0, 11.0)], scale, stroke);
+            icon_polyline(painter, center, &[(-9.0, 0.0), (9.0, 0.0)], scale, thin);
+            icon_polyline(painter, center, &[(-10.0, 11.0), (10.0, 11.0)], scale, bold);
+        }
+        AnimationKind::Rooftops => {
+            // Layered rooflines and a small rooftop antenna.
+            icon_polyline(painter, center, &[(-12.0, 7.0), (-7.0, 1.0), (-2.0, 7.0),
+                (3.0, 1.0), (8.0, 7.0), (12.0, 3.0)], scale, bold);
+            icon_polyline(painter, center, &[(-10.0, 8.0), (-10.0, 12.0), (10.0, 12.0), (10.0, 6.0)], scale, stroke);
+            icon_polyline(painter, center, &[(3.0, 1.0), (3.0, -8.0), (3.0, -11.0)], scale, thin);
+            icon_circle(painter, center, 3.0, -11.0, 1.5, scale, thin);
+            icon_rect(painter, center, -6.0, 9.0, 3.0, 4.0, scale, 0.4, thin);
+        }
+        AnimationKind::Amethyst => {
+            // Faceted amethyst crystal with internal planes.
+            icon_polyline(painter, center, &[(-1.0, -12.0), (7.0, -5.0), (9.0, 6.0),
+                (1.0, 12.0), (-8.0, 5.0), (-7.0, -5.0), (-1.0, -12.0)], scale, bold);
+            icon_polyline(painter, center, &[(-1.0, -12.0), (-2.0, 1.0), (1.0, 12.0)], scale, stroke);
+            icon_polyline(painter, center, &[(-7.0, -5.0), (-2.0, 1.0), (9.0, 6.0)], scale, thin);
+            icon_polyline(painter, center, &[(7.0, -5.0), (-2.0, 1.0), (-8.0, 5.0)], scale, thin);
+        }
+        AnimationKind::TrainStation => {
+            // Front of a train, with rails converging beneath it.
+            icon_rect(painter, center, 0.0, -1.5, 17.0, 15.0, scale, 3.0, bold);
+            icon_rect(painter, center, 0.0, -4.0, 11.0, 6.0, scale, 1.2, stroke);
+            icon_polyline(painter, center, &[(-5.0, 5.0), (-8.0, 11.0), (-11.0, 13.0)], scale, thin);
+            icon_polyline(painter, center, &[(5.0, 5.0), (8.0, 11.0), (11.0, 13.0)], scale, thin);
+            icon_dot(painter, center, -5.5, 3.0, 1.0, scale, accent);
+            icon_dot(painter, center, 5.5, 3.0, 1.0, scale, accent);
+        }
+        AnimationKind::Balatro => {
+            // Three overlapping cards with a bright central suit pip.
+            icon_rotated_rect(painter, center, -5.0, 1.0, 11.0, 16.0, -0.28, scale, thin);
+            icon_rotated_rect(painter, center, 5.0, 1.0, 11.0, 16.0, 0.28, scale, stroke);
+            icon_rotated_rect(painter, center, 0.0, -1.0, 11.0, 16.0, 0.0, scale, bold);
+            icon_polyline(painter, center, &[(0.0, -6.0), (2.2, -2.0), (0.0, 2.0), (-2.2, -2.0), (0.0, -6.0)], scale, stroke);
+            icon_dot(painter, center, 0.0, 6.0, 1.0, scale, accent);
+        }
     }
 }
 
@@ -1443,39 +1867,32 @@ fn animation_card(
     kind: AnimationKind,
     index: usize,
     width: f32,
+    height: f32,
     time: f32,
     opacity: f32,
     horizontal_offset: f32,
     interactive: bool,
     mut audio: Option<&mut AudioEngine>,
-    settings: &mut Settings,
-    hovered_kind: &mut Option<AnimationKind>,
 ) -> Option<AnimationKind> {
-    let size = egui::vec2(width, CARD_HEIGHT);
+    let size = egui::vec2(width, height);
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let compact = height < CARD_HEIGHT;
+    let scale = (height / CARD_HEIGHT).clamp(0.72, 1.0);
     let ctx = ui.ctx().clone();
     let opacity = opacity.clamp(0.0, 1.0);
     let palette = palette_for(kind);
 
-    let key = environment_key(kind);
-    // Keep the favourite star and per-environment audio switch separate from
-    // the launch hit areas, so toggling either never opens the environment.
-    let favorite_rect = egui::Rect::from_min_size(
-        egui::pos2(rect.right() - 25.0, rect.top() + 10.0),
-        egui::vec2(20.0, 20.0),
-    );
-    let favorite_response = ui.interact(
-        favorite_rect,
-        egui::Id::new(("nexus_environment_favorite", index)),
-        if interactive { egui::Sense::click() } else { egui::Sense::hover() },
+    // Keep the muffled hit target distinct from the card's launch targets.
+    let control_rect = egui::Rect::from_min_size(
+        egui::pos2(
+            rect.right() - 111.0,
+            rect.bottom() - if compact { 24.0 } else { 28.0 },
+        ),
+        egui::vec2(101.0, if compact { 18.0 } else { 20.0 }),
     );
     let top_launch_rect = egui::Rect::from_min_max(
         rect.min,
-        egui::pos2(favorite_rect.left() - 2.0, rect.bottom() - 31.0),
-    );
-    let control_rect = egui::Rect::from_min_size(
-        egui::pos2(rect.right() - 111.0, rect.bottom() - 28.0),
-        egui::vec2(101.0, 20.0),
+        egui::pos2(rect.right(), control_rect.top() - 3.0),
     );
     let lower_left_launch_rect = egui::Rect::from_min_max(
         egui::pos2(rect.left(), control_rect.top() - 3.0),
@@ -1494,6 +1911,7 @@ fn animation_card(
         launch_sense,
     );
 
+    let key = environment_key(kind);
     let muffled = audio
         .as_deref()
         .map(|engine| engine.environment_muffled(key))
@@ -1508,10 +1926,7 @@ fn animation_card(
     // Hover follows the actual interactive regions (not the passive card
     // allocation), avoiding the overlapping-hit-test issue in the previous UI.
     let hovered = interactive
-        && (top_response.hovered() || lower_response.hovered() || control_response.hovered() || favorite_response.hovered());
-    if hovered {
-        *hovered_kind = Some(kind);
-    }
+        && (top_response.hovered() || lower_response.hovered() || control_response.hovered());
     let hover = ctx.animate_value_with_time(
         egui::Id::new(("nexus_card_hover_v4", index)),
         if hovered { 1.0 } else { 0.0 },
@@ -1607,46 +2022,25 @@ fn animation_card(
         );
     }
 
-    // Favourite star (independent of the launch action).
-    let favorite = settings.is_favorite(key);
-    let star_color = if favorite {
-        egui::Color32::from_rgb(255, 207, 112)
-    } else {
-        egui::Color32::from_rgb(131, 151, 166)
-    };
-    painter.text(
-        favorite_rect.center() + egui::vec2(horizontal_offset, 0.0),
-        egui::Align2::CENTER_CENTER,
-        if favorite { "★" } else { "☆" },
-        egui::FontId::proportional(16.0 + hover * 1.2),
-        star_color,
-    );
-    if favorite_response.hovered() && interactive {
-        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    if favorite_response.clicked() && interactive {
-        settings.toggle_favorite(key);
-    }
-
     // Top metadata and animated module glyph.
     painter.text(
-        visual_rect.left_top() + egui::vec2(16.0, 22.0),
+        visual_rect.left_top() + egui::vec2(16.0, 22.0 * scale),
         egui::Align2::LEFT_CENTER,
         format!("MODULE  {:02}", index + 1),
         egui::FontId::monospace(8.0),
         fade_color(MUTED, opacity),
     );
-    let icon_center = visual_rect.right_top() + egui::vec2(-43.0, 35.0);
+    let icon_center = visual_rect.right_top() + egui::vec2(-29.0 * scale, 32.0 * scale);
     painter.circle_filled(
         icon_center,
-        17.0 + hover * 4.0,
+        17.0 * scale + hover * 4.0,
         egui::Color32::from_rgba_unmultiplied(
             palette.middle[0], palette.middle[1], palette.middle[2], (15.0 + hover * 32.0) as u8,
         ),
     );
     painter.circle_stroke(
         icon_center,
-        17.0 + hover * 4.0,
+        17.0 * scale + hover * 4.0,
         egui::Stroke::new(
             1.0 + hover * 0.8,
             egui::Color32::from_rgba_unmultiplied(
@@ -1654,32 +2048,37 @@ fn animation_card(
             ),
         ),
     );
-    painter.text(
+    // Environment icons are drawn as vector artwork rather than font glyphs.
+    // This avoids missing-character boxes on systems with different fonts.
+    paint_environment_icon(
+        painter,
+        kind,
         icon_center,
-        egui::Align2::CENTER_CENTER,
-        glyph_for(kind),
-        egui::FontId::proportional(19.0 + hover * 3.0),
-        fade_color(egui::Color32::from_rgb(palette.end[0], palette.end[1], palette.end[2]), opacity),
+        14.0 + hover * 1.0,
+        palette,
+        time,
+        hover,
+        opacity,
     );
 
     painter.text(
-        visual_rect.left_top() + egui::vec2(16.0, 54.0),
+        visual_rect.left_top() + egui::vec2(16.0, 54.0 * scale),
         egui::Align2::LEFT_CENTER,
         kind.name(),
-        egui::FontId::proportional(19.0 + hover * 1.0),
+        egui::FontId::proportional(19.0 * scale + hover * 1.0),
         fade_color(TEXT, opacity),
     );
     painter.text(
-        visual_rect.left_top() + egui::vec2(16.0, 78.0),
+        visual_rect.left_top() + egui::vec2(16.0, 78.0 * scale),
         egui::Align2::LEFT_CENTER,
         kind.description(),
-        egui::FontId::proportional(9.5),
+        egui::FontId::proportional(9.5 * scale),
         fade_color(egui::Color32::from_rgb(151, 169, 183), opacity),
     );
 
     // Tags appear directly on each environment card.
     let mut tag_x = visual_rect.left() + 16.0;
-    let tag_y = visual_rect.top() + 101.0;
+    let tag_y = visual_rect.top() + height * 0.655;
     for tag in tag::tags_for(kind) {
         let label = tag.label();
         let chip_width = 15.0 + label.chars().count() as f32 * 4.5;
@@ -1716,15 +2115,15 @@ fn animation_card(
     let pulse = (time * 1.25 + index as f32 * 0.73).sin() * 0.5 + 0.5;
     let live_color = egui::Color32::from_rgb(palette.middle[0], palette.middle[1], palette.middle[2]);
     painter.circle_filled(
-        visual_rect.left_bottom() + egui::vec2(19.0, -16.0),
-        2.0 + pulse * 0.65 + hover * 0.6,
+        visual_rect.left_bottom() + egui::vec2(19.0 * scale, -16.0 * scale),
+        2.0 * scale + pulse * 0.65 + hover * 0.6,
         fade_color(live_color, (0.60 + pulse * 0.35) * opacity),
     );
     painter.text(
-        visual_rect.left_bottom() + egui::vec2(28.0, -16.0),
+        visual_rect.left_bottom() + egui::vec2(28.0 * scale, -16.0 * scale),
         egui::Align2::LEFT_CENTER,
         if hover > 0.35 { "READY  /  CLICK TO ENTER  ↗" } else { "MODULE READY" },
-        egui::FontId::monospace(7.0),
+        egui::FontId::monospace(if compact { 6.4 } else { 7.0 }),
         fade_color(
             if hover > 0.35 {
                 egui::Color32::from_rgb(palette.end[0], palette.end[1], palette.end[2])

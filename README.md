@@ -4,6 +4,15 @@ Vibecoded btw, obviously, but I made it for fun.
 Discord : rioskai_ if you want new environments.
 🚧
 
-How to use :
-- Pre-Release version : Open Visual Studio Code (Or a similar coding environment), open a terminal inside of the project, and run "cargo run".
-- Latest version(s) : Extract the .zip file and open the .exe file.
+## How to use
+
+**Latest stable release (recommended):**
+1. Open the [latest stable release](https://github.com/RioDelKouskous/AsciiVisualizer/releases/latest).
+2. Download **Source code (zip)** from that release.
+3. Extract the ZIP and launch `NEXUS.exe`.
+
+**Older pre-release:**
+- The `v.1.0` pre-release is an older snapshot and includes outdated content. Do not use it to get the latest version.
+
+**Development / running from source:**
+- Clone or download the repository, open a terminal in the project folder, and run `cargo run`.

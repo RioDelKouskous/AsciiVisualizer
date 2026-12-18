@@ -5,7 +5,8 @@ pub mod tag;
 use crate::animations::AnimationKind;
 use crate::engine::{Animation, Frame};
 use eframe::egui;
-use std::time::Instant;
+use rand::Rng;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Screen {
@@ -28,8 +29,15 @@ pub struct Visualizer {
 
     transition: f32,
     transition_active: bool,
+    transition_duration: f32,
 
     audio: Option<crate::audio::AudioEngine>,
+    settings: crate::settings::Settings,
+
+    gallery_active: bool,
+    gallery_remaining: f32,
+    gallery_previous: Option<AnimationKind>,
+    pending_animation: Option<AnimationKind>,
 }
 
 impl Visualizer {
@@ -49,6 +57,7 @@ impl Visualizer {
 
             transition: 0.0,
             transition_active: false,
+            transition_duration: 0.8,
 
             audio: match crate::audio::AudioEngine::new() {
                 Ok(audio) => Some(audio),
@@ -57,64 +66,95 @@ impl Visualizer {
                     None
                 }
             },
+            settings: crate::settings::load(),
+
+            gallery_active: false,
+            gallery_remaining: 300.0,
+            gallery_previous: None,
+            pending_animation: None,
         }
     }
 
     fn start_transition(&mut self, destination: Screen) {
         self.pending_screen = Some(destination);
         self.transition = 0.0;
+        self.transition_duration = 0.8;
         self.transition_active = true;
     }
 
-    fn launch(&mut self, kind: AnimationKind) {
+    fn activate_environment(&mut self, kind: AnimationKind, fade: Duration) {
         let animation = kind.create();
         let music_override = animation.music_path_override();
         self.animation = Some(animation);
         self.selected = Some(kind);
         self.frame.clear();
-
         self.last_update = Instant::now();
         self.accumulator = 0.0;
 
-        let folder = match kind {
-            AnimationKind::Matrix => "matrix",
-            AnimationKind::Fire => "fire",
-            AnimationKind::Waves => "waves",
-            AnimationKind::Plasma => "plasma",
-            AnimationKind::Christmas => "christmas",
-            AnimationKind::Aurora => "aurora",
-            AnimationKind::Nebula => "nebula",
-            AnimationKind::Starfall => "starfall",
-            AnimationKind::Hollow => "hollow",
-            AnimationKind::Singularity => "singularity",
-            AnimationKind::Solstice => "solstice",
-            AnimationKind::Abyss => "abyss",
-            AnimationKind::Metropolis => "metropolis",
-            AnimationKind::Tempest => "tempest",
-            AnimationKind::Reach => "reach",
-            AnimationKind::Bloom => "bloom",
-            AnimationKind::Yokai => "yokai",
-            AnimationKind::Rooftops => "rooftops",
-            AnimationKind::Amethyst => "amethyst",
-            AnimationKind::TrainStation => "train_station",
-            AnimationKind::Balatro => "balatro",
-        };
-
+        let folder = environment_folder(kind);
         let default_path = format!("assets/music/{folder}/{folder}.ogg");
         let path = music_override.unwrap_or(default_path.as_str());
 
         if let Some(audio) = &mut self.audio {
-            if let Err(error) = audio.play(path) {
+            if let Err(error) = audio.play_with_fade(path, fade) {
                 eprintln!("Could not play {path}: {error}");
                 if music_override.is_some() {
-                    if let Err(fallback_error) = audio.play(&default_path) {
+                    if let Err(fallback_error) = audio.play_with_fade(&default_path, fade) {
                         eprintln!("Could not play fallback music: {fallback_error}");
                     }
                 }
             }
         }
+    }
 
+    fn launch(&mut self, kind: AnimationKind, gallery: bool) {
+        self.gallery_active = gallery;
+        self.gallery_previous = Some(kind);
+        self.gallery_remaining = self.settings.gallery_interval_seconds as f32;
+        self.activate_environment(kind, Duration::from_millis(700));
         self.start_transition(Screen::Player);
+    }
+
+    fn start_gallery(&mut self) {
+        let mut eligible = all_animation_kinds().to_vec();
+        if self.settings.gallery_favorites_only {
+            let favorites: Vec<_> = eligible.iter().copied()
+                .filter(|kind| self.settings.is_favorite(environment_folder(*kind)))
+                .collect();
+            if !favorites.is_empty() {
+                eligible = favorites;
+            }
+        }
+        let mut rng = rand::rng();
+        let index = rng.random_range(0..eligible.len());
+        self.launch(eligible[index], true);
+    }
+
+    fn schedule_next_gallery_environment(&mut self) {
+        let mut eligible = all_animation_kinds().to_vec();
+        if self.settings.gallery_favorites_only {
+            let favorites: Vec<_> = eligible.iter().copied()
+                .filter(|kind| self.settings.is_favorite(environment_folder(*kind)))
+                .collect();
+            if !favorites.is_empty() {
+                eligible = favorites;
+            }
+        }
+
+        let previous = self.gallery_previous;
+        eligible.retain(|kind| Some(*kind) != previous);
+        if eligible.is_empty() {
+            // A one-item favourites list has nowhere else to go. Keep the
+            // current world rather than showing it twice in a row.
+            self.gallery_remaining = self.settings.gallery_interval_seconds as f32;
+            return;
+        }
+
+        let mut rng = rand::rng();
+        let next = eligible[rng.random_range(0..eligible.len())];
+        self.pending_animation = Some(next);
+        self.start_transition(Screen::Player);
+        self.transition_duration = (self.settings.gallery_transition_ms as f32 / 1000.0).clamp(0.5, 5.0);
     }
 }
 
@@ -126,7 +166,6 @@ impl eframe::App for Visualizer {
         }
 
         if self.screen == Screen::Player
-            && !self.transition_active
             && ctx.input(|i| i.key_pressed(egui::Key::Escape))
         {
             self.start_transition(Screen::Menu);
@@ -137,18 +176,36 @@ impl eframe::App for Visualizer {
         self.last_update = now;
         self.accumulator += delta.min(0.1);
 
+        if self.screen == Screen::Player && self.gallery_active && !self.transition_active {
+            self.gallery_remaining -= delta;
+            if self.gallery_remaining <= 0.0 {
+                self.schedule_next_gallery_environment();
+            }
+        }
+
         if self.transition_active {
             let previous = self.transition;
-            self.transition = (self.transition + delta / 0.8).min(1.0);
+            self.transition = (self.transition + delta / self.transition_duration.max(0.1)).min(1.0);
 
             if previous < 0.5 && self.transition >= 0.5 {
                 if let Some(destination) = self.pending_screen.take() {
                     self.screen = destination;
                     if destination == Screen::Menu {
                         self.animation = None;
+                        self.gallery_active = false;
+                        self.pending_animation = None;
                         if let Some(audio) = &mut self.audio {
-                            audio.stop();
+                            audio.stop_with_fade(Duration::from_millis(500));
                         }
+                    } else if let Some(kind) = self.pending_animation.take() {
+                        let soundtrack_fade = if self.settings.gallery_audio_crossfade {
+                            Duration::from_millis((self.settings.gallery_transition_ms / 2).max(250) as u64)
+                        } else {
+                            Duration::from_millis(1)
+                        };
+                        self.activate_environment(kind, soundtrack_fade);
+                        self.gallery_previous = Some(kind);
+                        self.gallery_remaining = self.settings.gallery_interval_seconds as f32;
                     }
                 }
             }
@@ -164,8 +221,11 @@ impl eframe::App for Visualizer {
             .frame(egui::Frame::new().fill(egui::Color32::from_rgb(5, 8, 14)))
             .show(ctx, |ui| match self.screen {
                 Screen::Menu => {
-                    if let Some(kind) = menu::show(ui, self.audio.as_mut()) {
-                        self.launch(kind);
+                    if let Some(action) = menu::show(ui, self.audio.as_mut(), &mut self.settings) {
+                        match action {
+                            menu::MenuAction::Launch(kind) => self.launch(kind, false),
+                            menu::MenuAction::StartGallery => self.start_gallery(),
+                        }
                     }
                 }
                 Screen::Player => {
@@ -174,6 +234,12 @@ impl eframe::App for Visualizer {
                         &mut self.animation,
                         &mut self.frame,
                         &mut self.accumulator,
+                        self.settings.fps_limit,
+                        self.settings.animation_quality,
+                        self.settings.cell_size_for(self.selected.map(environment_folder).unwrap_or("")),
+                        self.settings.glow_layers as usize,
+                        self.settings.atmosphere.glow_scale(),
+                        self.settings.atmosphere.color_scale(),
                     );
                 }
             });
@@ -280,6 +346,45 @@ impl eframe::App for Visualizer {
             ctx.request_repaint();
         }
 
-        ctx.request_repaint_after(std::time::Duration::from_millis(8));
+        let frame_interval = Duration::from_secs_f32(1.0 / self.settings.fps_limit.clamp(15, 240) as f32);
+        ctx.request_repaint_after(frame_interval);
     }
+}
+
+fn environment_folder(kind: AnimationKind) -> &'static str {
+    match kind {
+        AnimationKind::Matrix => "matrix",
+        AnimationKind::Fire => "fire",
+        AnimationKind::Waves => "waves",
+        AnimationKind::Plasma => "plasma",
+        AnimationKind::Christmas => "christmas",
+        AnimationKind::Aurora => "aurora",
+        AnimationKind::Nebula => "nebula",
+        AnimationKind::Starfall => "starfall",
+        AnimationKind::Hollow => "hollow",
+        AnimationKind::Singularity => "singularity",
+        AnimationKind::Solstice => "solstice",
+        AnimationKind::Abyss => "abyss",
+        AnimationKind::Metropolis => "metropolis",
+        AnimationKind::Tempest => "tempest",
+        AnimationKind::Reach => "reach",
+        AnimationKind::Bloom => "bloom",
+        AnimationKind::Yokai => "yokai",
+        AnimationKind::Rooftops => "rooftops",
+        AnimationKind::Amethyst => "amethyst",
+        AnimationKind::TrainStation => "train_station",
+        AnimationKind::Balatro => "balatro",
+    }
+}
+
+fn all_animation_kinds() -> [AnimationKind; 21] {
+    [
+        AnimationKind::Matrix, AnimationKind::Fire, AnimationKind::Waves,
+        AnimationKind::Plasma, AnimationKind::Christmas, AnimationKind::Aurora,
+        AnimationKind::Nebula, AnimationKind::Starfall, AnimationKind::Hollow,
+        AnimationKind::Singularity, AnimationKind::Solstice, AnimationKind::Abyss,
+        AnimationKind::Metropolis, AnimationKind::Tempest, AnimationKind::Reach,
+        AnimationKind::Bloom, AnimationKind::Yokai, AnimationKind::Rooftops,
+        AnimationKind::Amethyst, AnimationKind::TrainStation, AnimationKind::Balatro,
+    ]
 }

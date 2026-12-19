@@ -2,7 +2,7 @@
 //!
 //! A self-contained, swipe-first 2048 side module for the NEXUS visualizer.
 //! The public API stays small: the app owns the shared AudioEngine and passes
-//! it to `game_2048::show` so the four stage tracks share NEXUS's audio mixer.
+//! it to `game_2048::show` so all six stage tracks share NEXUS's audio mixer.
 
 use eframe::egui;
 use rand::Rng;
@@ -73,14 +73,23 @@ enum VictoryAction {
     BackToLibrary,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FinaleAction {
+    None,
+    ReturnToBoard,
+    BackToLibrary,
+}
+
 /// Visual states are latched for the current run. Once a threshold is reached,
 /// its effects remain active even if that tile is merged into a larger one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum BoardPhase {
     Calm,
+    Surge,
     Tension,
     Inferno,
     Ascended,
+    Transcendent,
 }
 
 /// The hidden NEXUS 2048 game.
@@ -103,11 +112,18 @@ pub struct Game2048 {
     score_pulse_started_at: Option<f64>,
     last_score_gain: u32,
 
-    // Progressive board events: 1024 -> tension, 2048 -> fire, 4096 -> ascension.
+    // Progressive board events: 512 -> awakening, 1024 -> tension,
+    // 2048 -> fire, 4096 -> ascension, 8192 -> the hidden final frontier.
+    // Each phase stays active for the run.
+    surge_started_at: Option<f64>,
     tension_started_at: Option<f64>,
     flames_started_at: Option<f64>,
     ascension_started_at: Option<f64>,
     ascension_origin: Option<usize>,
+    transcendence_started_at: Option<f64>,
+    transcendence_origin: Option<usize>,
+    finale_open: bool,
+    finale_started_at: Option<f64>,
 }
 
 impl Default for Game2048 {
@@ -125,10 +141,15 @@ impl Default for Game2048 {
             drag_current: None,
             score_pulse_started_at: None,
             last_score_gain: 0,
+            surge_started_at: None,
             tension_started_at: None,
             flames_started_at: None,
             ascension_started_at: None,
             ascension_origin: None,
+            transcendence_started_at: None,
+            transcendence_origin: None,
+            finale_open: false,
+            finale_started_at: None,
         };
 
         game.spawn_tile();
@@ -143,12 +164,16 @@ impl Game2048 {
     }
 
     fn phase(&self) -> BoardPhase {
-        if self.ascension_started_at.is_some() {
+        if self.transcendence_started_at.is_some() {
+            BoardPhase::Transcendent
+        } else if self.ascension_started_at.is_some() {
             BoardPhase::Ascended
         } else if self.flames_started_at.is_some() {
             BoardPhase::Inferno
         } else if self.tension_started_at.is_some() {
             BoardPhase::Tension
+        } else if self.surge_started_at.is_some() {
+            BoardPhase::Surge
         } else {
             BoardPhase::Calm
         }
@@ -156,6 +181,10 @@ impl Game2048 {
 
     fn refresh_power_stages(&mut self, now: f64) {
         let maximum = self.board.iter().copied().max().unwrap_or(0);
+
+        if maximum >= 512 && self.surge_started_at.is_none() {
+            self.surge_started_at = Some(now);
+        }
 
         if maximum >= 1024 && self.tension_started_at.is_none() {
             self.tension_started_at = Some(now);
@@ -176,6 +205,11 @@ impl Game2048 {
                 self.ascension_started_at = Some(now);
             }
             self.ascension_origin = self.board.iter().position(|value| *value >= 4096);
+        }
+
+        if maximum >= 8192 && self.transcendence_started_at.is_none() {
+            self.transcendence_started_at = Some(now);
+            self.transcendence_origin = self.board.iter().position(|value| *value >= 8192);
         }
     }
 
@@ -200,7 +234,6 @@ impl Game2048 {
 
         let mut rng = rand::rng();
         let chosen = empty_cells[rng.random_range(0..empty_cells.len())];
-        //self.board[chosen] = if rng.random_range(0..10) == 0 { 4 } else { 2 };
         self.board[chosen] = 256;
         Some(chosen)
     }
@@ -414,12 +447,44 @@ pub fn show(
     game.update_timers(now);
     let music_stage = match game.phase() {
         BoardPhase::Calm => 0,
-        BoardPhase::Tension => 1,
-        BoardPhase::Inferno => 2,
-        BoardPhase::Ascended => 3,
+        BoardPhase::Surge => 1,
+        BoardPhase::Tension => 2,
+        BoardPhase::Inferno => 3,
+        BoardPhase::Ascended => 4,
+        BoardPhase::Transcendent => 5,
     };
     if let Some(engine) = audio.as_deref_mut() {
         engine.sync_2048_music(music_stage);
+    }
+
+    // The final thank-you sequence is a separate, full-screen experience.
+    // Returning from it restores the still-playable cosmic board.
+    if game.finale_open {
+        ui.ctx().request_repaint_after(Duration::from_millis(8));
+        match paint_true_finale(
+            ui,
+            screen,
+            now,
+            game.finale_started_at.unwrap_or(now),
+            game.score,
+            game.best_score,
+        ) {
+            FinaleAction::ReturnToBoard => {
+                game.finale_open = false;
+                game.finale_started_at = None;
+                ui.ctx().request_repaint();
+            }
+            FinaleAction::BackToLibrary => {
+                game.finale_open = false;
+                game.finale_started_at = None;
+                if let Some(engine) = audio.as_deref_mut() {
+                    engine.stop_2048_music();
+                }
+                return true;
+            }
+            FinaleAction::None => {}
+        }
+        return false;
     }
     // Keep the animated backdrops fluid without requesting an unnecessarily
     // aggressive 250 FPS repaint loop. Egui can still repaint sooner when the
@@ -453,45 +518,73 @@ pub fn show(
         egui::pos2(screen.center().x, board_top + board_size * 0.5),
         egui::vec2(board_size, board_size),
     );
-    let board_rect = base_board_rect.translate(board_shake_offset(game, now, scale));
+    let cosmic_drift = if game.phase() == BoardPhase::Transcendent {
+        egui::vec2(
+            (now as f32 * 0.43).sin() * 7.5 * scale,
+            (now as f32 * 0.37 + 0.9).cos() * 5.5 * scale,
+        )
+    } else {
+        egui::Vec2::ZERO
+    };
+    let board_rect = base_board_rect.translate(board_shake_offset(game, now, scale) + cosmic_drift);
 
     // All stage effects are painted behind the controls and tiles. They never
     // intercept pointer input, so the board remains playable throughout.
     paint_board_stage_effects(ui, screen, board_rect, game, now, scale);
     paint_heading(ui, screen.center().x, top, scale, now as f32, game);
 
-    paint_score_card(
-        ui,
-        egui::Rect::from_min_size(
-            egui::pos2(score_left, score_y),
-            egui::vec2(score_w, score_h),
-        ),
-        "SCORE",
-        game.score,
-        true,
-        scale,
-        now,
-        game.score_pulse_started_at,
-        game.last_score_gain,
-    );
-    paint_score_card(
-        ui,
-        egui::Rect::from_min_size(
-            egui::pos2(score_left + score_w + score_gap, score_y),
-            egui::vec2(score_w, score_h),
-        ),
-        "BEST",
-        game.best_score,
-        false,
-        scale,
-        now,
-        None,
-        0,
-    );
+    if game.phase() == BoardPhase::Transcendent {
+        paint_transcendent_score_hud(
+            ui,
+            screen,
+            score_y,
+            game.score,
+            game.best_score,
+            scale,
+            now as f32,
+        );
+    } else {
+        paint_score_card(
+            ui,
+            egui::Rect::from_min_size(
+                egui::pos2(score_left, score_y),
+                egui::vec2(score_w, score_h),
+            ),
+            "SCORE",
+            game.score,
+            true,
+            scale,
+            now,
+            game.score_pulse_started_at,
+            game.last_score_gain,
+        );
+        paint_score_card(
+            ui,
+            egui::Rect::from_min_size(
+                egui::pos2(score_left + score_w + score_gap, score_y),
+                egui::vec2(score_w, score_h),
+            ),
+            "BEST",
+            game.best_score,
+            false,
+            scale,
+            now,
+            None,
+            0,
+        );
+    }
 
+    // The visible 8192 board breaks into four floating islands. Keep the swipe
+    // target slightly larger than the original board so the player never has
+    // to chase a drifting panel with the cursor.
+    let board_hit_rect = if game.phase() == BoardPhase::Transcendent {
+        board_rect.expand(34.0 * scale)
+    } else {
+        board_rect
+    };
     let board_response = ui
         .interact(
-            board_rect,
+            board_hit_rect,
             ui.make_persistent_id("nexus_2048_swipe_board"),
             egui::Sense::drag(),
         )
@@ -524,6 +617,32 @@ pub fn show(
     }
 
     paint_board(ui, board_rect, game, now);
+    if game.phase() == BoardPhase::Transcendent {
+        let transcendence_elapsed =
+            (now - game.transcendence_started_at.unwrap_or(now)).max(0.0) as f32;
+        let fx_painter = ui.painter_at(screen);
+        paint_transcendence_shards(
+            &fx_painter,
+            screen,
+            board_rect,
+            transcendence_elapsed,
+            scale,
+        );
+        paint_transcendent_ui_fragments(
+            &fx_painter,
+            screen,
+            board_rect,
+            transcendence_elapsed,
+            scale,
+        );
+        paint_transcendent_foreground_energy(
+            &fx_painter,
+            screen,
+            board_rect,
+            transcendence_elapsed,
+            scale,
+        );
+    }
     paint_swipe_feedback(ui, board_rect, game, scale);
 
     if let Some(direction) = swipe_to_apply {
@@ -575,21 +694,33 @@ pub fn show(
         );
 
         let hint_y = action_top + action_h + 8.0 * scale;
-        let hint = if board_response.dragged() {
-            "RELEASE TO SEND THE TILES"
-        } else {
-            "DRAG ANYWHERE ON THE BOARD TO SLIDE"
-        };
-        draw_centered_text(
-            ui,
-            egui::pos2(screen.center().x, hint_y + 8.0 * scale),
-            hint,
-            8.5 * scale,
-            if board_response.dragged() { COLOR_CYAN } else { COLOR_MUTED },
-        );
+        if game.phase() != BoardPhase::Transcendent {
+            let hint = if board_response.dragged() {
+                "RELEASE TO SEND THE TILES"
+            } else {
+                "DRAG ANYWHERE ON THE BOARD TO SLIDE"
+            };
+            draw_centered_text(
+                ui,
+                egui::pos2(screen.center().x, hint_y + 8.0 * scale),
+                hint,
+                8.5 * scale,
+                if board_response.dragged() { COLOR_CYAN } else { COLOR_MUTED },
+            );
+        }
 
         let secret_top = hint_y + 24.0 * scale;
-        if game.has_won && game.ascension_started_at.is_none() {
+        if game.phase() == BoardPhase::Transcendent {
+            let final_rect = egui::Rect::from_center_size(
+                egui::pos2(screen.center().x, screen.bottom() - 88.0 * scale),
+                egui::vec2((420.0 * scale).min(screen.width() - 34.0 * scale), 48.0 * scale),
+            );
+            if paint_finale_unlock_button(ui, final_rect, scale, now as f32) {
+                game.finale_open = true;
+                game.finale_started_at = Some(now);
+                ui.ctx().request_repaint();
+            }
+        } else if game.has_won && game.ascension_started_at.is_none() {
             let secret_rect = egui::Rect::from_center_size(
                 egui::pos2(screen.center().x, secret_top + 21.0 * scale),
                 egui::vec2(286.0 * scale, 42.0 * scale),
@@ -681,7 +812,9 @@ fn paint_music_control(
         0 => COLOR_CYAN,
         1 => egui::Color32::from_rgb(255, 75, 88),
         2 => egui::Color32::from_rgb(255, 146, 66),
-        _ => egui::Color32::from_rgb(145, 190, 255),
+        3 => egui::Color32::from_rgb(255, 116, 92),
+        4 => egui::Color32::from_rgb(145, 190, 255),
+        _ => egui::Color32::from_rgb(255, 226, 164),
     };
 
     painter.rect_filled(
@@ -832,9 +965,11 @@ fn paint_ambient_background(ui: &egui::Ui, screen: egui::Rect, time: f32, game: 
     let grid = 58.0_f32;
     let (grid_speed_x, grid_speed_y) = match game.phase() {
         BoardPhase::Calm => (0.0_f32, 0.0_f32),
+        BoardPhase::Surge => (0.035_f32, -0.022_f32),
         BoardPhase::Tension => (0.10_f32, 0.045_f32),
         BoardPhase::Inferno => (-0.035_f32, -0.13_f32),
         BoardPhase::Ascended => (0.075_f32, 0.055_f32),
+        BoardPhase::Transcendent => (0.18_f32, -0.12_f32),
     };
     let grid_offset_x = fract(time * grid_speed_x) * grid;
     let grid_offset_y = fract(time * grid_speed_y) * grid;
@@ -908,9 +1043,68 @@ fn paint_phase_backdrop(
 ) {
     match game.phase() {
         BoardPhase::Calm => {}
+        BoardPhase::Surge => paint_surge_backdrop(painter, screen, time),
         BoardPhase::Tension => paint_tension_backdrop(painter, screen, time),
         BoardPhase::Inferno => paint_inferno_backdrop(painter, screen, time),
         BoardPhase::Ascended => paint_ascension_backdrop(painter, screen, time),
+        BoardPhase::Transcendent => paint_transcendent_backdrop(painter, screen, time),
+    }
+}
+
+/// 512: the room begins to awaken. Soft teal pulses, orbiting sparks and
+/// luminous arcs add energy without overwhelming the board.
+fn paint_surge_backdrop(painter: &egui::Painter, screen: egui::Rect, time: f32) {
+    let center = screen.center();
+    let short_side = screen.width().min(screen.height());
+    let breath = 0.5 + 0.5 * (time * 0.72).sin();
+
+    // A soft central bloom gives the first milestone a clear, positive lift.
+    painter.circle_filled(
+        center + egui::vec2((time * 0.19).sin() * short_side * 0.12, (time * 0.14).cos() * short_side * 0.08),
+        short_side * (0.30 + breath * 0.045),
+        egui::Color32::from_rgba_unmultiplied(23, 171, 183, (8.0 + breath * 7.0) as u8),
+    );
+    painter.circle_filled(
+        center,
+        short_side * (0.17 + breath * 0.025),
+        egui::Color32::from_rgba_unmultiplied(69, 220, 196, (5.0 + breath * 6.0) as u8),
+    );
+
+    // Fine orbit rings move slowly around the screen centre.
+    for ring in 0..3 {
+        let radius = short_side * (0.22 + ring as f32 * 0.115);
+        let rotation = time * (0.055 + ring as f32 * 0.018) + ring as f32 * 0.9;
+        for segment in 0..72 {
+            if (segment + ring * 7) % (ring + 5) == 0 { continue; }
+            let a1 = segment as f32 / 72.0 * std::f32::consts::TAU + rotation;
+            let a2 = (segment as f32 + 0.58) / 72.0 * std::f32::consts::TAU + rotation;
+            let p1 = center + egui::vec2(a1.cos(), a1.sin()) * radius;
+            let p2 = center + egui::vec2(a2.cos(), a2.sin()) * radius;
+            let alpha = (7.0 + breath * 10.0) as u8;
+            let color = if ring == 1 {
+                egui::Color32::from_rgba_unmultiplied(106, 237, 211, alpha)
+            } else {
+                egui::Color32::from_rgba_unmultiplied(78, 177, 220, alpha)
+            };
+            painter.line_segment([p1, p2], egui::Stroke::new(0.8, color));
+        }
+    }
+
+    // Small sparks drift upward in loose, staggered streams.
+    for index in 0..64 {
+        let seed = index as f32;
+        let x = screen.left() + fract(seed * 0.6180339 + (time * (0.012 + (index % 5) as f32 * 0.002)).sin() * 0.035 + 0.1) * screen.width();
+        let y = screen.top() + fract(seed * 0.4142135 - time * (0.018 + (index % 7) as f32 * 0.002)) * screen.height();
+        let twinkle = 0.5 + 0.5 * (time * (1.2 + seed * 0.009) + seed * 2.4).sin();
+        let alpha = (12.0 + twinkle * 30.0) as u8;
+        let radius = 0.7 + twinkle * 1.15;
+        let color = if index % 5 == 0 {
+            egui::Color32::from_rgba_unmultiplied(255, 207, 126, alpha)
+        } else {
+            egui::Color32::from_rgba_unmultiplied(104, 239, 211, alpha)
+        };
+        painter.circle_filled(egui::pos2(x, y), radius, color);
+        if index % 8 == 0 { painter.circle_filled(egui::pos2(x, y), radius * 3.0, with_alpha(color, 0.12)); }
     }
 }
 
@@ -1312,19 +1506,30 @@ fn paint_heading(
     let breathe = 0.5 + 0.5 * (time * 0.8).sin();
     let accent_alpha = (150.0 + breathe * 80.0) as u8;
 
+    let kicker = if game.phase() == BoardPhase::Transcendent {
+        "N E X U S   /   O U T S I D E   T H E   K N O W N"
+    } else {
+        "N E X U S   /   H I D D E N   M O D U L E"
+    };
     painter.text(
         egui::pos2(center_x, top + 5.0 * scale),
         egui::Align2::CENTER_CENTER,
-        "N E X U S   /   H I D D E N   M O D U L E",
+        kicker,
         egui::FontId::monospace(8.5 * scale),
-        egui::Color32::from_rgba_unmultiplied(91, 220, 245, accent_alpha),
+        if game.phase() == BoardPhase::Transcendent {
+            egui::Color32::from_rgba_unmultiplied(255, 222, 169, accent_alpha)
+        } else {
+            egui::Color32::from_rgba_unmultiplied(91, 220, 245, accent_alpha)
+        },
     );
 
     let (main_title, title_color) = match game.phase() {
         BoardPhase::Calm => ("2048", COLOR_TEXT),
+        BoardPhase::Surge => ("512", egui::Color32::from_rgb(112, 241, 213)),
         BoardPhase::Tension => ("1024", egui::Color32::from_rgb(255, 116, 113)),
         BoardPhase::Inferno => ("2048", egui::Color32::from_rgb(255, 183, 109)),
         BoardPhase::Ascended => ("4096", egui::Color32::from_rgb(173, 220, 255)),
+        BoardPhase::Transcendent => ("8192", egui::Color32::from_rgb(255, 232, 179)),
     };
     painter.text(
         egui::pos2(center_x, top + 29.0 * scale),
@@ -1336,6 +1541,10 @@ fn paint_heading(
 
     let (subtitle, subtitle_color) = match game.phase() {
         BoardPhase::Calm => ("MERGE THE NUMBERS. REACH THE IMPOSSIBLE.", COLOR_MUTED),
+        BoardPhase::Surge => (
+            "FIRST RESONANCE DETECTED  //  ENERGY AWAKENING",
+            egui::Color32::from_rgb(104, 229, 205),
+        ),
         BoardPhase::Tension => (
             "CRITICAL MASS DETECTED  //  STABILITY FAILING",
             egui::Color32::from_rgb(255, 112, 105),
@@ -1348,6 +1557,10 @@ fn paint_heading(
             "CORE BREACH  //  REALITY IS NO LONGER STABLE",
             egui::Color32::from_rgb(151, 204, 255),
         ),
+        BoardPhase::Transcendent => (
+            "THE FINAL FRONTIER  //  YOU FOUND THE IMPOSSIBLE",
+            egui::Color32::from_rgb(246, 220, 180),
+        ),
     };
     painter.text(
         egui::pos2(center_x, top + 57.0 * scale),
@@ -1356,6 +1569,769 @@ fn paint_heading(
         egui::FontId::monospace(8.0 * scale),
         subtitle_color,
     );
+}
+
+fn paint_transcendent_score_hud(
+    ui: &egui::Ui,
+    screen: egui::Rect,
+    y: f32,
+    score: u32,
+    best: u32,
+    scale: f32,
+    time: f32,
+) {
+    let painter = ui.painter_at(screen);
+    let pulse = 0.5 + 0.5 * (time * 1.8).sin();
+    let center = screen.center().x;
+    let gap = 176.0 * scale;
+    for (x, label, value, accent, align) in [
+        (center - gap, "SCORE", score, COLOR_CYAN, egui::Align2::CENTER_CENTER),
+        (center + gap, "BEST", best, COLOR_GOLD, egui::Align2::CENTER_CENTER),
+    ] {
+        painter.text(
+            egui::pos2(x, y + 9.0 * scale),
+            align,
+            label,
+            egui::FontId::monospace(7.5 * scale),
+            with_alpha(accent, 0.78),
+        );
+        painter.text(
+            egui::pos2(x, y + 31.0 * scale),
+            align,
+            value.to_string(),
+            egui::FontId::proportional(17.0 * scale),
+            with_alpha(egui::Color32::from_rgb(243, 244, 255), 0.88 + pulse * 0.12),
+        );
+        painter.line_segment(
+            [egui::pos2(x - 44.0 * scale, y + 45.0 * scale), egui::pos2(x + 44.0 * scale, y + 45.0 * scale)],
+            egui::Stroke::new(0.8 * scale, with_alpha(accent, 0.32 + pulse * 0.18)),
+        );
+    }
+}
+
+/// The 8192 backdrop is a new, much larger universe: overlapping nebulae,
+/// star lanes and a distant event horizon. Everything is deterministic.
+fn paint_transcendent_backdrop(painter: &egui::Painter, screen: egui::Rect, time: f32) {
+    painter.rect_filled(screen, 0.0, egui::Color32::from_rgb(2, 3, 14));
+    let center = screen.center();
+    let short = screen.width().min(screen.height());
+
+    // Deep nebula clouds: soft overlapping discs rather than a flat gradient.
+    let clouds = [
+        (0.19_f32, 0.31_f32, 0.32_f32, 0.16_f32, 0.30_f32),
+        (0.78_f32, 0.26_f32, 0.24_f32, 0.12_f32, 0.23_f32),
+        (0.72_f32, 0.78_f32, 0.32_f32, 0.18_f32, 0.25_f32),
+        (0.24_f32, 0.79_f32, 0.25_f32, 0.13_f32, 0.22_f32),
+    ];
+    for (index, (xf, yf, radius, drift, alpha)) in clouds.iter().enumerate() {
+        let angle = time * (0.035 + index as f32 * 0.009) + index as f32 * 1.8;
+        let point = egui::pos2(
+            screen.left() + *xf * screen.width() + angle.cos() * short * *drift * 0.12,
+            screen.top() + *yf * screen.height() + angle.sin() * short * *drift * 0.12,
+        );
+        let color = match index % 4 {
+            0 => egui::Color32::from_rgb(47, 86, 191),
+            1 => egui::Color32::from_rgb(139, 65, 186),
+            2 => egui::Color32::from_rgb(42, 137, 166),
+            _ => egui::Color32::from_rgb(186, 128, 75),
+        };
+        for layer in (0..6).rev() {
+            let r = short * *radius * (0.48 + layer as f32 * 0.145);
+            painter.circle_filled(point, r, with_alpha(color, *alpha * (1.0 - layer as f32 * 0.105)));
+        }
+    }
+
+    // A rotating galaxy current bends around the board's future position.
+    for arm in 0..4 {
+        let base_angle = time * (0.035 + arm as f32 * 0.008)
+            + arm as f32 * std::f32::consts::TAU / 4.0;
+        let mut previous = None;
+        for step in 0..48 {
+            let t = step as f32 / 47.0;
+            let angle = base_angle + t * 1.8;
+            let radius = short * (0.08 + t * 0.62);
+            let point = center + egui::vec2(angle.cos() * radius * 1.18, angle.sin() * radius * 0.68);
+            if let Some(old) = previous {
+                let color = if arm % 2 == 0 { COLOR_CYAN } else { COLOR_PURPLE };
+                painter.line_segment(
+                    [old, point],
+                    egui::Stroke::new(1.0 + (1.0 - t) * 1.5, with_alpha(color, (1.0 - t) * 0.10)),
+                );
+            }
+            previous = Some(point);
+        }
+    }
+
+    // Event-horizon rings set the scale of the new space.
+    for ring in 0..8 {
+        let phase = fract(time * (0.018 + ring as f32 * 0.002) + ring as f32 * 0.13);
+        let radius = short * (0.15 + ring as f32 * 0.092 + phase * 0.018);
+        let color = if ring % 3 == 0 { COLOR_GOLD } else if ring % 2 == 0 { COLOR_CYAN } else { COLOR_PURPLE };
+        painter.circle_stroke(
+            center,
+            radius,
+            egui::Stroke::new(0.65 + (ring % 3) as f32 * 0.25, with_alpha(color, 0.045)),
+        );
+    }
+
+    // Star field with gentle twinkle and a few very long-distance streaks.
+    for index in 0..190 {
+        let seed = index as f32;
+        let x = fract((seed * 12.9898 + 0.7).sin() * 43758.5453);
+        let y = fract((seed * 78.233 + 2.1).sin() * 19341.173);
+        let twinkle = 0.5 + 0.5 * (time * (0.45 + (index % 9) as f32 * 0.075) + seed * 2.17).sin();
+        let color = match index % 11 {
+            0 => COLOR_GOLD,
+            1 | 2 => COLOR_PURPLE,
+            3 => COLOR_CYAN,
+            _ => egui::Color32::from_rgb(204, 221, 255),
+        };
+        let point = egui::pos2(screen.left() + x * screen.width(), screen.top() + y * screen.height());
+        let radius = if index % 23 == 0 { 2.0 + twinkle * 1.4 } else { 0.55 + twinkle * 0.9 };
+        painter.circle_filled(point, radius, with_alpha(color, 0.18 + twinkle * 0.56));
+        if index % 29 == 0 {
+            let tail = point - egui::vec2(9.0 + twinkle * 15.0, 3.0 + twinkle * 5.0);
+            painter.line_segment([tail, point], egui::Stroke::new(0.8, with_alpha(color, 0.32)));
+        }
+    }
+}
+
+fn paint_transcendent_effects(
+    ui: &egui::Ui,
+    screen: egui::Rect,
+    board: egui::Rect,
+    game: &Game2048,
+    now: f64,
+    started_at: f64,
+    scale: f32,
+) {
+    let elapsed = (now - started_at).max(0.0) as f32;
+    let painter = ui.painter_at(screen);
+    let center = board.center();
+    let short = screen.width().min(screen.height());
+    let intro = (1.0 - elapsed / 7.5).clamp(0.0, 1.0);
+    let pulse = 0.5 + 0.5 * (elapsed * 1.12).sin();
+    let flash = (1.0 - elapsed / 1.05).clamp(0.0, 1.0);
+
+    // The 8192 merge tears a hole in the previous screen before revealing space.
+    painter.rect_filled(
+        screen,
+        0.0,
+        egui::Color32::from_rgba_unmultiplied(231, 236, 255, (flash * 148.0) as u8),
+    );
+    for ring in 0..14 {
+        let age = elapsed - ring as f32 * 0.075;
+        if age < 0.0 || age > 5.2 { continue; }
+        let t = age / 5.2;
+        let radius = board.width() * 0.18 + t * short * 0.88;
+        let color = match ring % 3 { 0 => COLOR_GOLD, 1 => COLOR_CYAN, _ => COLOR_PURPLE };
+        painter.circle_stroke(
+            center,
+            radius,
+            egui::Stroke::new((1.0 + (1.0 - t) * 3.0) * scale, with_alpha(color, (1.0 - t) * 0.62)),
+        );
+    }
+
+    // Cathedral-like light rays unfold behind the floating board.
+    let rotation = elapsed * 0.11;
+    for ray in 0..112 {
+        let angle = ray as f32 / 112.0 * std::f32::consts::TAU + rotation;
+        let inner = board.width() * 0.68;
+        let outer = short * (0.48 + (ray % 7) as f32 * 0.055);
+        let start = center + egui::vec2(angle.cos(), angle.sin()) * inner;
+        let end = center + egui::vec2(angle.cos(), angle.sin()) * outer;
+        let color = match ray % 5 {
+            0 => COLOR_GOLD,
+            1 | 2 => COLOR_CYAN,
+            _ => COLOR_PURPLE,
+        };
+        let strength = if ray % 9 == 0 { 0.28 } else { 0.075 };
+        painter.line_segment(
+            [start, end],
+            egui::Stroke::new(if ray % 9 == 0 { 1.45 } else { 0.55 } * scale, with_alpha(color, strength * (0.30 + intro * 0.70))),
+        );
+    }
+
+    // Three large, segmented orbital rings rotate at different inclinations.
+    for orbit in 0..4 {
+        let direction = if orbit % 2 == 0 { 1.0_f32 } else { -1.0_f32 };
+        let offset = elapsed * (0.10 + orbit as f32 * 0.037) * direction;
+        let rx = board.width() * (0.82 + orbit as f32 * 0.14);
+        let ry = board.height() * (0.80 + orbit as f32 * 0.12);
+        for segment in 0..84 {
+            if (segment + orbit * 11) % (orbit + 4) == 0 { continue; }
+            let a = segment as f32 / 84.0 * std::f32::consts::TAU + offset;
+            let b = (segment as f32 + 0.72) / 84.0 * std::f32::consts::TAU + offset;
+            let p1 = center + egui::vec2(a.cos() * rx, a.sin() * ry);
+            let p2 = center + egui::vec2(b.cos() * rx, b.sin() * ry);
+            let color = match (segment + orbit) % 4 {
+                0 => COLOR_GOLD,
+                1 => COLOR_CYAN,
+                _ => COLOR_PURPLE,
+            };
+            painter.line_segment(
+                [p1, p2],
+                egui::Stroke::new((0.7 + pulse * 0.55) * scale, with_alpha(color, 0.12 + intro * 0.24)),
+            );
+        }
+    }
+
+    // Beams and luminous particles orbit the board rather than crossing its cells.
+    for index in 0..116 {
+        let seed = index as f32;
+        let direction = if index % 2 == 0 { 1.0_f32 } else { -1.0_f32 };
+        let angle = seed * 2.3999632 + elapsed * (0.16 + (index % 7) as f32 * 0.019) * direction;
+        let orbit = board.width() * (0.70 + fract(seed * 0.7548777) * 0.56);
+        let wobble = (elapsed * 1.7 + seed * 1.3).sin() * 7.0 * scale;
+        let point = center + egui::vec2(angle.cos(), angle.sin()) * (orbit + wobble);
+        let color = match index % 5 {
+            0 => COLOR_GOLD,
+            1 | 2 => COLOR_CYAN,
+            3 => COLOR_PURPLE,
+            _ => egui::Color32::from_rgb(235, 239, 255),
+        };
+        let alpha = (0.28 + pulse * 0.38 + intro * 0.16).clamp(0.0, 0.88);
+        let radius = (0.75 + (seed % 4.0) * 0.48) * scale;
+        painter.circle_filled(point, radius, with_alpha(color, alpha));
+        if index % 7 == 0 {
+            let tail = point - egui::vec2(angle.cos(), angle.sin()) * (7.0 + pulse * 11.0) * scale;
+            painter.line_segment([tail, point], egui::Stroke::new(0.8 * scale, with_alpha(color, alpha * 0.52)));
+        }
+    }
+
+    // The 8192 tile becomes the singularity's anchor point.
+    let origin = game.transcendence_origin
+        .and_then(|index| transcendent_board_cells(board, elapsed).get(index).copied())
+        .map(|cell| cell.center())
+        .unwrap_or(center);
+    let pulse_radius = board.width() * (0.12 + fract(elapsed * 0.17) * 0.85);
+    painter.circle_stroke(origin, pulse_radius, egui::Stroke::new(1.7 * scale, with_alpha(COLOR_GOLD, (1.0 - fract(elapsed * 0.17)) * 0.64)));
+
+    // Repeated supernova shockwaves: three overlapping shells expand through
+    // the starfield at different speeds, keeping the final phase alive long
+    // after the initial whiteout has passed.
+    for wave in 0..4 {
+        let phase = fract(elapsed * (0.105 + wave as f32 * 0.013) + wave as f32 * 0.247);
+        let radius = board.width() * (0.55 + phase * (1.55 + wave as f32 * 0.12));
+        let color = match wave % 3 {
+            0 => COLOR_GOLD,
+            1 => COLOR_CYAN,
+            _ => COLOR_PURPLE,
+        };
+        let alpha = (1.0 - phase).powf(1.35) * (0.34 + pulse * 0.16);
+        painter.circle_stroke(
+            center,
+            radius,
+            egui::Stroke::new((1.0 + (1.0 - phase) * 3.0) * scale, with_alpha(color, alpha)),
+        );
+        painter.circle_stroke(
+            center,
+            radius + 4.0 * scale,
+            egui::Stroke::new(0.7 * scale, with_alpha(color, alpha * 0.35)),
+        );
+    }
+
+    // Jagged dimensional lightning lashes out from the board's event horizon.
+    // Fixed seeds keep the bolts stable and cheap to calculate every frame.
+    for bolt in 0..15 {
+        let seed = bolt as f32;
+        let direction = seed * 2.3999632 + elapsed * (0.12 + (bolt % 4) as f32 * 0.025)
+            * if bolt % 2 == 0 { 1.0 } else { -1.0 };
+        let axis = egui::vec2(direction.cos(), direction.sin());
+        let tangent = egui::vec2(-axis.y, axis.x);
+        let start = center + axis * (board.width() * (0.48 + fract(seed * 0.31) * 0.12));
+        let reach = short * (0.34 + fract(seed * 0.713) * 0.24);
+        let color = match bolt % 4 {
+            0 => COLOR_GOLD,
+            1 => COLOR_CYAN,
+            2 => COLOR_PURPLE,
+            _ => egui::Color32::from_rgb(220, 236, 255),
+        };
+        let mut previous = start;
+        for step in 1..=8 {
+            let t = step as f32 / 8.0;
+            let jagged = if step == 8 {
+                0.0
+            } else {
+                (elapsed * 5.2 + seed * 3.1 + step as f32 * 2.7).sin()
+                    * (5.0 + step as f32 * 1.4)
+                    * scale
+            };
+            let point = start + axis * (reach * t) + tangent * jagged;
+            let strength = (0.26 + pulse * 0.28) * (1.0 - t * 0.42);
+            painter.line_segment(
+                [previous, point],
+                egui::Stroke::new((3.2 - t * 1.5) * scale, with_alpha(color, strength * 0.22)),
+            );
+            painter.line_segment(
+                [previous, point],
+                egui::Stroke::new((0.85 + (bolt % 3) as f32 * 0.18) * scale, with_alpha(color, strength)),
+            );
+            previous = point;
+        }
+    }
+
+    // A dense belt of fast-moving motes makes the space around the board feel
+    // charged, not simply decorated with a few slow stars.
+    for mote in 0..184 {
+        let seed = mote as f32;
+        let direction = seed * 2.3999632 + elapsed * (0.22 + (mote % 9) as f32 * 0.018)
+            * if mote % 2 == 0 { 1.0 } else { -1.0 };
+        let orbit = board.width() * (0.78 + fract(seed * 0.6180339) * 0.78);
+        let wobble = (elapsed * (1.1 + (mote % 5) as f32 * 0.21) + seed * 1.7).sin()
+            * (4.0 + (mote % 7) as f32 * 1.7)
+            * scale;
+        let point = center + egui::vec2(direction.cos(), direction.sin()) * (orbit + wobble);
+        let color = match mote % 6 {
+            0 => COLOR_GOLD,
+            1 | 2 => COLOR_CYAN,
+            3 => COLOR_PURPLE,
+            _ => egui::Color32::from_rgb(226, 238, 255),
+        };
+        let shimmer = 0.5 + 0.5 * (elapsed * (2.0 + (mote % 6) as f32 * 0.35) + seed).sin();
+        let radius = (0.65 + shimmer * (1.1 + (mote % 4) as f32 * 0.45)) * scale;
+        painter.circle_filled(point, radius * 2.8, with_alpha(color, 0.055 + shimmer * 0.075));
+        painter.circle_filled(point, radius, with_alpha(color, 0.35 + shimmer * 0.52));
+    }
+
+}
+
+fn paint_transcendence_shards(
+    painter: &egui::Painter,
+    screen: egui::Rect,
+    board: egui::Rect,
+    elapsed: f32,
+    scale: f32,
+) {
+    let center = screen.center();
+    let short = screen.width().min(screen.height());
+    for index in 0..72 {
+        let seed = index as f32;
+        let side = index % 4;
+        let along = fract(seed * 0.6180339 + 0.19);
+        let origin = match side {
+            0 => egui::pos2(board.left() + along * board.width(), board.top() - (8.0 + seed % 13.0) * scale),
+            1 => egui::pos2(board.right() + (8.0 + seed % 13.0) * scale, board.top() + along * board.height()),
+            2 => egui::pos2(board.left() + along * board.width(), board.bottom() + (8.0 + seed % 13.0) * scale),
+            _ => egui::pos2(board.left() - (8.0 + seed % 13.0) * scale, board.top() + along * board.height()),
+        };
+        let delay = (index % 12) as f32 * 0.035;
+        let travel = ease_out_quart(((elapsed - delay) / (3.4 + (index % 5) as f32 * 0.11)).clamp(0.0, 1.0));
+        let direction = (origin - center).normalized();
+        let tangent = egui::vec2(-direction.y, direction.x);
+        let distance = short * (0.16 + fract(seed * 0.271) * 0.66) * travel;
+        let sway = (elapsed * (0.7 + (index % 4) as f32 * 0.12) + seed).sin() * 13.0 * scale;
+        let point = origin + direction * distance + tangent * sway;
+        let size = (3.0 + fract(seed * 0.41) * 10.0) * scale * (1.0 - travel * 0.22);
+        let rotation = elapsed * (0.7 + fract(seed * 0.37)) + seed * 2.4;
+        let c = rotation.cos();
+        let sn = rotation.sin();
+        let local = [
+            egui::vec2(-size, -size * 0.25),
+            egui::vec2(size * 0.88, -size * 0.58),
+            egui::vec2(size * 0.34, size),
+        ];
+        let points = local.map(|v| point + egui::vec2(v.x * c - v.y * sn, v.x * sn + v.y * c));
+        let color = match index % 5 {
+            0 => COLOR_GOLD,
+            1 | 2 => COLOR_CYAN,
+            3 => COLOR_PURPLE,
+            _ => egui::Color32::from_rgb(218, 230, 255),
+        };
+        let alpha = (0.42 * (1.0 - travel * 0.72)).clamp(0.04, 0.42);
+        painter.add(egui::Shape::convex_polygon(
+            points.to_vec(),
+            with_alpha(color, alpha),
+            egui::Stroke::new(0.65 * scale, with_alpha(color, alpha * 0.85)),
+        ));
+        if index % 3 == 0 {
+            painter.line_segment(
+                [point, point + direction * (size * 1.8)],
+                egui::Stroke::new(0.55 * scale, with_alpha(color, alpha * 0.5)),
+            );
+        }
+    }
+}
+
+
+/// The old 2048 interface shatters into glass-like fragments. Most fragments
+/// travel toward the edges, leaving the floating board readable in the middle.
+fn paint_transcendent_ui_fragments(
+    painter: &egui::Painter,
+    screen: egui::Rect,
+    board: egui::Rect,
+    elapsed: f32,
+    scale: f32,
+) {
+    let short = screen.width().min(screen.height());
+    let progress = ease_out_quart((elapsed / 4.8).clamp(0.0, 1.0));
+
+    for index in 0..52 {
+        let seed = index as f32;
+        let origin = match index % 4 {
+            // Old title and score panels.
+            0 => egui::pos2(
+                screen.center().x + (fract(seed * 0.371) - 0.5) * screen.width() * 0.43,
+                board.top() - (92.0 + fract(seed * 0.619) * 74.0) * scale,
+            ),
+            // Former action buttons and status text.
+            1 => egui::pos2(
+                screen.center().x + (fract(seed * 0.517) - 0.5) * screen.width() * 0.52,
+                board.bottom() + (48.0 + fract(seed * 0.733) * 90.0) * scale,
+            ),
+            // Left-side UI frame.
+            2 => egui::pos2(
+                screen.left() + (14.0 + fract(seed * 0.283) * 100.0) * scale,
+                screen.center().y + (fract(seed * 0.819) - 0.5) * screen.height() * 0.62,
+            ),
+            // Right-side UI frame.
+            _ => egui::pos2(
+                screen.right() - (14.0 + fract(seed * 0.449) * 100.0) * scale,
+                screen.center().y + (fract(seed * 0.927) - 0.5) * screen.height() * 0.62,
+            ),
+        };
+        let radial = (origin - screen.center()).normalized();
+        let tangent = egui::vec2(-radial.y, radial.x);
+        let distance = short * (0.018 + fract(seed * 0.381) * 0.105) * progress;
+        let sway = (elapsed * (0.72 + (index % 5) as f32 * 0.16) + seed * 2.2).sin()
+            * (8.0 + fract(seed * 0.27) * 15.0)
+            * scale;
+        let point = origin + radial * distance + tangent * sway;
+        let size = (4.0 + fract(seed * 0.713) * 13.0) * scale;
+        let rotation = elapsed * (0.42 + fract(seed * 0.37) * 1.1) + seed * 2.81;
+        let c = rotation.cos();
+        let sn = rotation.sin();
+        let local = if index % 3 == 0 {
+            [
+                egui::vec2(-size * 1.25, -size * 0.38),
+                egui::vec2(size * 0.9, -size * 0.8),
+                egui::vec2(size * 0.72, size * 0.95),
+                egui::vec2(-size * 0.45, size * 0.55),
+            ]
+        } else {
+            [
+                egui::vec2(-size, -size * 0.45),
+                egui::vec2(size * 0.9, -size * 0.62),
+                egui::vec2(size * 0.68, size * 0.88),
+                egui::vec2(-size * 0.34, size * 0.64),
+            ]
+        };
+        let points: Vec<egui::Pos2> = local
+            .iter()
+            .map(|v| point + egui::vec2(v.x * c - v.y * sn, v.x * sn + v.y * c))
+            .collect();
+        let color = match index % 5 {
+            0 => COLOR_GOLD,
+            1 | 2 => COLOR_CYAN,
+            3 => COLOR_PURPLE,
+            _ => egui::Color32::from_rgb(225, 238, 255),
+        };
+        let alpha = (0.34 - progress * 0.06) * (0.68 + 0.32 * (elapsed * 1.8 + seed).sin().abs());
+        painter.add(egui::Shape::convex_polygon(
+            points,
+            with_alpha(color, alpha * 0.10),
+            egui::Stroke::new(0.8 * scale, with_alpha(color, alpha * 0.72)),
+        ));
+        if index % 2 == 0 {
+            painter.line_segment(
+                [point - radial * (size * 1.7), point + radial * (size * 1.7)],
+                egui::Stroke::new(0.65 * scale, with_alpha(color, alpha * 0.42)),
+            );
+        }
+    }
+
+    // Hairline cracks remain around the outer viewport, like the old HUD has
+    // fractured and its glass has drifted just beyond the playable area.
+    let crack_alpha = 0.12 + 0.07 * (elapsed * 1.4).sin().abs();
+    for side in 0..4 {
+        for crack in 0..8 {
+            let t = (crack as f32 + 0.5) / 8.0;
+            let (origin, direction) = match side {
+                0 => (egui::pos2(screen.left() + t * screen.width(), screen.top() + 8.0 * scale), egui::vec2(0.35, 1.0)),
+                1 => (egui::pos2(screen.right() - 8.0 * scale, screen.top() + t * screen.height()), egui::vec2(-1.0, 0.25)),
+                2 => (egui::pos2(screen.left() + t * screen.width(), screen.bottom() - 8.0 * scale), egui::vec2(0.2, -1.0)),
+                _ => (egui::pos2(screen.left() + 8.0 * scale, screen.top() + t * screen.height()), egui::vec2(1.0, -0.2)),
+            };
+            let tangent = egui::vec2(-direction.y, direction.x);
+            let end = origin + direction * (12.0 + (crack % 4) as f32 * 6.0) * scale
+                + tangent * ((crack as f32 * 2.1 + elapsed).sin() * 9.0 * scale);
+            painter.line_segment([origin, end], egui::Stroke::new(0.7 * scale, with_alpha(COLOR_CYAN, crack_alpha)));
+        }
+    }
+}
+
+/// Foreground arcs and short comet streaks provide a sense of scale and speed
+/// without ever sitting over the centre of the board for long.
+fn paint_transcendent_foreground_energy(
+    painter: &egui::Painter,
+    screen: egui::Rect,
+    board: egui::Rect,
+    elapsed: f32,
+    scale: f32,
+) {
+    let center = screen.center();
+    let short = screen.width().min(screen.height());
+
+    for arc in 0..9 {
+        let seed = arc as f32;
+        let angle = elapsed * (0.11 + (arc % 3) as f32 * 0.035) + seed * 0.81;
+        let radius = short * (0.37 + fract(seed * 0.417) * 0.23);
+        let mut previous = None;
+        for step in 0..28 {
+            let t = step as f32 / 27.0;
+            let theta = angle + (t - 0.5) * (0.48 + fract(seed * 0.23) * 0.50);
+            let wobble = (elapsed * 1.25 + seed * 2.4 + t * 8.0).sin() * 8.0 * scale;
+            let point = center + egui::vec2(theta.cos() * (radius + wobble), theta.sin() * (radius * 0.72 + wobble));
+            if let Some(old) = previous {
+                let color = if arc % 3 == 0 { COLOR_GOLD } else if arc % 3 == 1 { COLOR_CYAN } else { COLOR_PURPLE };
+                let fade = (1.0 - (t - 0.5).abs() * 1.45).clamp(0.0, 1.0);
+                painter.line_segment([old, point], egui::Stroke::new(1.8 * scale, with_alpha(color, 0.08 * fade)));
+                painter.line_segment([old, point], egui::Stroke::new(0.55 * scale, with_alpha(color, 0.34 * fade)));
+            }
+            previous = Some(point);
+        }
+    }
+
+    // Occasional comets cross the far field, not the board. Their trajectories
+    // are deterministic and loop at different rates for a layered starfield.
+    for comet in 0..18 {
+        let seed = comet as f32;
+        let phase = fract(elapsed * (0.035 + (comet % 5) as f32 * 0.009) + seed * 0.173);
+        let edge = match comet % 4 {
+            0 => egui::pos2(screen.left() + phase * screen.width(), screen.top() + (18.0 + seed * 9.0) * scale),
+            1 => egui::pos2(screen.right() - (18.0 + seed * 8.0) * scale, screen.top() + phase * screen.height()),
+            2 => egui::pos2(screen.left() + phase * screen.width(), screen.bottom() - (18.0 + seed * 7.0) * scale),
+            _ => egui::pos2(screen.left() + (18.0 + seed * 6.0) * scale, screen.top() + phase * screen.height()),
+        };
+        let toward = (center - edge).normalized();
+        let perpendicular = egui::vec2(-toward.y, toward.x);
+        let point = edge + toward * (short * 0.055) + perpendicular * (seed * 3.0).sin() * 10.0 * scale;
+        if point.distance(center) > board.width() * 0.68 {
+            let color = if comet % 3 == 0 { COLOR_GOLD } else if comet % 3 == 1 { COLOR_CYAN } else { COLOR_PURPLE };
+            let tail = point - toward * (18.0 + (comet % 4) as f32 * 7.0) * scale;
+            painter.line_segment([tail, point], egui::Stroke::new(2.8 * scale, with_alpha(color, 0.12)));
+            painter.line_segment([tail, point], egui::Stroke::new(0.85 * scale, with_alpha(color, 0.58)));
+            painter.circle_filled(point, 1.3 * scale, with_alpha(egui::Color32::WHITE, 0.82));
+        }
+    }
+}
+
+fn paint_finale_unlock_button(ui: &mut egui::Ui, rect: egui::Rect, scale: f32, time: f32) -> bool {
+    let response = ui
+        .interact(rect, ui.make_persistent_id("nexus_2048_8192_finale_unlock"), egui::Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    let hovered = response.hovered();
+    let pressed = response.is_pointer_button_down_on();
+    let pulse = 0.5 + 0.5 * (time * 2.1).sin();
+    let lift = if pressed { 1.5 * scale } else if hovered { -2.0 * scale } else { 0.0 };
+    let visual = rect.translate(egui::vec2(0.0, lift));
+    let painter = ui.painter();
+
+    // Layered bloom and a pair of orbiting glints make this feel like a portal,
+    // not another ordinary rectangular UI button.
+    painter.rect_filled(
+        visual.expand((11.0 + pulse * 5.0) * scale),
+        23.0 * scale,
+        egui::Color32::from_rgba_unmultiplied(176, 150, 255, (13.0 + pulse * 16.0) as u8),
+    );
+    painter.rect_filled(
+        visual.expand(5.0 * scale),
+        19.0 * scale,
+        egui::Color32::from_rgba_unmultiplied(246, 203, 125, (18.0 + pulse * 20.0) as u8),
+    );
+    painter.rect_filled(
+        visual.translate(egui::vec2(0.0, 4.0 * scale)),
+        16.0 * scale,
+        egui::Color32::from_rgba_unmultiplied(0, 0, 0, 120),
+    );
+    painter.rect_filled(
+        visual,
+        16.0 * scale,
+        if hovered { egui::Color32::from_rgb(46, 43, 82) } else { egui::Color32::from_rgb(25, 28, 57) },
+    );
+    painter.rect_stroke(
+        visual,
+        16.0 * scale,
+        egui::Stroke::new(1.2 * scale + pulse * 0.6 * scale, egui::Color32::from_rgb(241, 211, 157)),
+        egui::StrokeKind::Inside,
+    );
+    let center = visual.center();
+    for side in [-1.0_f32, 1.0_f32] {
+        let x = center.x + side * (visual.width() * 0.43);
+        let y = center.y + (time * 1.5 + side).sin() * 8.0 * scale;
+        painter.circle_filled(egui::pos2(x, y), (2.1 + pulse * 1.2) * scale, COLOR_GOLD);
+        painter.circle_filled(egui::pos2(x, y), (7.0 + pulse * 3.0) * scale, with_alpha(COLOR_GOLD, 0.16));
+    }
+    painter.text(
+        egui::pos2(center.x, center.y - 5.0 * scale),
+        egui::Align2::CENTER_CENTER,
+        "OPEN THE FINAL CELEBRATION",
+        egui::FontId::monospace(9.0 * scale),
+        egui::Color32::from_rgb(255, 239, 204),
+    );
+    painter.text(
+        egui::pos2(center.x, center.y + 10.0 * scale),
+        egui::Align2::CENTER_CENTER,
+        "A MOMENT JUST FOR YOU  /  8192",
+        egui::FontId::monospace(6.5 * scale),
+        egui::Color32::from_rgb(172, 190, 229),
+    );
+    response.clicked()
+}
+
+fn paint_true_finale(
+    ui: &mut egui::Ui,
+    screen: egui::Rect,
+    now: f64,
+    started_at: f64,
+    score: u32,
+    best: u32,
+) -> FinaleAction {
+    let elapsed = (now - started_at).max(0.0) as f32;
+    let scale = (screen.width() / 1200.0).min(screen.height() / 820.0).clamp(0.72, 1.14);
+    let painter = ui.painter_at(screen);
+    let center = screen.center();
+    let short = screen.width().min(screen.height());
+    let pulse = 0.5 + 0.5 * (elapsed * 1.35).sin();
+
+    paint_transcendent_backdrop(&painter, screen, elapsed * 0.72);
+
+    // The finale opens the singularity into a bright, slow-moving crown.
+    let flash = (1.0 - elapsed / 1.25).clamp(0.0, 1.0);
+    painter.rect_filled(screen, 0.0, egui::Color32::from_rgba_unmultiplied(255, 242, 210, (flash * 112.0) as u8));
+    for ring in 0..15 {
+        let phase = fract(elapsed * (0.045 + ring as f32 * 0.0015) + ring as f32 * 0.071);
+        let radius = short * (0.08 + ring as f32 * 0.045 + phase * 0.035);
+        let color = match ring % 3 { 0 => COLOR_GOLD, 1 => COLOR_CYAN, _ => COLOR_PURPLE };
+        painter.circle_stroke(
+            center,
+            radius,
+            egui::Stroke::new((0.75 + pulse * 1.0) * scale, with_alpha(color, 0.13 + pulse * 0.11)),
+        );
+    }
+
+    // A celebratory halo of drifting sparks, with no random work in the frame loop.
+    for index in 0..220 {
+        let seed = index as f32;
+        let angle = seed * 2.3999632 + elapsed * (0.12 + (index % 7) as f32 * 0.012);
+        let orbit = short * (0.15 + fract(seed * 0.7548777) * 0.47);
+        let wobble = (elapsed * 0.8 + seed * 1.7).sin() * 17.0 * scale;
+        let point = center + egui::vec2(angle.cos(), angle.sin()) * (orbit + wobble);
+        let color = match index % 5 {
+            0 => COLOR_GOLD,
+            1 | 2 => COLOR_CYAN,
+            3 => COLOR_PURPLE,
+            _ => egui::Color32::from_rgb(255, 246, 222),
+        };
+        let twinkle = 0.5 + 0.5 * (elapsed * (0.9 + (index % 5) as f32 * 0.17) + seed).sin();
+        painter.circle_filled(point, (0.7 + twinkle * 1.65) * scale, with_alpha(color, 0.28 + twinkle * 0.62));
+        if index % 8 == 0 {
+            let tail = point - egui::vec2(angle.cos(), angle.sin()) * (8.0 + twinkle * 13.0) * scale;
+            painter.line_segment([tail, point], egui::Stroke::new(1.0 * scale, with_alpha(color, 0.38 + twinkle * 0.28)));
+        }
+    }
+
+    // The impossible tile floats in a luminous, multi-layered frame.
+    let hero_size = egui::vec2(246.0, 148.0) * scale;
+    let hero_center = center + egui::vec2(0.0, -22.0 * scale);
+    let hero_rect = egui::Rect::from_center_size(hero_center, hero_size);
+    painter.rect_filled(hero_rect.expand(38.0 * scale), 44.0 * scale, egui::Color32::from_rgba_unmultiplied(248, 198, 111, (16.0 + pulse * 17.0) as u8));
+    painter.rect_filled(hero_rect.expand(19.0 * scale), 33.0 * scale, egui::Color32::from_rgba_unmultiplied(117, 153, 255, (18.0 + pulse * 17.0) as u8));
+    painter.rect_filled(hero_rect.translate(egui::vec2(0.0, 9.0 * scale)), 26.0 * scale, egui::Color32::from_rgba_unmultiplied(0, 0, 0, 120));
+    painter.rect_filled(hero_rect, 26.0 * scale, egui::Color32::from_rgb(69, 58, 95));
+    painter.rect_stroke(hero_rect, 26.0 * scale, egui::Stroke::new(2.0 * scale, egui::Color32::from_rgb(255, 233, 183)), egui::StrokeKind::Inside);
+    painter.rect_stroke(hero_rect.shrink(8.0 * scale), 20.0 * scale, egui::Stroke::new(0.75 * scale, with_alpha(COLOR_CYAN, 0.55)), egui::StrokeKind::Inside);
+    painter.text(hero_center, egui::Align2::CENTER_CENTER, "8192", egui::FontId::proportional(75.0 * scale), egui::Color32::from_rgb(255, 240, 207));
+
+    // Opening title with a quiet afterglow.
+    let title_alpha = (elapsed / 0.55).clamp(0.0, 1.0);
+    painter.text(
+        egui::pos2(center.x, hero_rect.top() - 92.0 * scale),
+        egui::Align2::CENTER_CENTER,
+        "YOU FOUND THE EDGE OF THE UNIVERSE",
+        egui::FontId::proportional(21.0 * scale),
+        with_alpha(egui::Color32::from_rgb(246, 240, 255), title_alpha),
+    );
+    painter.text(
+        egui::pos2(center.x, hero_rect.top() - 62.0 * scale),
+        egui::Align2::CENTER_CENTER,
+        "THE IMPOSSIBLE WAS ONLY THE BEGINNING",
+        egui::FontId::monospace(8.5 * scale),
+        with_alpha(COLOR_GOLD, title_alpha * 0.95),
+    );
+
+    let message_y = hero_rect.bottom() + 43.0 * scale;
+    painter.text(
+        egui::pos2(center.x, message_y),
+        egui::Align2::CENTER_CENTER,
+        "THANK YOU FOR PLAYING NEXUS 2048",
+        egui::FontId::monospace(10.0 * scale),
+        with_alpha(egui::Color32::from_rgb(235, 238, 255), title_alpha),
+    );
+    painter.text(
+        egui::pos2(center.x, message_y + 25.0 * scale),
+        egui::Align2::CENTER_CENTER,
+        "For every merge, every restart, and every number you thought was impossible.",
+        egui::FontId::proportional(10.0 * scale),
+        with_alpha(egui::Color32::from_rgb(191, 203, 230), title_alpha * 0.90),
+    );
+    painter.text(
+        egui::pos2(center.x, message_y + 44.0 * scale),
+        egui::Align2::CENTER_CENTER,
+        "You kept going. You made it here. This little universe is yours.",
+        egui::FontId::proportional(10.0 * scale),
+        with_alpha(egui::Color32::from_rgb(191, 203, 230), title_alpha * 0.90),
+    );
+
+    // A small engraved record of the run.
+    let stat_y = message_y + 76.0 * scale;
+    painter.text(
+        egui::pos2(center.x - 100.0 * scale, stat_y),
+        egui::Align2::CENTER_CENTER,
+        format!("FINAL SCORE  {}", score),
+        egui::FontId::monospace(7.5 * scale),
+        with_alpha(COLOR_CYAN, 0.78),
+    );
+    painter.text(
+        egui::pos2(center.x + 100.0 * scale, stat_y),
+        egui::Align2::CENTER_CENTER,
+        format!("BEST  {}", best),
+        egui::FontId::monospace(7.5 * scale),
+        with_alpha(COLOR_GOLD, 0.78),
+    );
+
+    // The final call-to-action sits at the bottom, framed like a ceremonial seal.
+    let card_width = (560.0 * scale).min(screen.width() - 44.0 * scale);
+    let card_height = 66.0 * scale;
+    let card_rect = egui::Rect::from_center_size(
+        egui::pos2(center.x, screen.bottom() - 62.0 * scale),
+        egui::vec2(card_width, card_height),
+    );
+    painter.rect_filled(card_rect.expand(14.0 * scale), 25.0 * scale, egui::Color32::from_rgba_unmultiplied(145, 128, 255, (12.0 + pulse * 14.0) as u8));
+    painter.rect_filled(card_rect.translate(egui::vec2(0.0, 4.0 * scale)), 19.0 * scale, egui::Color32::from_rgba_unmultiplied(0, 0, 0, 120));
+    painter.rect_filled(card_rect, 19.0 * scale, egui::Color32::from_rgba_unmultiplied(12, 18, 39, 242));
+    painter.rect_stroke(card_rect, 19.0 * scale, egui::Stroke::new(1.0 * scale, with_alpha(COLOR_GOLD, 0.62 + pulse * 0.22)), egui::StrokeKind::Inside);
+
+    let gap = 12.0 * scale;
+    let button_width = ((card_width - 44.0 * scale - gap) * 0.5).max(130.0 * scale);
+    let button_height = 40.0 * scale;
+    let total = button_width * 2.0 + gap;
+    let left = center.x - total * 0.5;
+    let top = card_rect.center().y - button_height * 0.5;
+    let return_rect = egui::Rect::from_min_size(egui::pos2(left, top), egui::vec2(button_width, button_height));
+    let library_rect = egui::Rect::from_min_size(egui::pos2(left + button_width + gap, top), egui::vec2(button_width, button_height));
+
+    let return_clicked = draw_button(ui, return_rect, "nexus_2048_finale_return", "RETURN TO THE BOARD", ButtonStyle::Victory, scale, now as f32);
+    let library_clicked = draw_button(ui, library_rect, "nexus_2048_finale_library", "BACK TO NEXUS", ButtonStyle::Primary, scale, now as f32);
+
+    ui.ctx().request_repaint_after(Duration::from_millis(12));
+    if return_clicked {
+        FinaleAction::ReturnToBoard
+    } else if library_clicked {
+        FinaleAction::BackToLibrary
+    } else {
+        FinaleAction::None
+    }
 }
 
 fn paint_score_card(
@@ -1437,9 +2413,11 @@ fn board_shake_offset(game: &Game2048, now: f64, scale: f32) -> egui::Vec2 {
     // heartbeat-like positional response here.
     let (started_at, amplitude) = match game.phase() {
         BoardPhase::Calm => return egui::Vec2::ZERO,
+        BoardPhase::Surge => (game.surge_started_at.unwrap_or(now), 0.075_f32),
         BoardPhase::Tension => (game.tension_started_at.unwrap_or(now), 0.28_f32),
         BoardPhase::Inferno => (game.flames_started_at.unwrap_or(now), 0.15_f32),
         BoardPhase::Ascended => (game.ascension_started_at.unwrap_or(now), 0.045_f32),
+        BoardPhase::Transcendent => (game.transcendence_started_at.unwrap_or(now), 0.018_f32),
     };
 
     let elapsed = (now - started_at).max(0.0) as f32;
@@ -1463,6 +2441,16 @@ fn paint_board_stage_effects(
 ) {
     match game.phase() {
         BoardPhase::Calm => {}
+        BoardPhase::Surge => {
+            paint_surge_effects(
+                ui,
+                screen,
+                board,
+                now,
+                game.surge_started_at.unwrap_or(now),
+                scale,
+            );
+        }
         BoardPhase::Tension => {
             paint_tension_effects(
                 ui,
@@ -1493,6 +2481,96 @@ fn paint_board_stage_effects(
                 scale,
             );
         }
+        BoardPhase::Transcendent => {
+            paint_transcendent_effects(
+                ui,
+                screen,
+                board,
+                game,
+                now,
+                game.transcendence_started_at.unwrap_or(now),
+                scale,
+            );
+        }
+    }
+}
+
+/// The 512 state is a controlled awakening: a luminous perimeter, orbiting
+/// motes and slow energy arcs. It stays outside the tile hit area.
+fn paint_surge_effects(
+    ui: &egui::Ui,
+    screen: egui::Rect,
+    board: egui::Rect,
+    now: f64,
+    started_at: f64,
+    scale: f32,
+) {
+    let elapsed = (now - started_at).max(0.0) as f32;
+    let painter = ui.painter_at(screen);
+    let pulse = 0.5 + 0.5 * (elapsed * 1.15).sin();
+    let glow_alpha = (22.0 + pulse * 34.0) as u8;
+
+    // Teal halo and two breathing outlines mark the board's first awakening.
+    painter.rect_filled(
+        board.expand(20.0 * scale),
+        29.0 * scale,
+        egui::Color32::from_rgba_unmultiplied(20, 167, 162, (5.0 + pulse * 7.0) as u8),
+    );
+    painter.rect_stroke(
+        board.expand(5.0 * scale),
+        25.0 * scale,
+        egui::Stroke::new((1.2 + pulse * 1.25) * scale, egui::Color32::from_rgba_unmultiplied(81, 236, 206, glow_alpha)),
+        egui::StrokeKind::Outside,
+    );
+    painter.rect_stroke(
+        board.expand((12.0 + pulse * 4.0) * scale),
+        30.0 * scale,
+        egui::Stroke::new(0.85 * scale, egui::Color32::from_rgba_unmultiplied(83, 169, 236, (16.0 + pulse * 24.0) as u8)),
+        egui::StrokeKind::Outside,
+    );
+
+    // Four short, moving light-bars travel around the perimeter.
+    let perimeter = 2.0 * (board.width() + board.height());
+    for index in 0..4 {
+        let distance = fract(elapsed * (0.075 + index as f32 * 0.009) + index as f32 * 0.25) * perimeter;
+        let point = if distance < board.width() {
+            egui::pos2(board.left() + distance, board.top() - 8.0 * scale)
+        } else if distance < board.width() + board.height() {
+            egui::pos2(board.right() + 8.0 * scale, board.top() + (distance - board.width()))
+        } else if distance < 2.0 * board.width() + board.height() {
+            egui::pos2(board.right() - (distance - board.width() - board.height()), board.bottom() + 8.0 * scale)
+        } else {
+            egui::pos2(board.left() - 8.0 * scale, board.bottom() - (distance - 2.0 * board.width() - board.height()))
+        };
+        let color = if index % 2 == 0 {
+            egui::Color32::from_rgba_unmultiplied(117, 247, 215, 175)
+        } else {
+            egui::Color32::from_rgba_unmultiplied(117, 190, 255, 155)
+        };
+        painter.circle_filled(point, (2.0 + pulse * 1.2) * scale, color);
+        painter.circle_filled(point, (7.0 + pulse * 3.0) * scale, with_alpha(color, 0.16));
+    }
+
+    // Floating fragments rise around the outside of the board, never over it.
+    for index in 0..34 {
+        let seed = index as f32;
+        let side = index % 4;
+        let travel = fract(elapsed * (0.085 + (index % 5) as f32 * 0.008) + seed * 0.271);
+        let offset = (fract(seed * 0.6180339 + 0.37) - 0.5) * (if side % 2 == 0 { board.width() } else { board.height() });
+        let distance = (16.0 + travel * 56.0) * scale;
+        let point = match side {
+            0 => egui::pos2(board.center().x + offset, board.top() - distance),
+            1 => egui::pos2(board.right() + distance, board.center().y + offset),
+            2 => egui::pos2(board.center().x + offset, board.bottom() + distance),
+            _ => egui::pos2(board.left() - distance, board.center().y + offset),
+        };
+        let alpha = ((1.0 - travel) * (35.0 + pulse * 55.0)).clamp(0.0, 100.0) as u8;
+        let color = if index % 6 == 0 {
+            egui::Color32::from_rgba_unmultiplied(255, 211, 135, alpha)
+        } else {
+            egui::Color32::from_rgba_unmultiplied(99, 231, 211, alpha)
+        };
+        painter.circle_filled(point, (0.8 + (seed % 3.0) * 0.35) * scale, color);
     }
 }
 
@@ -2011,7 +3089,7 @@ fn paint_ascension_effects(
 }
 
 fn paint_board(ui: &egui::Ui, rect: egui::Rect, game: &Game2048, now: f64) {
-    let painter = ui.painter_at(rect.expand(70.0));
+    let painter = ui.painter_at(rect.expand(76.0));
     let outer_radius = 20.0_f32;
     let phase = game.phase();
     let pulse = 0.5 + 0.5 * (now as f32 * 2.1).sin();
@@ -2020,6 +3098,11 @@ fn paint_board(ui: &egui::Ui, rect: egui::Rect, game: &Game2048, now: f64) {
             egui::Color32::from_rgba_unmultiplied(39, 160, 185, 16),
             egui::Color32::from_rgb(48, 100, 122),
             egui::Color32::from_rgb(9, 18, 29),
+        ),
+        BoardPhase::Surge => (
+            egui::Color32::from_rgba_unmultiplied(58, 223, 196, (24.0 + pulse * 21.0) as u8),
+            egui::Color32::from_rgb(77, 201, 188),
+            egui::Color32::from_rgb(8, 24, 31),
         ),
         BoardPhase::Tension => (
             egui::Color32::from_rgba_unmultiplied(244, 39, 55, (20.0 + pulse * 17.0) as u8),
@@ -2036,70 +3119,96 @@ fn paint_board(ui: &egui::Ui, rect: egui::Rect, game: &Game2048, now: f64) {
             egui::Color32::from_rgb(112, 206, 245),
             egui::Color32::from_rgb(8, 15, 35),
         ),
+        BoardPhase::Transcendent => (
+            egui::Color32::from_rgba_unmultiplied(215, 164, 255, (48.0 + pulse * 34.0) as u8),
+            egui::Color32::from_rgb(255, 223, 174),
+            egui::Color32::from_rgb(10, 9, 29),
+        ),
     };
 
-    painter.rect_filled(
-        rect.translate(egui::vec2(0.0, 10.0)),
-        outer_radius,
-        egui::Color32::from_rgba_unmultiplied(0, 0, 0, 105),
-    );
-    painter.rect_filled(rect.expand(6.0), outer_radius + 5.0, halo);
-    painter.rect_filled(rect.expand(3.0), outer_radius + 2.0, halo);
-    painter.rect_filled(rect, outer_radius, surface);
-    painter.rect_stroke(
-        rect,
-        outer_radius,
-        egui::Stroke::new(
-            if phase == BoardPhase::Ascended { 1.9_f32 } else { 1.25_f32 },
-            border,
-        ),
-        egui::StrokeKind::Inside,
-    );
+    // At 8192 the original single slab is gone. Each quadrant is now an
+    // independent floating plate, with its own slow drift and a visible gap.
+    let cells = if phase == BoardPhase::Transcendent {
+        let elapsed = (now - game.transcendence_started_at.unwrap_or(now)).max(0.0) as f32;
+        let floating_cells = transcendent_board_cells(rect, elapsed);
+        paint_transcendent_board_islands(&painter, rect, &floating_cells, elapsed);
+        floating_cells
+    } else {
+        painter.rect_filled(
+            rect.translate(egui::vec2(0.0, 10.0)),
+            outer_radius,
+            egui::Color32::from_rgba_unmultiplied(0, 0, 0, 105),
+        );
+        painter.rect_filled(rect.expand(6.0), outer_radius + 5.0, halo);
+        painter.rect_filled(rect.expand(3.0), outer_radius + 2.0, halo);
+        painter.rect_filled(rect, outer_radius, surface);
+        painter.rect_stroke(
+            rect,
+            outer_radius,
+            egui::Stroke::new(
+                if phase == BoardPhase::Ascended { 1.9_f32 } else { 1.25_f32 },
+                border,
+            ),
+            egui::StrokeKind::Inside,
+        );
 
-    if phase == BoardPhase::Ascended {
-        // The post-breach board looks less like a UI panel and more like a
-        // contained object suspended in a cold, luminous field.
-        for layer in 0..3 {
-            let margin = (9.0 + layer as f32 * 6.0) + pulse * 2.0;
-            let color = if layer == 1 { COLOR_PURPLE } else { COLOR_CYAN };
-            painter.rect_stroke(
-                rect.expand(margin),
-                outer_radius + margin,
-                egui::Stroke::new(
-                    (0.65 + pulse * 0.60) * (1.0 - layer as f32 * 0.16),
-                    with_alpha(color, 0.12 + pulse * 0.13),
-                ),
-                egui::StrokeKind::Outside,
-            );
+        if phase == BoardPhase::Ascended {
+            for layer in 0..3 {
+                let margin = (9.0 + layer as f32 * 6.0) + pulse * 2.0;
+                let color = if layer == 1 { COLOR_PURPLE } else { COLOR_CYAN };
+                painter.rect_stroke(
+                    rect.expand(margin),
+                    outer_radius + margin,
+                    egui::Stroke::new(
+                        (0.65 + pulse * 0.60) * (1.0 - layer as f32 * 0.16),
+                        with_alpha(color, 0.12 + pulse * 0.13),
+                    ),
+                    egui::StrokeKind::Outside,
+                );
+            }
+            for index in 0..24 {
+                let angle = now as f32 * 0.55 + index as f32 / 24.0 * std::f32::consts::TAU;
+                let point = rect.center() + egui::vec2(angle.cos(), angle.sin()) * rect.width() * 0.51;
+                let color = if index % 3 == 0 { COLOR_GOLD } else { COLOR_CYAN };
+                painter.circle_filled(
+                    point,
+                    1.0 + (now as f32 * 3.0 + index as f32).sin().abs() * 1.5,
+                    with_alpha(color, 0.28 + pulse * 0.35),
+                );
+            }
         }
-
-        // Tiny moving lights follow the edges like energy travelling through
-        // the frame. Their positions are calculated, not randomly regenerated.
-        for index in 0..24 {
-            let angle = now as f32 * 0.55 + index as f32 / 24.0 * std::f32::consts::TAU;
-            let radius = rect.width() * 0.51;
-            let point = rect.center() + egui::vec2(angle.cos(), angle.sin()) * radius;
-            let color = if index % 3 == 0 { COLOR_GOLD } else { COLOR_CYAN };
-            painter.circle_filled(
-                point,
-                1.0 + (now as f32 * 3.0 + index as f32).sin().abs() * 1.5,
-                with_alpha(color, 0.28 + pulse * 0.35),
-            );
-        }
-    }
+        board_cells(rect)
+    };
 
     let empty_cell_color = match phase {
         BoardPhase::Calm => egui::Color32::from_rgb(15, 28, 41),
+        BoardPhase::Surge => egui::Color32::from_rgb(13, 37, 43),
         BoardPhase::Tension => egui::Color32::from_rgb(35, 18, 30),
         BoardPhase::Inferno => egui::Color32::from_rgb(43, 23, 24),
         BoardPhase::Ascended => egui::Color32::from_rgb(18, 23, 52),
+        BoardPhase::Transcendent => egui::Color32::from_rgb(22, 14, 43),
     };
-    let cells = board_cells(rect);
-    for cell in cells {
+    for (index, cell) in cells.iter().enumerate() {
+        let cell_pulse = if phase == BoardPhase::Transcendent {
+            0.5 + 0.5 * (now as f32 * 1.8 + index as f32 * 0.43).sin()
+        } else {
+            0.0
+        };
+        if phase == BoardPhase::Transcendent {
+            painter.rect_filled(
+                cell.expand(2.6),
+                (cell.width() * 0.17).clamp(7.0, 13.0),
+                with_alpha(if index % 4 == 0 { COLOR_CYAN } else { COLOR_PURPLE }, 0.055 + cell_pulse * 0.045),
+            );
+        }
         painter.rect_filled(
-            cell,
+            *cell,
             (cell.width() * 0.145).clamp(7.0, 13.0),
-            empty_cell_color,
+            if phase == BoardPhase::Transcendent && cell_pulse > 0.72 {
+                egui::Color32::from_rgb(27, 21, 51)
+            } else {
+                empty_cell_color
+            },
         );
     }
 
@@ -2108,8 +3217,6 @@ fn paint_board(ui: &egui::Ui, rect: egui::Rect, game: &Game2048, now: f64) {
         if elapsed < SLIDE_DURATION {
             let progress = (elapsed / SLIDE_DURATION).clamp(0.0, 1.0) as f32;
             let eased = ease_out_quart(progress);
-
-            // The tile being absorbed is drawn first so its partner lands above it.
             for motion in animation.motions.iter().filter(|motion| motion.consumed_by_merge) {
                 paint_moving_tile(&painter, &cells, *motion, eased, progress, true, now);
             }
@@ -2144,7 +3251,7 @@ fn paint_board(ui: &egui::Ui, rect: egui::Rect, game: &Game2048, now: f64) {
             continue;
         }
 
-        let scale = if is_spawned {
+        let tile_scale = if is_spawned {
             0.32 + 0.68 * ease_out_back(spawn_progress)
         } else if is_merged {
             let merge_progress = ((elapsed - SLIDE_DURATION) / 0.24).clamp(0.0, 1.0) as f32;
@@ -2152,8 +3259,138 @@ fn paint_board(ui: &egui::Ui, rect: egui::Rect, game: &Game2048, now: f64) {
         } else {
             1.0
         };
+        paint_tile(&painter, cells[index], value, 1.0, tile_scale, now);
+    }
+}
 
-        paint_tile(&painter, cells[index], value, 1.0, scale, now);
+/// Four independently drifting 2x2 fragments. The input hitbox remains the
+/// original board rectangle (plus a generous margin), so the presentation
+/// never makes the game harder to control.
+fn transcendent_board_cells(board: egui::Rect, time: f32) -> [egui::Rect; 16] {
+    let base = board_cells(board);
+    // The board does not instantly teleport into pieces: it visibly fractures
+    // over the first 2.4 seconds after the 8192 merge.
+    let fracture = ease_out_quart((time / 2.4).clamp(0.0, 1.0));
+    let visual_scale = 1.0 - 0.045 * fracture;
+    std::array::from_fn(|index| {
+        let row = index / 4;
+        let column = index % 4;
+        let quadrant = (row / 2) * 2 + (column / 2);
+        let direction = match quadrant {
+            0 => egui::vec2(-1.0, -1.0),
+            1 => egui::vec2(1.0, -1.0),
+            2 => egui::vec2(-1.0, 1.0),
+            _ => egui::vec2(1.0, 1.0),
+        };
+        let phase = quadrant as f32 * 1.67;
+        let float_x = (time * (0.72 + quadrant as f32 * 0.035) + phase).sin() * 3.2 * fracture;
+        let float_y = (time * (0.61 + quadrant as f32 * 0.042) + phase * 1.31).cos() * 2.9 * fracture;
+        let separation = (18.0 + (time * 0.85 + phase).sin() * 2.7) * fracture;
+        let quadrant_offset = direction * separation + egui::vec2(float_x, float_y);
+        let cell_wobble = egui::vec2(
+            (time * 1.05 + index as f32 * 1.9).sin() * 1.55 * fracture,
+            (time * 0.91 + index as f32 * 1.3).cos() * 1.4 * fracture,
+        );
+        let center = board.center() + (base[index].center() - board.center()) * visual_scale
+            + quadrant_offset + cell_wobble;
+        egui::Rect::from_center_size(center, base[index].size() * visual_scale)
+    })
+}
+
+fn paint_transcendent_board_islands(
+    painter: &egui::Painter,
+    board: egui::Rect,
+    cells: &[egui::Rect; 16],
+    time: f32,
+) {
+    let center = board.center();
+    let pulse = 0.5 + 0.5 * (time * 1.25).sin();
+    let fracture = ease_out_quart((time / 2.4).clamp(0.0, 1.0));
+    let mut plates = [board; 4];
+
+    for quadrant in 0..4 {
+        let row = (quadrant / 2) * 2;
+        let column = (quadrant % 2) * 2;
+        let indices = [row * 4 + column, row * 4 + column + 1, (row + 1) * 4 + column, (row + 1) * 4 + column + 1];
+        let min = egui::pos2(
+            indices.iter().map(|index| cells[*index].left()).fold(f32::INFINITY, f32::min),
+            indices.iter().map(|index| cells[*index].top()).fold(f32::INFINITY, f32::min),
+        );
+        let max = egui::pos2(
+            indices.iter().map(|index| cells[*index].right()).fold(f32::NEG_INFINITY, f32::max),
+            indices.iter().map(|index| cells[*index].bottom()).fold(f32::NEG_INFINITY, f32::max),
+        );
+        let plate = egui::Rect::from_min_max(min, max).expand(8.5);
+        plates[quadrant] = plate;
+    }
+
+    // Short, flickering energy tethers bridge the newly opened central gap.
+    for (quadrant, plate) in plates.iter().enumerate() {
+        let direction = (plate.center() - center).normalized();
+        let inner = center + direction * (board.width() * 0.055);
+        let outer = plate.center() - direction * (plate.width() * 0.34);
+        let color = if quadrant % 2 == 0 { COLOR_CYAN } else { COLOR_GOLD };
+        let flicker = 0.45 + 0.55 * (time * (3.1 + quadrant as f32 * 0.37) + quadrant as f32).sin().abs();
+        painter.line_segment([inner, outer], egui::Stroke::new(5.2, with_alpha(color, (0.06 + flicker * 0.07) * fracture)));
+        painter.line_segment([inner, outer], egui::Stroke::new(1.0, with_alpha(color, (0.22 + flicker * 0.42) * fracture)));
+        painter.circle_filled(inner, 2.3 + flicker * 1.1, with_alpha(color, (0.35 + flicker * 0.45) * fracture));
+    }
+
+    for (quadrant, plate) in plates.iter().enumerate() {
+        let color = match quadrant {
+            0 => COLOR_CYAN,
+            1 => COLOR_PURPLE,
+            2 => COLOR_GOLD,
+            _ => egui::Color32::from_rgb(143, 191, 255),
+        };
+        let phase = quadrant as f32 * 1.41;
+        let drift = egui::vec2(
+            (time * 0.63 + phase).sin() * 2.0 * fracture,
+            (time * 0.57 + phase).cos() * 1.8 * fracture,
+        );
+        let plate = plate.translate(drift);
+        let radius = 14.0;
+
+        painter.rect_filled(
+            plate.translate(egui::vec2(0.0, 8.0)),
+            radius,
+            egui::Color32::from_rgba_unmultiplied(0, 0, 0, 155),
+        );
+        painter.rect_filled(
+            plate.expand(8.0 + pulse * 2.0),
+            radius + 8.0,
+            with_alpha(color, 0.075 + pulse * 0.055),
+        );
+        painter.rect_filled(
+            plate,
+            radius,
+            egui::Color32::from_rgba_unmultiplied(9, 11, 34, 238),
+        );
+        painter.rect_stroke(
+            plate,
+            radius,
+            egui::Stroke::new(1.15 + pulse * 0.45, with_alpha(color, 0.62 + pulse * 0.25)),
+            egui::StrokeKind::Inside,
+        );
+        painter.rect_stroke(
+            plate.shrink(4.0),
+            radius - 4.0,
+            egui::Stroke::new(0.65, with_alpha(COLOR_GOLD, 0.16 + pulse * 0.12)),
+            egui::StrokeKind::Inside,
+        );
+
+        // Tiny corner emitters make each detached section feel engineered,
+        // almost like a floating piece of a much larger machine.
+        for corner in 0..4 {
+            let point = match corner {
+                0 => plate.left_top(),
+                1 => plate.right_top(),
+                2 => plate.left_bottom(),
+                _ => plate.right_bottom(),
+            };
+            painter.circle_filled(point, 3.0 + pulse * 1.2, with_alpha(color, 0.20 + pulse * 0.25));
+            painter.circle_filled(point, 1.15, with_alpha(egui::Color32::WHITE, 0.72));
+        }
     }
 }
 
@@ -2375,6 +3612,9 @@ fn clamp_point(point: egui::Pos2, rect: egui::Rect) -> egui::Pos2 {
 }
 
 fn tile_fill(value: u32) -> egui::Color32 {
+    if value >= 8192 {
+        return egui::Color32::from_rgb(244, 216, 157);
+    }
     match value {
         2 => egui::Color32::from_rgb(25, 50, 65),
         4 => egui::Color32::from_rgb(31, 70, 86),
@@ -2393,6 +3633,9 @@ fn tile_fill(value: u32) -> egui::Color32 {
 }
 
 fn tile_edge(value: u32) -> egui::Color32 {
+    if value >= 8192 {
+        return egui::Color32::from_rgb(255, 249, 218);
+    }
     match value {
         2 | 4 => egui::Color32::from_rgb(72, 133, 151),
         8 | 16 | 32 | 64 => egui::Color32::from_rgb(116, 221, 225),
@@ -2405,7 +3648,9 @@ fn tile_edge(value: u32) -> egui::Color32 {
 }
 
 fn tile_glow(value: u32) -> egui::Color32 {
-    if value >= 4096 {
+    if value >= 8192 {
+        egui::Color32::from_rgb(255, 218, 147)
+    } else if value >= 4096 {
         COLOR_CYAN
     } else if value >= 2048 {
         egui::Color32::from_rgb(255, 112, 42)

@@ -1,4 +1,5 @@
 pub mod borderless;
+pub mod discord_rpc;
 pub mod game_2048;
 pub mod menu;
 pub mod player;
@@ -8,6 +9,7 @@ use crate::animations::AnimationKind;
 use crate::engine::{Animation, Frame};
 use eframe::egui;
 use std::time::Instant;
+use self::discord_rpc::DiscordPresence;
 
 // Rendering defaults for the environment player. These keep the animation
 // smooth without asking the simulation to do excessive work every frame.
@@ -42,6 +44,8 @@ pub struct Visualizer {
     borderless: bool,
     borderless_window: borderless::BorderlessWindow,
     window_level_initialized: bool,
+    discord_rpc_enabled: bool,
+    discord_rpc: DiscordPresence,
     game_2048: game_2048::Game2048,
 
     transition: f32,
@@ -53,6 +57,12 @@ pub struct Visualizer {
 impl Visualizer {
     pub fn new() -> Self {
         let saved_settings = crate::settings::load();
+        let discord_rpc_enabled = saved_settings.discord_rpc_enabled;
+        let discord_rpc = DiscordPresence::new(discord_rpc_enabled);
+        discord_rpc.set_activity(
+            "Browsing the NEXUS library",
+            "Choosing an ambient environment",
+        );
         Self {
             screen: Screen::Menu,
             pending_screen: None,
@@ -70,6 +80,8 @@ impl Visualizer {
             borderless: saved_settings.borderless,
             borderless_window: borderless::BorderlessWindow::default(),
             window_level_initialized: false,
+            discord_rpc_enabled,
+            discord_rpc,
             game_2048: game_2048::Game2048::new(),
 
             transition: 0.0,
@@ -89,6 +101,27 @@ impl Visualizer {
         self.pending_screen = Some(destination);
         self.transition = 0.0;
         self.transition_active = true;
+    }
+
+    fn update_discord_presence(&self) {
+        match self.screen {
+            Screen::Menu => self.discord_rpc.set_activity(
+                "Browsing the NEXUS library",
+                "Choosing an ambient environment",
+            ),
+            Screen::Player => {
+                if let Some(kind) = self.selected {
+                    self.discord_rpc.set_activity(
+                        format!("Exploring {}", kind.name()),
+                        "Viewing an ambient environment",
+                    );
+                }
+            }
+            Screen::Game2048 => self.discord_rpc.set_activity(
+                "Playing NEXUS 2048",
+                "Trying to reach the 4096 core",
+            ),
+        }
     }
 
     fn launch(&mut self, kind: AnimationKind) {
@@ -116,6 +149,8 @@ impl Visualizer {
             AnimationKind::Abyss => "abyss",
             AnimationKind::Metropolis => "metropolis",
             AnimationKind::Cloudspire => "cloudspire",
+            AnimationKind::Pressure => "pressure",
+            AnimationKind::Paleoreef => "paleoreef",
             AnimationKind::Tempest => "tempest",
             AnimationKind::Reach => "reach",
             AnimationKind::Bloom => "bloom",
@@ -203,6 +238,7 @@ impl eframe::App for Visualizer {
             if previous < 0.5 && self.transition >= 0.5 {
                 if let Some(destination) = self.pending_screen.take() {
                     self.screen = destination;
+                    self.update_discord_presence();
                     if destination == Screen::Menu {
                         self.animation = None;
                         if let Some(audio) = &mut self.audio {
@@ -236,11 +272,13 @@ impl eframe::App for Visualizer {
                     Screen::Menu => {
                         let previous_pin_state = self.always_on_top;
                         let previous_borderless_state = self.borderless;
+                        let previous_discord_rpc_state = self.discord_rpc_enabled;
                         if let Some(action) = menu::show(
                             ui,
                             self.audio.as_mut(),
                             &mut self.always_on_top,
                             &mut self.borderless,
+                            &mut self.discord_rpc_enabled,
                         ) {
                             match action {
                                 menu::MenuAction::Launch(kind) => self.launch(kind),
@@ -262,6 +300,14 @@ impl eframe::App for Visualizer {
 
                         if self.borderless != previous_borderless_state {
                             crate::settings::set_borderless(self.borderless);
+                        }
+
+                        if self.discord_rpc_enabled != previous_discord_rpc_state {
+                            crate::settings::set_discord_rpc_enabled(self.discord_rpc_enabled);
+                            self.discord_rpc.set_enabled(self.discord_rpc_enabled);
+                            if self.discord_rpc_enabled {
+                                self.update_discord_presence();
+                            }
                         }
                     }
                     Screen::Player => {
@@ -364,6 +410,8 @@ impl eframe::App for Visualizer {
                 Some(AnimationKind::Abyss) => egui::Color32::from_rgb(88, 60, 247),
                 Some(AnimationKind::Metropolis) => egui::Color32::from_rgb(166, 166, 188),
                 Some(AnimationKind::Cloudspire) => egui::Color32::from_rgb(255, 205, 117),
+                Some(AnimationKind::Pressure) => egui::Color32::from_rgb(240, 35, 55),
+                Some(AnimationKind::Paleoreef) => egui::Color32::from_rgb(72, 196, 190),
                 Some(AnimationKind::Tempest) => egui::Color32::from_rgb(214, 180, 128),
                 Some(AnimationKind::Reach) => egui::Color32::from_rgb(255, 65, 65),
                 Some(AnimationKind::Bloom) => egui::Color32::from_rgb(201, 159, 227),

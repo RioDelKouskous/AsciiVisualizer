@@ -36,6 +36,7 @@ pub fn show(
     mut audio: Option<&mut AudioEngine>,
     always_on_top: &mut bool,
     borderless: &mut bool,
+    discord_rpc_enabled: &mut bool,
 ) -> Option<MenuAction> {
     let ctx = ui.ctx().clone();
     let time = ctx.input(|i| i.time) as f32;
@@ -104,7 +105,6 @@ pub fn show(
                 AnimationKind::Solstice,
                 AnimationKind::Abyss,
                 AnimationKind::Metropolis,
-                AnimationKind::Cloudspire,
                 AnimationKind::Tempest,
                 AnimationKind::Reach,
                 AnimationKind::Bloom,
@@ -113,6 +113,9 @@ pub fn show(
                 AnimationKind::Amethyst,
                 AnimationKind::TrainStation,
                 AnimationKind::Balatro,
+                AnimationKind::Cloudspire,
+                AnimationKind::Pressure,
+                AnimationKind::Paleoreef,
             ];
 
             let query = search_query.trim().to_ascii_lowercase();
@@ -724,9 +727,9 @@ pub fn show(
     // Compact system-settings panel, opened from the gear in the library footer.
     // It floats above the library instead of shifting the environment cards.
     if settings_open {
-        let popup_width = 292.0_f32;
+        let popup_width = 318.0_f32;
         let popup_x = (screen.right() - popup_width - 12.0).max(screen.left() + 12.0);
-        let popup_y = (screen.bottom() - 156.0).max(screen.top() + 12.0);
+        let popup_y = (screen.bottom() - 246.0).max(screen.top() + 12.0);
         egui::Area::new(egui::Id::new("nexus_system_settings_panel"))
             .order(egui::Order::Foreground)
             .fixed_pos(egui::pos2(popup_x, popup_y))
@@ -748,7 +751,7 @@ pub fn show(
                                         .color(TEXT),
                                 );
                                 ui.label(
-                                    egui::RichText::new("WINDOW / APPEARANCE")
+                                    egui::RichText::new("WINDOW / DISCORD INTEGRATION")
                                         .size(7.0)
                                         .color(MUTED),
                                 );
@@ -777,6 +780,27 @@ pub fn show(
                         if borderless_toggle_row(ui, *borderless) {
                             *borderless = !*borderless;
                         }
+
+                        ui.add_space(7.0);
+                        if always_on_top_toggle_row(ui, *always_on_top) {
+                            *always_on_top = !*always_on_top;
+                        }
+
+                        ui.add_space(7.0);
+                        if discord_rpc_toggle_row(ui, *discord_rpc_enabled) {
+                            *discord_rpc_enabled = !*discord_rpc_enabled;
+                        }
+
+                        ui.add_space(7.0);
+                        ui.label(
+                            egui::RichText::new(if super::discord_rpc::is_configured() {
+                                "DISCORD DESKTOP MUST BE RUNNING · AUTO-RECONNECT ENABLED"
+                            } else {
+                                "SET YOUR DISCORD APPLICATION ID IN discord_rpc.rs"
+                            })
+                            .size(6.2)
+                            .color(MUTED),
+                        );
                     });
             });
         ctx.data_mut(|data| {
@@ -1176,6 +1200,42 @@ fn page_arrow(ui: &mut egui::Ui, left: bool, enabled: bool, time: f32) -> bool {
 }
 
 fn borderless_toggle_row(ui: &mut egui::Ui, enabled: bool) -> bool {
+    setting_toggle_row(
+        ui,
+        "nexus_borderless_toggle_hover",
+        "BORDERLESS WINDOW",
+        "HIDE THE WINDOWS TITLE BAR",
+        enabled,
+    )
+}
+
+fn always_on_top_toggle_row(ui: &mut egui::Ui, enabled: bool) -> bool {
+    setting_toggle_row(
+        ui,
+        "nexus_always_on_top_toggle_hover",
+        "STAY ON TOP",
+        "KEEP NEXUS ABOVE OTHER WINDOWS",
+        enabled,
+    )
+}
+
+fn discord_rpc_toggle_row(ui: &mut egui::Ui, enabled: bool) -> bool {
+    setting_toggle_row(
+        ui,
+        "nexus_discord_rpc_toggle_hover",
+        "DISCORD RICH PRESENCE",
+        "SHOW THE ENVIRONMENT YOU ARE EXPLORING",
+        enabled,
+    )
+}
+
+fn setting_toggle_row(
+    ui: &mut egui::Ui,
+    id: &'static str,
+    title: &str,
+    subtitle: &str,
+    enabled: bool,
+) -> bool {
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(
         egui::vec2(width, 50.0),
@@ -1183,7 +1243,7 @@ fn borderless_toggle_row(ui: &mut egui::Ui, enabled: bool) -> bool {
     );
     let ctx = ui.ctx();
     let hover = ctx.animate_value_with_time(
-        egui::Id::new("nexus_borderless_toggle_hover"),
+        egui::Id::new(id),
         if response.hovered() { 1.0 } else { 0.0 },
         0.13,
     );
@@ -1206,15 +1266,15 @@ fn borderless_toggle_row(ui: &mut egui::Ui, enabled: bool) -> bool {
     painter.text(
         rect.left_center() + egui::vec2(11.0, -6.0),
         egui::Align2::LEFT_CENTER,
-        "BORDERLESS WINDOW",
+        title,
         egui::FontId::proportional(9.0),
         TEXT,
     );
     painter.text(
         rect.left_center() + egui::vec2(11.0, 10.0),
         egui::Align2::LEFT_CENTER,
-        "HIDE THE WINDOWS TITLE BAR",
-        egui::FontId::monospace(6.5),
+        subtitle,
+        egui::FontId::monospace(6.0),
         MUTED,
     );
 
@@ -1234,7 +1294,6 @@ fn borderless_toggle_row(ui: &mut egui::Ui, enabled: bool) -> bool {
         6.2,
         if enabled { egui::Color32::from_rgb(213, 249, 255) } else { egui::Color32::from_rgb(132, 151, 164) },
     );
-
     if response.hovered() {
         ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
         ctx.request_repaint();
@@ -1448,6 +1507,8 @@ fn environment_key(kind: AnimationKind) -> &'static str {
         AnimationKind::Abyss => "abyss",
         AnimationKind::Metropolis => "metropolis",
         AnimationKind::Cloudspire => "cloudspire",
+        AnimationKind::Pressure => "pressure",
+        AnimationKind::Paleoreef => "paleoreef",
         AnimationKind::Tempest => "tempest",
         AnimationKind::Reach => "reach",
         AnimationKind::Bloom => "bloom",
@@ -1475,6 +1536,8 @@ fn palette_for(kind: AnimationKind) -> CardPalette {
         AnimationKind::Abyss => CardPalette { start: [13, 43, 105], middle: [39, 111, 190], end: [97, 213, 203] },
         AnimationKind::Metropolis => CardPalette { start: [39, 59, 83], middle: [103, 135, 165], end: [193, 211, 227] },
         AnimationKind::Cloudspire => CardPalette { start: [24, 91, 151], middle: [93, 177, 220], end: [255, 213, 126] },
+        AnimationKind::Pressure => CardPalette { start: [57, 4, 13], middle: [165, 15, 34], end: [255, 104, 121] },
+        AnimationKind::Paleoreef => CardPalette { start: [6, 40, 53], middle: [29, 131, 142], end: [157, 213, 188] },
         AnimationKind::Tempest => CardPalette { start: [52, 59, 77], middle: [120, 139, 166], end: [207, 219, 231] },
         AnimationKind::Reach => CardPalette { start: [109, 21, 33], middle: [205, 48, 57], end: [255, 151, 131] },
         AnimationKind::Bloom => CardPalette { start: [74, 42, 139], middle: [160, 94, 202], end: [245, 166, 203] },
@@ -1857,7 +1920,7 @@ fn paint_environment_icon(
         AnimationKind::Cloudspire => {
             // A tall needle-topped tower rising from cloud layers, with a warm sun behind it.
             icon_circle(painter, center, 8.0, -8.0, 4.2, scale * 0.72, thin);
-            icon_circle(painter, center, 8.0, -8.0, 2.4, scale * 0.54, egui::Stroke::new(1.0_f32, accent));
+            icon_circle(painter, center, 8.0, -8.0, 2.4, scale * 0.54, egui::Stroke::new(1.2_f32 * scale, accent));
             icon_polyline(painter, center, &[(-4.0, 11.0), (-4.0, -3.0), (-2.0, -5.0),
                 (2.0, -5.0), (4.0, -3.0), (4.0, 11.0)], scale, bold);
             icon_polyline(painter, center, &[(-2.0, -5.0), (-1.0, -9.0), (0.0, -14.0),
@@ -1869,6 +1932,56 @@ fn paint_environment_icon(
             for y in [-1.0_f32, 3.0, 7.0] {
                 icon_polyline(painter, center, &[(-2.0, y), (2.0, y)], scale, thin);
             }
+        }
+        AnimationKind::Pressure => {
+            // Angular containment frame surrounding the central spinning crystal.
+            icon_polyline(
+                painter,
+                center,
+                &[
+                    (-8.0, -12.0), (7.0, -12.0), (12.0, -7.0),
+                    (12.0, 7.0), (7.0, 12.0), (-8.0, 12.0),
+                    (-12.0, 7.0), (-12.0, -7.0), (-8.0, -12.0),
+                ],
+                scale,
+                thin,
+            );
+            icon_circle(painter, center, 0.0, 0.0, 8.0, scale, stroke);
+            icon_polyline(
+                painter,
+                center,
+                &[(-2.0, -8.0), (4.0, -3.0), (5.0, 3.0), (0.0, 8.0), (-5.0, 3.0), (-4.0, -3.0), (-2.0, -8.0)],
+                scale,
+                bold,
+            );
+            icon_polyline(painter, center, &[(-2.0, -8.0), (0.0, 0.0), (0.0, 8.0)], scale, thin);
+            icon_polyline(painter, center, &[(4.0, -3.0), (0.0, 0.0), (-5.0, 3.0)], scale, thin);
+        }
+        AnimationKind::Paleoreef => {
+            // Fossil skull profile, eye socket, jaw teeth and a sprig of kelp.
+            icon_polyline(
+                painter,
+                center,
+                &[
+                    (-12.0, -2.0), (-10.0, -7.0), (-4.0, -9.0),
+                    (1.0, -6.0), (8.0, -5.0), (13.0, -2.0),
+                    (13.0, 3.0), (8.0, 5.0), (1.0, 4.0),
+                    (-5.0, 7.0), (-11.0, 4.0), (-12.0, -2.0),
+                ],
+                scale,
+                bold,
+            );
+            icon_circle(painter, center, -4.0, -1.0, 3.8, scale, stroke);
+            icon_circle(painter, center, -4.0, -1.0, 1.8, scale, thin);
+            icon_polyline(
+                painter,
+                center,
+                &[(1.0, 3.0), (2.0, 7.0), (3.0, 3.0), (5.0, 3.0), (6.0, 7.0), (7.0, 3.0)],
+                scale,
+                thin,
+            );
+            icon_polyline(painter, center, &[(2.0, -6.0), (1.0, -11.0), (4.0, -13.0)], scale, stroke);
+            icon_polyline(painter, center, &[(1.0, -9.0), (-2.0, -11.0)], scale, thin);
         }
         AnimationKind::Balatro => {
             // Three overlapping cards with a bright central suit pip.

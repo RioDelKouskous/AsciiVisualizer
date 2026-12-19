@@ -23,7 +23,7 @@ pub struct Cloudspire {
     height: usize,
     time: f32,
     glows: Vec<Glow>,
-    bands: [CloudBand; 3],
+    bands: [CloudBand; 4],
 }
 
 impl Cloudspire {
@@ -34,35 +34,50 @@ impl Cloudspire {
             time: 0.0,
             glows: Vec::with_capacity(4),
             bands: [
+                // High, distant cloud shelf. It begins just below the tower's crown,
+                // so the building appears to emerge from the cloud sea.
                 CloudBand {
-                    base: 0.555,
-                    amplitude: 0.047,
-                    thickness: 0.22,
-                    speed: 0.020,
+                    base: 0.515,
+                    amplitude: 0.050,
+                    thickness: 0.205,
+                    speed: 0.016,
                     phase: 0.7,
-                    drift: 0.55,
-                    color: [148, 190, 218],
-                    shadow: [74, 119, 158],
+                    drift: 0.48,
+                    color: [151, 194, 222],
+                    shadow: [77, 123, 163],
                 },
+                // Middle layer moves independently and adds depth around the shaft.
                 CloudBand {
-                    base: 0.655,
-                    amplitude: 0.055,
-                    thickness: 0.27,
-                    speed: 0.034,
+                    base: 0.625,
+                    amplitude: 0.058,
+                    thickness: 0.255,
+                    speed: 0.027,
                     phase: 2.4,
-                    drift: -0.85,
-                    color: [190, 218, 235],
-                    shadow: [105, 153, 187],
+                    drift: -0.78,
+                    color: [185, 214, 233],
+                    shadow: [99, 148, 183],
                 },
+                // Near cloud deck: broad, dense and softly illuminated.
                 CloudBand {
-                    base: 0.765,
-                    amplitude: 0.038,
-                    thickness: 0.34,
-                    speed: 0.047,
+                    base: 0.735,
+                    amplitude: 0.047,
+                    thickness: 0.300,
+                    speed: 0.038,
                     phase: 4.1,
-                    drift: 1.15,
-                    color: [222, 237, 244],
-                    shadow: [135, 174, 201],
+                    drift: 1.02,
+                    color: [212, 231, 242],
+                    shadow: [121, 164, 194],
+                },
+                // Foreground vapor fills the bottom edge and gives a strong sense of height.
+                CloudBand {
+                    base: 0.845,
+                    amplitude: 0.036,
+                    thickness: 0.330,
+                    speed: 0.050,
+                    phase: 5.3,
+                    drift: -1.16,
+                    color: [229, 240, 246],
+                    shadow: [143, 180, 204],
                 },
             ],
         }
@@ -179,17 +194,17 @@ impl Cloudspire {
     fn draw_sun(&self, frame: &mut Frame) {
         let w = self.width as f32;
         let h = self.height as f32;
-        let cx = w * 0.735;
-        let cy = h * 0.245;
-        let rx = (w * 0.064).max(4.0);
-        let ry = (h * 0.105).max(3.0);
+        let cx = w * 0.785;
+        let cy = h * 0.205;
+        let rx = (w * 0.043).max(3.0);
+        let ry = (h * 0.070).max(2.5);
         let pulse = 0.5 + 0.5 * (self.time * 0.42).sin();
 
         // Thin radial rays are drawn first so the bright disc remains the focal point.
-        for ray in 0..16 {
-            let angle = ray as f32 * std::f32::consts::TAU / 16.0 + self.time * 0.018;
-            let inner = 1.15;
-            let outer = 1.65 + pulse * 0.16;
+        for ray in 0..12 {
+            let angle = ray as f32 * std::f32::consts::TAU / 12.0 + self.time * 0.014;
+            let inner = 1.12;
+            let outer = 1.38 + pulse * 0.10;
             let start = (cx + angle.cos() * rx * inner, cy + angle.sin() * ry * inner);
             let end = (cx + angle.cos() * rx * outer, cy + angle.sin() * ry * outer);
             Self::line(frame, start, end, if ray % 2 == 0 { '.' } else { '\'' }, [242, 207, 123]);
@@ -219,9 +234,9 @@ impl Cloudspire {
 
         // A delicate horizon glint ties the sun to the cloud tops.
         let glint_y = (cy + ry * 1.30).round() as i32;
-        for offset in -5..=5 {
+        for offset in -3..=3 {
             let x = cx.round() as i32 + offset;
-            if offset.abs() <= 2 || (offset + 5) % 3 == 0 {
+            if offset.abs() <= 1 || (offset + 3) % 3 == 0 {
                 Self::put(frame, x, glint_y, '-', [248, 211, 135]);
             }
         }
@@ -235,27 +250,29 @@ impl Cloudspire {
             let xf = x as f32;
             let wave = (xf * 0.052 + self.time * 0.15).sin() * 2.0
                 + (xf * 0.021 - self.time * 0.10).sin() * 2.6;
-            let ridge = h * 0.565 + wave;
-            let max_y = (h * 0.79).min(h) as i32;
+            let ridge = h * 0.525 + wave;
+            let max_y = (h * 0.84).min(h) as i32;
             for y in ridge.floor() as i32..max_y {
-                let depth = (y as f32 - ridge) / (h * 0.22).max(1.0);
+                let depth = (y as f32 - ridge) / (h * 0.285).max(1.0);
                 if depth < 0.0 {
                     continue;
                 }
                 let puff = (xf * 0.11 + self.time * 0.20).sin();
-                let char = if depth < 0.035 {
-                    if (x + y as usize) % 5 == 0 { '_' } else { '.' }
-                } else if depth < 0.19 && puff > 0.30 {
-                    'o'
-                } else if (x * 7 + y as usize * 3) % 13 == 0 {
+                let char = if depth < 0.045 {
+                    if (x + y as usize) % 4 == 0 { '_' } else { '.' }
+                } else if depth < 0.24 && puff > 0.12 {
+                    if (x + y as usize) % 4 == 0 { 'O' } else { 'o' }
+                } else if (x * 7 + y as usize * 3) % 9 == 0 {
                     ':'
-                } else {
+                } else if (x + y as usize) % 3 == 0 {
                     '.'
-                };
-                let color = if depth < 0.12 {
-                    [171, 209, 229]
                 } else {
-                    [105, 157, 195]
+                    '~'
+                };
+                let color = if depth < 0.15 {
+                    [178, 213, 232]
+                } else {
+                    [112, 163, 199]
                 };
                 Self::put(frame, x as i32, y, char, color);
             }
@@ -263,10 +280,12 @@ impl Cloudspire {
 
         // Separate cloud crowns add dimensionality around the tower's silhouette.
         let clouds = [
-            (0.10, 0.635, 0.19, 0.105, 0.2),
-            (0.29, 0.615, 0.16, 0.090, 1.7),
-            (0.78, 0.625, 0.20, 0.100, 2.3),
-            (0.96, 0.590, 0.14, 0.095, 0.9),
+            (0.04, 0.585, 0.19, 0.115, 0.2),
+            (0.20, 0.555, 0.17, 0.100, 1.7),
+            (0.37, 0.605, 0.15, 0.090, 2.8),
+            (0.68, 0.590, 0.17, 0.100, 3.4),
+            (0.84, 0.555, 0.18, 0.110, 2.3),
+            (0.99, 0.605, 0.17, 0.105, 0.9),
         ];
         for (x, y, rx, ry, phase) in clouds {
             self.draw_cloud_blob(
@@ -388,11 +407,11 @@ impl Cloudspire {
     fn draw_tower(&self, frame: &mut Frame) {
         let w = self.width as f32;
         let h = self.height as f32;
-        let cx = (w * 0.485).round() as i32;
+        let cx = (w * 0.49).round() as i32;
 
         // A narrow mast rises far above the crown, with a tiny aircraft beacon.
-        let tip_y = (h * 0.028).round();
-        let mast_base = (h * 0.175).round();
+        let tip_y = (h * 0.014).round();
+        let mast_base = (h * 0.145).round();
         let mast_color = [174, 196, 209];
         Self::line(
             frame,
@@ -403,15 +422,15 @@ impl Cloudspire {
         );
         Self::line(
             frame,
-            ((cx - 1) as f32, (h * 0.073).round()),
-            ((cx + 1) as f32, (h * 0.073).round()),
+            ((cx - 2) as f32, (h * 0.052).round()),
+            ((cx + 2) as f32, (h * 0.052).round()),
             '-',
             [126, 166, 190],
         );
         Self::line(
             frame,
-            ((cx - 2) as f32, (h * 0.125).round()),
-            ((cx + 2) as f32, (h * 0.125).round()),
+            ((cx - 3) as f32, (h * 0.102).round()),
+            ((cx + 3) as f32, (h * 0.102).round()),
             '-',
             [143, 178, 197],
         );
@@ -427,9 +446,9 @@ impl Cloudspire {
         Self::draw_tower_section(
             frame,
             cx,
-            (h * 0.165).round() as i32,
-            (h * 0.245).round() as i32,
-            (w * 0.105).round() as i32,
+            (h * 0.135).round() as i32,
+            (h * 0.225).round() as i32,
+            (w * 0.132).round() as i32,
             [111, 143, 164],
             [38, 63, 83],
             0.5,
@@ -438,9 +457,9 @@ impl Cloudspire {
         );
 
         // The broad crown deck is a deliberate horizontal break in the tower.
-        let deck_top = (h * 0.252).round() as i32;
-        let deck_bottom = (h * 0.285).round() as i32;
-        let deck_half = (w * 0.125).round() as i32;
+        let deck_top = (h * 0.230).round() as i32;
+        let deck_bottom = (h * 0.270).round() as i32;
+        let deck_half = (w * 0.165).round() as i32;
         for y in deck_top..=deck_bottom {
             for dx in -deck_half..=deck_half {
                 let x = cx + dx;
@@ -468,8 +487,8 @@ impl Cloudspire {
             frame,
             cx,
             deck_bottom + 1,
-            (h * 0.675).round() as i32,
-            (w * 0.174).round() as i32,
+            (h * 0.705).round() as i32,
+            (w * 0.235).round() as i32,
             [113, 145, 165],
             [35, 57, 76],
             1.8,
@@ -478,9 +497,9 @@ impl Cloudspire {
         );
 
         // A second setback tier gives the lower visible part a strong silhouette.
-        let setback_top = (h * 0.675).round() as i32;
-        let setback_bottom = (h * 0.725).round() as i32;
-        let setback_half = (w * 0.195).round() as i32;
+        let setback_top = (h * 0.705).round() as i32;
+        let setback_bottom = (h * 0.770).round() as i32;
+        let setback_half = (w * 0.255).round() as i32;
         for y in setback_top..=setback_bottom {
             for dx in -setback_half..=setback_half {
                 let x = cx + dx;
@@ -493,7 +512,7 @@ impl Cloudspire {
 
         // Structural aerials and a few roof lights on the visible setback.
         for offset in [-5, -2, 2, 5] {
-            let x = cx + (w * 0.195).round() as i32 * offset / 7;
+            let x = cx + (w * 0.255).round() as i32 * offset / 7;
             Self::line(
                 frame,
                 (x as f32, (setback_top - 2) as f32),
@@ -558,16 +577,80 @@ impl Cloudspire {
         }
     }
 
+    fn draw_cloud_wrap(&self, frame: &mut Frame) {
+        let w = self.width as f32;
+        let h = self.height as f32;
+        if w < 1.0 || h < 1.0 {
+            return;
+        }
+
+        // These banks deliberately rise on either side of the tower. Their
+        // inner edges nearly meet around the lower shaft, framing the crown
+        // while making the building feel embedded in the cloud sea.
+        let side_banks = [
+            (0.115, 0.525, 0.275, 0.155, 0.0),
+            (0.885, 0.545, 0.275, 0.165, 1.8),
+            (0.205, 0.675, 0.315, 0.175, 2.5),
+            (0.795, 0.685, 0.315, 0.180, 4.2),
+        ];
+        for (x, y, rx, ry, phase) in side_banks {
+            let drift_x = (self.time * 0.16 + phase).sin() * w * 0.012;
+            let drift_y = (self.time * 0.12 + phase * 0.7).cos() * h * 0.009;
+            let cx = w * x + drift_x;
+            let cy = h * y + drift_y;
+            let light = [222, 237, 245];
+            let shadow = [126, 171, 199];
+
+            // Overlapping lobes keep each bank irregular rather than a single oval.
+            self.draw_cloud_blob(frame, cx, cy, w * rx, h * ry, light, shadow);
+            self.draw_cloud_blob(
+                frame,
+                cx - w * rx * 0.42,
+                cy + h * ry * 0.18,
+                w * rx * 0.60,
+                h * ry * 0.72,
+                [210, 230, 241],
+                [111, 158, 191],
+            );
+            self.draw_cloud_blob(
+                frame,
+                cx + w * rx * 0.38,
+                cy + h * ry * 0.22,
+                w * rx * 0.57,
+                h * ry * 0.68,
+                [235, 244, 248],
+                [139, 179, 203],
+            );
+        }
+
+        // A broad foreground swell closes the bottom of the view like a sea of vapor.
+        let foreground_x = w * 0.50 + (self.time * 0.09).sin() * w * 0.014;
+        let foreground_y = h * 0.885 + (self.time * 0.11).cos() * h * 0.012;
+        self.draw_cloud_blob(
+            frame,
+            foreground_x,
+            foreground_y,
+            w * 0.59,
+            h * 0.235,
+            [239, 246, 249],
+            [147, 184, 207],
+        );
+    }
+
     fn draw_cloud_highlights(&self, frame: &mut Frame) {
         let w = self.width as f32;
         let h = self.height as f32;
         // Individual near-field puffs sweep across the front of the building.
         let puffs = [
-            (0.06, 0.685, 0.17, 0.105, 0.0),
-            (0.24, 0.735, 0.19, 0.125, 1.4),
-            (0.48, 0.665, 0.17, 0.105, 2.6),
-            (0.70, 0.705, 0.20, 0.115, 3.9),
-            (0.91, 0.680, 0.18, 0.110, 5.0),
+            (0.015, 0.555, 0.19, 0.115, 0.0),
+            (0.20, 0.605, 0.18, 0.115, 1.4),
+            (0.39, 0.665, 0.16, 0.105, 2.6),
+            (0.62, 0.650, 0.17, 0.110, 3.2),
+            (0.82, 0.600, 0.19, 0.120, 3.9),
+            (0.99, 0.565, 0.20, 0.120, 5.0),
+            (0.12, 0.795, 0.22, 0.145, 5.8),
+            (0.48, 0.835, 0.23, 0.155, 1.1),
+            (0.88, 0.785, 0.23, 0.150, 2.1),
         ];
         for (x, y, rx, ry, phase) in puffs {
             let drift = (self.time * 0.19 + phase).sin() * w * 0.012;
@@ -583,15 +666,15 @@ impl Cloudspire {
         }
 
         // A few sunlit wisps catch the light near the tower's crown.
-        for strand in 0..4 {
-            let start = (self.time * (0.7 + strand as f32 * 0.12) + strand as f32 * 0.31)
+        for strand in 0..7 {
+            let start = (self.time * (0.55 + strand as f32 * 0.10) + strand as f32 * 0.31)
                 .rem_euclid(w + w * 0.22);
-            let y = h * (0.525 + strand as f32 * 0.026)
+            let y = h * (0.485 + strand as f32 * 0.030)
                 + (self.time * 0.32 + strand as f32).sin() * 1.3;
-            for step in 0..(w * 0.17).max(4.0) as usize {
-                let x = start + step as f32 - w * 0.11;
+            for step in 0..(w * 0.20).max(4.0) as usize {
+                let x = start + step as f32 - w * 0.10;
                 if x >= 0.0 && x < w && step % 2 == 0 {
-                    let fade = (1.0 - (step as f32 / (w * 0.17).max(4.0))).clamp(0.0, 1.0);
+                    let fade = (1.0 - (step as f32 / (w * 0.20).max(4.0))).clamp(0.0, 1.0);
                     Self::put(frame, x.round() as i32, y.round() as i32, '~', [
                         (170.0 + 60.0 * fade) as u8,
                         (211.0 + 34.0 * fade) as u8,
@@ -611,23 +694,23 @@ impl Cloudspire {
         let h = self.height as f32;
         let sun_pulse = 0.5 + 0.5 * (self.time * 0.42).sin();
         self.glows.push(Glow {
-            x: w * 0.735,
-            y: h * 0.245,
-            radius: (w * 0.17).max(10.0),
+            x: w * 0.785,
+            y: h * 0.205,
+            radius: (w * 0.105).max(7.0),
             color: [255, 197, 91],
-            intensity: 0.18 + sun_pulse * 0.055,
+            intensity: 0.13 + sun_pulse * 0.035,
         });
         self.glows.push(Glow {
-            x: w * 0.485,
-            y: h * 0.225,
-            radius: (w * 0.115).max(7.0),
+            x: w * 0.49,
+            y: h * 0.205,
+            radius: (w * 0.15).max(8.0),
             color: [123, 194, 231],
             intensity: 0.075,
         });
         self.glows.push(Glow {
             x: w * 0.50,
-            y: h * 0.66,
-            radius: (w * 0.30).max(12.0),
+            y: h * 0.68,
+            radius: (w * 0.36).max(14.0),
             color: [177, 220, 239],
             intensity: 0.115,
         });
@@ -658,6 +741,8 @@ impl Animation for Cloudspire {
         self.draw_cloud_band(&mut frame, self.bands[0]);
         self.draw_cloud_band(&mut frame, self.bands[1]);
         self.draw_cloud_band(&mut frame, self.bands[2]);
+        self.draw_cloud_band(&mut frame, self.bands[3]);
+        self.draw_cloud_wrap(&mut frame);
         self.draw_cloud_highlights(&mut frame);
         self.update_glows();
         frame

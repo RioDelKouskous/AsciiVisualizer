@@ -1,6 +1,6 @@
 use rand::Rng;
 
-use crate::engine::{Animation, Cell, Frame, Glow};
+use crate::engine::{Animation, Cell, Frame, Glow, Interaction};
 
 #[derive(Clone)]
 struct CloudPuff {
@@ -27,38 +27,20 @@ struct LightningBolt {
     duration: f32,
 }
 
-struct FlyingDebris {
-    x: f32,
-    y: f32,
-    vx: f32,
-    vy: f32,
-    life: f32,
-    max_life: f32,
-    kind: u8,
-    size: f32,
-}
-
 pub struct Tempest {
     width: usize,
     height: usize,
     time: f32,
     wind: f32,
-    gust: f32,
-    gust_target: f32,
-    gust_timer: f32,
-
-    debris_timer: f32,
-    debris: Vec<FlyingDebris>,
-
-    shake: f32,
-    shake_offset: [f32; 2],
     clouds: Vec<CloudPuff>,
     rain: Vec<RainDrop>,
     lightning: Option<LightningBolt>,
     lightning_timer: f32,
     flash: f32,
-    thunder_pending: bool,
     glows: Vec<Glow>,
+    cursor: Option<[f32; 2]>,
+    manual_strike: Option<[f32; 2]>,
+    cursor_gust: f32,
 }
 
 impl Tempest {
@@ -68,22 +50,15 @@ impl Tempest {
             height: 0,
             time: 0.0,
             wind: 1.0,
-            gust: 0.0,
-            gust_target: 0.0,
-            gust_timer: 1.2,
-
-            debris_timer: 0.3,
-            debris: Vec::new(),
-
-            shake: 0.0,
-            shake_offset: [0.0, 0.0],
             clouds: Vec::new(),
             rain: Vec::new(),
             lightning: None,
             lightning_timer: 2.0,
             flash: 0.0,
-            thunder_pending: false,
             glows: Vec::new(),
+            cursor: None,
+            manual_strike: None,
+            cursor_gust: 0.0,
         }
     }
 
@@ -225,7 +200,7 @@ impl Tempest {
         }
     }
 
-    fn spawn_lightning(&mut self) {
+    fn spawn_lightning(&mut self, target: Option<[f32; 2]>) {
         if self.width == 0 || self.height == 0 {
             return;
         }
@@ -233,21 +208,41 @@ impl Tempest {
         let mut rng = rand::rng();
         let w = self.width as f32;
         let h = self.height as f32;
-        let start_x = rng.random_range(w * 0.30..w * 0.79);
-        let start_y = rng.random_range(h * 0.285..h * 0.405);
-        let end_y = h * rng.random_range(0.735_f32..0.815);
+        let (start_x, start_y, end_x, end_y) = if let Some([target_x, target_y]) = target {
+            let end_x = target_x.clamp(w * 0.06, w * 0.94);
+            let start_x = (end_x + rng.random_range(-w * 0.23..w * 0.23))
+                .clamp(w * 0.08, w * 0.92);
+            (
+                start_x,
+                rng.random_range(h * 0.10..h * 0.24),
+                end_x,
+                target_y.clamp(h * 0.35, h * 0.91),
+            )
+        } else {
+            let start_x = rng.random_range(w * 0.30..w * 0.79);
+            (
+                start_x,
+                rng.random_range(h * 0.285..h * 0.405),
+                (start_x + rng.random_range(-w * 0.12..w * 0.12)).clamp(w * 0.08, w * 0.92),
+                h * rng.random_range(0.735_f32..0.815),
+            )
+        };
         let segment_count = rng.random_range(9..14);
 
         let mut points = Vec::with_capacity(segment_count + 1);
-        let mut x = start_x;
-        points.push((x, start_y));
+        points.push((start_x, start_y));
 
         for i in 1..=segment_count {
             let t = i as f32 / segment_count as f32;
-            x += rng.random_range(-w * 0.055..w * 0.055);
-            x = x.clamp(w * 0.08, w * 0.92);
+            let base_x = start_x + (end_x - start_x) * t;
+            let jitter = if target.is_some() { w * 0.025 } else { w * 0.055 };
+            let x = (base_x + rng.random_range(-jitter..jitter) * (1.0 - t * 0.65))
+                .clamp(w * 0.04, w * 0.96);
             let y = start_y + (end_y - start_y) * t;
             points.push((x, y));
+        }
+        if let Some(last) = points.last_mut() {
+            *last = (end_x, end_y);
         }
 
         let mut branches = Vec::new();
@@ -273,166 +268,6 @@ impl Tempest {
             duration,
         });
         self.flash = 1.0;
-        self.shake = 1.0;
-        self.thunder_pending = true;
-    }
-
-    fn spawn_debris(&mut self, violent: bool) {
-        let mut rng = rand::rng();
-
-        let count = if violent {
-            rng.random_range(3..7)
-        } else {
-            rng.random_range(1..4)
-        };
-
-        for _ in 0..count {
-            let kind = if violent && rng.random_range(0..100) < 14 {
-                2 // A whole snapped tree silhouette
-            } else if rng.random_range(0..100) < 65 {
-                0 // Leaves
-            } else {
-                1 // Branches
-            };
-
-            let size = match kind {
-                0 => rng.random_range(1.5_f32..3.0),
-                1 => rng.random_range(4.0_f32..8.0),
-                _ => rng.random_range(7.0_f32..12.0),
-            };
-
-            let speed = rng.random_range(38.0_f32..75.0)
-                * (0.65 + self.gust * 0.7);
-
-            let life = rng.random_range(0.55_f32..1.25);
-
-            self.debris.push(FlyingDebris {
-                x: rng.random_range(-size..self.width as f32 * 0.45),
-                y: rng.random_range(
-                    self.height as f32 * 0.60
-                        ..self.height as f32 * 0.89,
-                ),
-                vx: speed,
-                vy: rng.random_range(-18.0_f32..12.0)
-                    - self.gust * rng.random_range(0.0_f32..12.0),
-                life,
-                max_life: life,
-                kind,
-                size,
-            });
-        }
-    }
-
-    fn draw_debris(&self, frame: &mut Frame) {
-        for debris in &self.debris {
-            let x = debris.x.round() as i32;
-            let y = debris.y.round() as i32;
-
-            let fade = (debris.life / debris.max_life).clamp(0.0, 1.0);
-            let tint = 0.45 + fade * 0.55;
-
-            let base_color = match debris.kind {
-                0 => [35, 49, 35],
-                1 => [23, 34, 39],
-                _ => [11, 21, 28],
-            };
-
-            let color = [
-                (base_color[0] as f32 * tint) as u8,
-                (base_color[1] as f32 * tint) as u8,
-                (base_color[2] as f32 * tint) as u8,
-            ];
-
-            // A short streak behind every piece of debris.
-            let trail_x = (debris.x - debris.vx * 0.065).round() as i32;
-            let trail_y = (debris.y - debris.vy * 0.065).round() as i32;
-
-            Self::line(
-                frame,
-                trail_x,
-                trail_y,
-                x,
-                y,
-                '~',
-                [29, 42, 52],
-            );
-
-            match debris.kind {
-                0 => {
-                    // Individual leaves whipping through the wind.
-                    let leaf = if debris.vy < 0.0 { '*' } else { ',' };
-                    Self::put(frame, x, y, leaf, color);
-                    Self::put(frame, x - 1, y + 1, '.', color);
-                }
-
-                1 => {
-                    // A long, broken branch tumbling through the air.
-                    let direction = if debris.vy < 0.0 { '/' } else { '\\' };
-
-                    Self::line(
-                        frame,
-                        x - debris.size as i32,
-                        y + 1,
-                        x + 1,
-                        y - 1,
-                        direction,
-                        color,
-                    );
-
-                    Self::line(
-                        frame,
-                        x - 2,
-                        y,
-                        x - 4,
-                        y - 2,
-                        '/',
-                        color,
-                    );
-                }
-
-                _ => {
-                    // A small tree, snapped loose and hurled sideways.
-                    let size = debris.size as i32;
-
-                    Self::line(
-                        frame,
-                        x - size,
-                        y,
-                        x + size,
-                        y - 1,
-                        '-',
-                        color,
-                    );
-
-                    for branch in 0..4 {
-                        let bx = x - size / 2 + branch * (size / 3).max(1);
-                        let by = y - 1 - (branch % 2);
-
-                        Self::line(
-                            frame,
-                            bx,
-                            by,
-                            bx - size / 3,
-                            by - size / 2,
-                            '/',
-                            color,
-                        );
-
-                        Self::line(
-                            frame,
-                            bx,
-                            by,
-                            bx + size / 4,
-                            by - size / 2,
-                            '\\',
-                            color,
-                        );
-                    }
-
-                    Self::put(frame, x - size / 2, y - 2, '*', color);
-                }
-            }
-        }
     }
 
     fn draw_sky(&self, frame: &mut Frame) {
@@ -638,13 +473,12 @@ impl Tempest {
         let h = self.height as f32;
         let w = self.width as f32;
 
-        // Foreground ridge.
+        // Broken foreground ridge, kept low so the storm remains the focus.
         for x in 0..self.width {
             let xf = x as f32;
             let ridge = h * 0.875
                 + (xf * 0.042).sin() * h * 0.018
                 + (xf * 0.097 + 0.9).sin() * h * 0.009;
-
             Self::put(
                 frame,
                 x as i32,
@@ -654,76 +488,16 @@ impl Tempest {
             );
         }
 
-        // Trees bending under the increasingly violent gusts.
+        // Small silhouetted tree on one edge of the ridge.
         if self.width > 35 && self.height > 20 {
-            let positions = [0.15_f32, 0.48, 0.86];
-
-            for (i, position) in positions.iter().enumerate() {
-                let tx = (w * position) as i32;
-                let base_y = (h * 0.875) as i32;
-
-                let tree_height = 5 + (i as i32 % 2) * 3;
-
-                let sway = (
-                    self.gust * tree_height as f32 * 0.8
-                    + (self.time * 3.0 + i as f32).sin() * 0.8
-                ).round() as i32;
-
-                let top_x = tx + sway;
-                let top_y = base_y - tree_height;
-
-                let color = [10, 18, 27];
-
-                Self::line(
-                    frame,
-                    tx,
-                    base_y,
-                    top_x,
-                    top_y,
-                    '/',
-                    color,
-                );
-
-                Self::line(
-                    frame,
-                    top_x,
-                    top_y + 2,
-                    top_x - 3,
-                    top_y + 5,
-                    '/',
-                    color,
-                );
-
-                Self::line(
-                    frame,
-                    top_x,
-                    top_y + 3,
-                    top_x + 3,
-                    top_y + 6,
-                    '\\',
-                    color,
-                );
-
-                Self::line(
-                    frame,
-                    top_x,
-                    top_y + 1,
-                    top_x - 2,
-                    top_y - 2,
-                    '/',
-                    color,
-                );
-
-                Self::line(
-                    frame,
-                    top_x,
-                    top_y + 1,
-                    top_x + 2,
-                    top_y - 2,
-                    '\\',
-                    color,
-                );
-            }
+            let tx = (w * 0.86) as i32;
+            let base_y = (h * 0.875) as i32;
+            let tree_color = [10, 18, 27];
+            Self::line(frame, tx, base_y, tx, base_y - 6, '|', tree_color);
+            Self::line(frame, tx, base_y - 4, tx - 3, base_y - 7, '/', tree_color);
+            Self::line(frame, tx, base_y - 5, tx + 3, base_y - 8, '\\', tree_color);
+            Self::line(frame, tx, base_y - 6, tx - 2, base_y - 9, '/', tree_color);
+            Self::line(frame, tx, base_y - 6, tx + 2, base_y - 9, '\\', tree_color);
         }
     }
 
@@ -767,6 +541,17 @@ impl Tempest {
 }
 
 impl Animation for Tempest {
+    fn handle_interaction(&mut self, input: Interaction) {
+        self.cursor = input.cursor;
+        if input.primary_pressed {
+            self.manual_strike = input.cursor;
+        }
+        // Right-click releases a short localized gust around the pointer.
+        if input.secondary_pressed {
+            self.cursor_gust = 1.0;
+        }
+    }
+
     fn resize(&mut self, width: usize, height: usize) {
         self.width = width;
         self.height = height;
@@ -774,17 +559,11 @@ impl Animation for Tempest {
         self.make_rain();
         self.lightning = None;
         self.flash = 0.0;
-        self.thunder_pending = false;
+        self.cursor = None;
+        self.manual_strike = None;
+        self.cursor_gust = 0.0;
         self.lightning_timer = 1.8;
         self.update_glows();
-    }
-
-    fn viewport_offset(&self) -> [f32; 2] {
-        self.shake_offset
-    }
-
-    fn take_thunder_event(&mut self) -> bool {
-        std::mem::take(&mut self.thunder_pending)
     }
 
     fn update(&mut self, delta: f32) -> Frame {
@@ -796,24 +575,7 @@ impl Animation for Tempest {
         let dt = delta.clamp(0.0, 0.08);
         self.time += dt;
         self.flash = (self.flash - dt * 3.8).max(0.0);
-        self.shake = (self.shake - dt * 5.8).max(0.0);
-
-        // Alternate between powerful gusts and brief calmer periods.
-        self.gust_timer -= dt;
-
-        if self.gust_timer <= 0.0 {
-            let mut rng = rand::rng();
-        
-            if self.gust_target > 0.25 {
-                self.gust_target = 0.0;
-                self.gust_timer = rng.random_range(1.2_f32..2.4);
-            } else {
-                self.gust_target = rng.random_range(0.65_f32..1.0);
-                self.gust_timer = rng.random_range(0.8_f32..1.7);
-            }
-        }
-
-        self.gust += (self.gust_target - self.gust) * (dt * 1.8).min(1.0);
+        self.cursor_gust = (self.cursor_gust - dt * 1.35).max(0.0);
 
         // Slow, cohesive cloud drift.
         for cloud in &mut self.clouds {
@@ -822,7 +584,7 @@ impl Animation for Tempest {
                 1 => 0.18,
                 _ => 0.22,
             };
-            cloud.x += self.wind * drift * (1.0 + self.gust * 4.5) * dt;
+            cloud.x += self.wind * drift * dt;
             cloud.phase += dt * 0.25;
             if cloud.x - cloud.rx > self.width as f32 {
                 cloud.x = -cloud.rx;
@@ -832,62 +594,42 @@ impl Animation for Tempest {
         // Wind-driven rain, with slightly faster foreground streaks.
         for drop in &mut self.rain {
             let depth_speed = if drop.depth == 1 { 1.25 } else { 0.85 };
-
             drop.y += drop.speed * depth_speed * dt;
-
-            drop.x += self.wind
-                * (1.0 + self.gust * 17.0)
-                * drop.slant
-                * dt
-                * depth_speed;
-
-            if drop.y > self.height as f32 + 2.0
-                || drop.x > self.width as f32 + 2.0
-            {
+            drop.x += self.wind * drop.slant * dt * depth_speed;
+            if let Some([cx, cy]) = self.cursor {
+                let dx = drop.x - cx;
+                let dy = drop.y - cy;
+                let distance_sq = dx * dx + dy * dy;
+                if distance_sq < 150.0 {
+                    let influence = (1.0 - distance_sq / 150.0).clamp(0.0, 1.0);
+                    // The pointer bends the rain into a small rotating wind vortex.
+                    drop.x += -dy * 0.78 * influence * dt;
+                    drop.y += dx * 0.20 * influence * dt;
+                    if self.cursor_gust > 0.0 {
+                        let distance = distance_sq.sqrt().max(0.5);
+                        let gust = influence * self.cursor_gust * 7.5 * dt;
+                        drop.x += dx / distance * gust;
+                        drop.y += dy / distance * gust * 0.65;
+                    }
+                }
+            }
+            if drop.y > self.height as f32 + 2.0 || drop.x > self.width as f32 + 2.0 {
                 drop.y = -2.0;
-                drop.x = (drop.x - self.width as f32)
-                    .rem_euclid(self.width as f32);
+                drop.x = (drop.x - self.width as f32).rem_euclid(self.width as f32);
             }
         }
 
-        // Move debris across the foreground.
-        for piece in &mut self.debris {
-            piece.x += piece.vx * dt;
-            piece.y += piece.vy * dt;
-
-            // Gravity slightly curves the debris trajectories.
-            piece.vy += 8.0 * dt;
-            piece.life -= dt;
-        }
-
-        self.debris.retain(|piece| {
-            piece.life > 0.0
-                && piece.x < self.width as f32 + 20.0
-                && piece.y > -20.0
-                && piece.y < self.height as f32 + 20.0
-        });
-
-        // Spawn more debris as the wind gets stronger.
-        self.debris_timer -= dt;
-
-        if self.gust > 0.52 && self.debris_timer <= 0.0 {
-            let violent = self.gust > 0.86;
-
-            self.spawn_debris(violent);
-
-            let mut rng = rand::rng();
-
-            self.debris_timer = if violent {
-                rng.random_range(0.25_f32..0.50)
-            } else {
-                rng.random_range(0.35_f32..0.65)
-            };
+        // A left-click calls a bolt down to the pointer. The normal storm
+        // continues independently and still produces its own random strikes.
+        if let Some(target) = self.manual_strike.take() {
+            self.spawn_lightning(Some(target));
+            self.lightning_timer = 2.8;
         }
 
         // Lightning arrives irregularly rather than on a fixed rhythm.
         self.lightning_timer -= dt;
         if self.lightning_timer <= 0.0 {
-            self.spawn_lightning();
+            self.spawn_lightning(None);
             let mut rng = rand::rng();
             self.lightning_timer = rng.random_range(2.8_f32..6.4);
         }
@@ -902,26 +644,11 @@ impl Animation for Tempest {
             self.lightning = None;
         }
 
-        // A short, irregular camera jolt after thunder.
-        if self.shake > 0.01 {
-            let mut rng = rand::rng();
-        
-            let amplitude = self.shake * 4.5;
-        
-            self.shake_offset = [
-                rng.random_range(-amplitude..amplitude),
-                rng.random_range(-amplitude * 0.55..amplitude * 0.55),
-            ];
-        } else {
-            self.shake_offset = [0.0, 0.0];
-        }
-
         self.draw_sky(&mut frame);
         self.draw_clouds(&mut frame);
         self.draw_rain(&mut frame);
         self.draw_lightning(&mut frame);
         self.draw_terrain(&mut frame);
-        self.draw_debris(&mut frame);
         self.update_glows();
 
         frame

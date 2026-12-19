@@ -35,8 +35,8 @@ pub struct AudioEngine {
     current_path: Option<PathBuf>,
     current_environment: Option<String>,
 
-    // Dedicated 2048 music bus. Two alternating tracks allow gapless
-    // crossfades between Step1..Step4 without touching environment music.
+    // Dedicated 2048 music bus. Two alternating tracks allow instant
+    // hard-cuts between Step1..Step6 without touching environment music.
     game_music_tracks: [TrackHandle; 2],
     game_music_songs: [Option<StreamingSoundHandle<kira::sound::FromFileError>>; 2],
     game_music_active_track: Option<usize>,
@@ -124,16 +124,14 @@ impl AudioEngine {
     }
 
     fn persist(&self) {
-        // Audio changes must not overwrite unrelated persistent preferences.
-        let saved_settings = crate::settings::load();
-        crate::settings::save(crate::settings::Settings {
-            volume: self.volume,
-            sfx_enabled: self.sfx_enabled,
-            default_muffled: self.default_muffled,
-            muffled_environments: self.muffled_environments.clone(),
-            always_on_top: saved_settings.always_on_top,
-            borderless: saved_settings.borderless,
-        });
+        // Update only audio preferences. This preserves window, Discord RPC,
+        // and any future preferences without needing to enumerate every field.
+        let mut settings = crate::settings::load();
+        settings.volume = self.volume;
+        settings.sfx_enabled = self.sfx_enabled;
+        settings.default_muffled = self.default_muffled;
+        settings.muffled_environments = self.muffled_environments.clone();
+        crate::settings::save(settings);
     }
 
     fn apply_volumes(&mut self) {
@@ -272,10 +270,10 @@ impl AudioEngine {
         self.current_environment = None;
     }
 
-    /// Starts or crossfades the hidden 2048 game's stage music.
-    /// `stage` is zero-based: 0=Step1, 1=Step2, 2=Step3, 3=Step4.
+    /// Starts or instantly switches the hidden 2048 game's stage music.
+    /// `stage` is zero-based: 0=Step1 through 5=Step6.
     pub fn sync_2048_music(&mut self, stage: u8) {
-        let stage = stage.min(3);
+        let stage = stage.min(5);
         if self.game_music_stage == Some(stage) {
             return;
         }
@@ -308,22 +306,17 @@ impl AudioEngine {
             }
         };
 
-        // Fade the previous stage out while the new stage rises in.
+        // Hard cut between stages: stop the previous song immediately and
+        // bring the new track to its target level without a fade.
         if let Some(active_track) = self.game_music_active_track {
             if let Some(mut old_song) = self.game_music_songs[active_track].take() {
-                old_song.stop(Tween {
-                    duration: Duration::from_millis(1_250),
-                    ..Default::default()
-                });
+                old_song.stop(Tween::default());
             }
         }
 
         self.game_music_tracks[next_track].set_volume(
             to_decibels(self.game_music_volume),
-            Tween {
-                duration: Duration::from_millis(1_250),
-                ..Default::default()
-            },
+            Tween::default(),
         );
         self.game_music_songs[next_track] = Some(new_song);
         self.game_music_active_track = Some(next_track);

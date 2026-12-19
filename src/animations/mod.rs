@@ -20,6 +20,8 @@ pub mod rooftops;
 pub mod amethyst;
 pub mod train_station;
 pub mod balatro;
+pub mod pressure;
+pub mod paleoreef;
 
 use crate::engine::Animation;
 
@@ -47,6 +49,8 @@ pub enum AnimationKind {
     Amethyst,
     TrainStation,
     Balatro,
+    Pressure,
+    Paleoreef,
 }
 
 impl AnimationKind {
@@ -74,6 +78,8 @@ impl AnimationKind {
             Self::Amethyst => "Amethyst",
             Self::TrainStation => "Train Station",
             Self::Balatro => "Balatro",
+            Self::Pressure => "Pressure",
+            Self::Paleoreef => "Paleoreef",
         }
     }
 
@@ -93,6 +99,8 @@ impl AnimationKind {
             Self::Abyss => "A sight of the underwater creatures",
             Self::Metropolis => "Huge city which you'll only see it's true form at night",
             Self::Cloudspire => "A needle-topped skyscraper above a sunlit ocean of clouds",
+            Self::Pressure => "A rotating crystal held inside a glitching containment sigil",
+            Self::Paleoreef => "An ancient dinosaur fossil reclaimed by a living reef",
             Self::Tempest => "A storm capable of destroying whatever is on it's way",
             Self::Reach => "Reach out for the peace thy fate has given you",
             Self::Bloom => "The two sides of perfection",
@@ -120,6 +128,8 @@ impl AnimationKind {
             Self::Abyss => Box::new(abyss::Abyss::new(80, 40)),
             Self::Metropolis => Box::new(metropolis::Metropolis::new()),
             Self::Cloudspire => Box::new(cloudspire::Cloudspire::new()),
+            Self::Pressure => Box::new(pressure::Pressure::new()),
+            Self::Paleoreef => Box::new(paleoreef::Paleoreef::new()),
             Self::Tempest => Box::new(tempest::Tempest::new()),
             Self::Reach => Box::new(reach::Reach::new()),
             Self::Bloom => Box::new(bloom::Bloom::new()),

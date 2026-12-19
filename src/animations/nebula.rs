@@ -1,4 +1,3 @@
-
 use rand::Rng;
 
 use crate::engine::{Animation, Cell, Frame};
@@ -108,37 +107,14 @@ impl Nebula {
     }
 
     fn cloud_field(x: f32, y: f32, time: f32) -> f32 {
-        // Normalized coordinates make the clouds resize correctly.
         let nx = x * 3.2;
         let ny = y * 2.0;
-
-        // Slowly moving distortion.
-        let warp_x = Self::fbm(
-            nx * 0.7 + time * 0.025,
-            ny * 0.7,
-        );
-
-        let warp_y = Self::fbm(
-            nx * 0.7,
-            ny * 0.7 - time * 0.018,
-        );
-
+        let warp_x = Self::fbm(nx * 0.7 + time * 0.025, ny * 0.7);
+        let warp_y = Self::fbm(nx * 0.7, ny * 0.7 - time * 0.018);
         let px = nx + (warp_x - 0.5) * 1.1;
         let py = ny + (warp_y - 0.5) * 1.1;
-
-        // Large-scale formations.
-        let large = Self::fbm(
-            px + time * 0.012,
-            py - time * 0.008,
-        );
-
-        // Smaller wisps.
-        let detail = Self::fbm(
-            px * 2.2 - time * 0.018,
-            py * 2.2 + time * 0.012,
-        );
-
-        // Combine the large clouds and their details.
+        let large = Self::fbm(px + time * 0.012, py - time * 0.008);
+        let detail = Self::fbm(px * 2.2 - time * 0.018, py * 2.2 + time * 0.012);
         large * 0.78 + detail * 0.22
     }
 
@@ -200,24 +176,16 @@ impl Animation for Nebula {
             return frame;
         }
 
-        // Draw the cosmic clouds.
         for y in 0..height {
             for x in 0..width {
                 let nx = x as f32 / width as f32;
                 let ny = y as f32 / height as f32;
-
                 let field = Self::cloud_field(nx, ny, self.time);
-
-                let intensity = ((field - 0.15) / 0.20)
-                    .clamp(0.0, 1.0);
+                let intensity = ((field - 0.15) / 0.20).clamp(0.0, 1.0);
 
                 if intensity > 0.03 {
-                    let characters = [
-                        '.', '.', ':', ':', '-', '=', '+', '*', '#', '@',
-                    ];
-
+                    let characters = ['.', '.', ':', ':', '-', '=', '+', '*', '#', '@'];
                     let index = (intensity * 9.0) as usize;
-
                     frame[y][x] = Some(Cell {
                         character: characters[index.min(9)],
                         color: Self::cloud_color(intensity),
@@ -226,7 +194,6 @@ impl Animation for Nebula {
             }
         }
 
-        // Twinkling background stars.
         for star in &mut self.stars {
             star.phase += delta * 1.5;
             star.y += star.speed * delta;
@@ -235,9 +202,7 @@ impl Animation for Nebula {
                 star.y = 0.0;
             }
 
-            let twinkle =
-                (star.phase.sin() * 0.5 + 0.5) * star.brightness;
-
+            let twinkle = (star.phase.sin() * 0.5 + 0.5) * star.brightness;
             let x = star.x as usize;
             let y = star.y as usize;
 
@@ -249,9 +214,7 @@ impl Animation for Nebula {
             }
         }
 
-        // Occasionally spawn shooting stars.
         let mut rng = rand::rng();
-
         if rng.random_range(0..1000) < 2 {
             self.shooting_stars.push(ShootingStar {
                 x: rng.random_range(0.0..width as f32),
@@ -262,7 +225,6 @@ impl Animation for Nebula {
             });
         }
 
-        // Update shooting stars.
         for star in &mut self.shooting_stars {
             star.x += star.vx * delta;
             star.y += star.vy * delta;

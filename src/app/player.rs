@@ -1,4 +1,4 @@
-use crate::engine::{Animation, Frame};
+use crate::engine::{Animation, Frame, Interaction};
 use crate::engine::renderer;
 use eframe::egui;
 
@@ -36,6 +36,45 @@ pub fn show(
         animation.resize(width, height);
         *frame = animation.update(0.0);
     }
+
+    // Capture input over the animation viewport without drawing a cursor or
+    // stealing keyboard shortcuts. Coordinates are converted to character cells.
+    let response = ui.interact(
+        rect,
+        egui::Id::new("nexus_animation_interaction_surface"),
+        egui::Sense::click_and_drag(),
+    );
+    let (pointer_pos, pointer_delta, primary_pressed, secondary_pressed) =
+        ui.ctx().input(|input| {
+            (
+                input.pointer.hover_pos(),
+                input.pointer.delta(),
+                input.pointer.button_pressed(egui::PointerButton::Primary),
+                input.pointer.button_pressed(egui::PointerButton::Secondary),
+            )
+        });
+
+    let cursor = pointer_pos
+        .filter(|position| rect.contains(*position) && response.hovered())
+        .map(|position| {
+            [
+                ((position.x - rect.left()) / cw).clamp(0.0, width.saturating_sub(1) as f32),
+                ((position.y - rect.top()) / ch).clamp(0.0, height.saturating_sub(1) as f32),
+            ]
+        });
+
+    let interaction = Interaction {
+        cursor,
+        cursor_delta: if cursor.is_some() {
+            [pointer_delta.x / cw, pointer_delta.y / ch]
+        } else {
+            [0.0, 0.0]
+        },
+        primary_down: response.is_pointer_button_down_on(),
+        primary_pressed: cursor.is_some() && primary_pressed,
+        secondary_pressed: cursor.is_some() && secondary_pressed,
+    };
+    animation.handle_interaction(interaction);
 
     let target_fps = fps_limit.clamp(15, 240) as f32;
     // Lower update quality runs the simulation less often while keeping the

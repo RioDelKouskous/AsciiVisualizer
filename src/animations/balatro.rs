@@ -8,14 +8,15 @@ const SINE_LUT_CYCLES: usize = 13;
 const SINE_LUT_OFFSET: f32 = 32.0;
 const SINE_LUT_SCALE: f32 = SINE_LUT_SIZE as f32 / std::f32::consts::TAU;
 
-const BLUE_SHADOW: [u8; 3] = [3, 14, 40];
-const BLUE_BODY: [u8; 3] = [8, 39, 96];
-const BLUE_RIM: [u8; 3] = [28, 79, 132];
-const RED_SHADOW: [u8; 3] = [34, 5, 16];
-const RED_BODY: [u8; 3] = [99, 13, 31];
-const RED_RIM: [u8; 3] = [145, 32, 46];
-const INK: [u8; 3] = [2, 4, 12];
-const PEARL: [u8; 3] = [112, 62, 76];
+// Brighter casino-inspired pigments: rich blue and crimson, with luminous folds.
+const BLUE_SHADOW: [u8; 3] = [7, 24, 58];
+const BLUE_BODY: [u8; 3] = [18, 73, 142];
+const BLUE_RIM: [u8; 3] = [55, 143, 214];
+const RED_SHADOW: [u8; 3] = [55, 10, 26];
+const RED_BODY: [u8; 3] = [158, 28, 55];
+const RED_RIM: [u8; 3] = [224, 72, 91];
+const INK: [u8; 3] = [4, 7, 20];
+const PEARL: [u8; 3] = [210, 127, 157];
 
 const GLYPHS: [char; 10] = ['.', ':', ';', '-', '~', '=', '+', '*', '#', '@'];
 
@@ -88,8 +89,13 @@ impl Balatro {
                 let distortion = (u * 2.1 + v * 1.6).sin() * 0.34
                     + (u * 1.4 - v * 2.0).cos() * 0.28;
 
-                let radius = u.hypot(v);
-                let vignette = 0.89 + 0.11 * (1.0 - smoothstep(0.75, 2.1, radius));
+                // A broad, soft vignette keeps the middle vivid while gently
+                // shading the outer sides and corners. It is precomputed on resize.
+                let vignette_radius = ((u / (x_scale * 0.72)).powi(2)
+                    + (v / 0.82).powi(2))
+                    .sqrt();
+                let vignette = 0.78
+                    + 0.22 * (1.0 - smoothstep(0.64, 1.42, vignette_radius));
 
                 coordinates.push(FlowCoord {
                     a,
@@ -166,12 +172,12 @@ impl Balatro {
                 // Soft, narrow satin edges follow both sides of the dark channel.
                 let red_lip = 1.0 - smoothstep(0.0, 0.06, (field - 0.25).abs());
                 let blue_lip = 1.0 - smoothstep(0.0, 0.065, (field + 0.24).abs());
-                let sheen = (red_lip * 0.14 + blue_lip * 0.08).min(0.18);
+                let sheen = (red_lip * 0.22 + blue_lip * 0.16).min(0.28);
                 let rim = mix_color(BLUE_RIM, RED_RIM, red_mix);
                 color = mix_color(color, rim, sheen);
 
                 // Very subtle plum reflection; no extra glow layer or particles.
-                let pearl = (sheen * 0.35).min(0.05);
+                let pearl = (sheen * 0.48).min(0.10);
                 color = mix_color(color, PEARL, pearl);
                 color = scale_color(color, coord.vignette);
 
@@ -179,8 +185,8 @@ impl Balatro {
                     + color[1] as f32 * 0.48
                     + color[2] as f32 * 0.22)
                     / 255.0;
-                let detail = (0.5 + 0.5 * s3) * 0.055;
-                let density = (luminance * 1.85 + sheen * 0.45 + detail).clamp(0.0, 1.0);
+                let detail = (0.5 + 0.5 * s3) * 0.075;
+                let density = (luminance * 1.72 + sheen * 0.55 + detail).clamp(0.0, 1.0);
                 let glyph_index = ((density * (GLYPHS.len() - 1) as f32).round() as usize)
                     .min(GLYPHS.len() - 1);
 

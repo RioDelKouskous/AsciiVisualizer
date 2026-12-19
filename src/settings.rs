@@ -11,6 +11,7 @@ pub struct Settings {
     pub muffled_environments: BTreeMap<String, bool>,
     pub always_on_top: bool,
     pub borderless: bool,
+    pub discord_rpc_enabled: bool,
 }
 
 impl Default for Settings {
@@ -22,6 +23,7 @@ impl Default for Settings {
             muffled_environments: BTreeMap::new(),
             always_on_top: false,
             borderless: false,
+            discord_rpc_enabled: false,
         }
     }
 }
@@ -84,6 +86,11 @@ pub fn load() -> Settings {
                     settings.borderless = enabled;
                 }
             }
+            "discord_rpc_enabled" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.discord_rpc_enabled = enabled;
+                }
+            }
             _ => {
                 if let Some(environment) = key.strip_prefix("muffled.") {
                     if !environment.is_empty() {
@@ -114,12 +121,13 @@ pub fn save(settings: Settings) {
     }
 
     let mut contents = format!(
-        "volume={:.4}\nsfx_enabled={}\ndefault_muffled={}\nalways_on_top={}\nborderless={}\n",
+        "volume={:.4}\nsfx_enabled={}\ndefault_muffled={}\nalways_on_top={}\nborderless={}\ndiscord_rpc_enabled={}\n",
         settings.volume.clamp(0.0, 1.0),
         settings.sfx_enabled,
         settings.default_muffled,
         settings.always_on_top,
         settings.borderless,
+        settings.discord_rpc_enabled,
     );
 
     for (environment, enabled) in settings.muffled_environments {
@@ -145,6 +153,12 @@ pub fn set_always_on_top(enabled: bool) {
 pub fn set_borderless(enabled: bool) {
     let mut settings = load();
     settings.borderless = enabled;
+    save(settings);
+}
+
+pub fn set_discord_rpc_enabled(enabled: bool) {
+    let mut settings = load();
+    settings.discord_rpc_enabled = enabled;
     save(settings);
 }
 

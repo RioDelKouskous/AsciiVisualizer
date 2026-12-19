@@ -8,6 +8,17 @@ pub struct Cell {
 
 pub type Frame = Vec<Vec<Option<Cell>>>;
 
+/// Mouse input mapped into the animation's character-cell coordinate space.
+/// `cursor` is None whenever the pointer is outside the animation viewport.
+#[derive(Clone, Copy, Default)]
+pub struct Interaction {
+    pub cursor: Option<[f32; 2]>,
+    pub cursor_delta: [f32; 2],
+    pub primary_down: bool,
+    pub primary_pressed: bool,
+    pub secondary_pressed: bool,
+}
+
 // A soft graphical glow, independent from the ASCII characters.
 #[derive(Clone, Copy)]
 pub struct Glow {
@@ -21,6 +32,10 @@ pub struct Glow {
 pub trait Animation {
     fn resize(&mut self, width: usize, height: usize);
     fn update(&mut self, delta: f32) -> Frame;
+
+    /// Receive mouse interaction once per UI frame. Animations opt in by
+    /// overriding this method; all existing environments remain unaffected.
+    fn handle_interaction(&mut self, _input: Interaction) {}
 
     // Animations can optionally provide graphical glow effects.
     fn glows(&self) -> &[Glow] {
@@ -38,7 +53,7 @@ pub trait Animation {
     }
 
     // Optional soundtrack override for rare variants of an environment.
-    // Most animations use the normal assets/music/<folder>/<folder>.ogg path.
+    // Most environments use assets/music/<folder>/<folder>.ogg.
     fn music_path_override(&self) -> Option<&'static str> {
         None
     }

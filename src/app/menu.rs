@@ -71,6 +71,10 @@ pub fn show(
         data.get_temp::<bool>(egui::Id::new("nexus_system_settings_open"))
             .unwrap_or(false)
     });
+    let mut vault_open = ctx.data(|data| {
+        data.get_temp::<bool>(egui::Id::new("nexus_vault_open"))
+            .unwrap_or(false)
+    });
     let mut filter_anchor: Option<egui::Rect> = None;
 
     let mut requested_page: Option<(usize, f32)> = None;
@@ -79,6 +83,21 @@ pub fn show(
 
     let screen = ui.max_rect();
     paint_background(ui, screen, time);
+
+    // The Vault is a full-page destination inside the library experience.
+    // Keeping it here avoids changing the app's primary screen routing.
+    if vault_open {
+        let back_requested = show_vault_page(&ctx, screen, time);
+        if back_requested || ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+            vault_open = false;
+        }
+        ctx.data_mut(|data| {
+            data.insert_temp(egui::Id::new("nexus_vault_open"), vault_open);
+            data.insert_temp(egui::Id::new("nexus_system_settings_open"), false);
+        });
+        ctx.request_repaint();
+        return None;
+    }
 
     // The library is responsive to the actual logical window size. The
     // ScrollArea is a safety net for short windows, unusual DPI scaling, and
@@ -91,7 +110,7 @@ pub fn show(
             scroll_ui.with_layout(
                 egui::Layout::top_down(egui::Align::Center),
                 |ui| {
-            let kinds = [
+            let mut kinds = vec![
                 AnimationKind::Matrix,
                 AnimationKind::Fire,
                 AnimationKind::Waves,
@@ -105,6 +124,9 @@ pub fn show(
                 AnimationKind::Solstice,
                 AnimationKind::Abyss,
                 AnimationKind::Metropolis,
+                AnimationKind::Cloudspire,
+                AnimationKind::Pressure,
+                AnimationKind::Paleoreef,
                 AnimationKind::Tempest,
                 AnimationKind::Reach,
                 AnimationKind::Bloom,
@@ -113,10 +135,10 @@ pub fn show(
                 AnimationKind::Amethyst,
                 AnimationKind::TrainStation,
                 AnimationKind::Balatro,
-                AnimationKind::Cloudspire,
-                AnimationKind::Pressure,
-                AnimationKind::Paleoreef,
             ];
+            if super::game_2048::origin_is_unlocked() {
+                kinds.push(AnimationKind::Origin);
+            }
 
             let query = search_query.trim().to_ascii_lowercase();
             let filtered_kinds: Vec<AnimationKind> = kinds
@@ -675,6 +697,57 @@ pub fn show(
                                 selected = Some(MenuAction::Open2048);
                             }
 
+                            // Vault launcher: a small vector-drawn lock beside settings.
+                            let (vault_rect, vault_response) = ui.allocate_exact_size(
+                                egui::vec2(23.0, 20.0),
+                                egui::Sense::click(),
+                            );
+                            let vault_color = if vault_response.hovered() {
+                                egui::Color32::from_rgb(225, 190, 112)
+                            } else {
+                                egui::Color32::from_rgb(105, 127, 145)
+                            };
+                            let vault_center = vault_rect.center();
+                            let vault_painter = ui.painter();
+                            vault_painter.circle_stroke(
+                                vault_center + egui::vec2(0.0, -2.0),
+                                4.0,
+                                egui::Stroke::new(1.35_f32, vault_color),
+                            );
+                            vault_painter.rect_filled(
+                                egui::Rect::from_center_size(
+                                    vault_center + egui::vec2(0.0, 3.0),
+                                    egui::vec2(11.0, 8.0),
+                                ),
+                                2.0,
+                                egui::Color32::from_rgba_unmultiplied(15, 25, 34, 210),
+                            );
+                            vault_painter.rect_stroke(
+                                egui::Rect::from_center_size(
+                                    vault_center + egui::vec2(0.0, 3.0),
+                                    egui::vec2(11.0, 8.0),
+                                ),
+                                2.0,
+                                egui::Stroke::new(1.2_f32, vault_color),
+                                egui::StrokeKind::Outside,
+                            );
+                            vault_painter.circle_filled(
+                                vault_center + egui::vec2(0.0, 2.0),
+                                1.0,
+                                vault_color,
+                            );
+                            vault_painter.line_segment(
+                                [vault_center + egui::vec2(0.0, 3.0), vault_center + egui::vec2(0.0, 5.2)],
+                                egui::Stroke::new(1.0_f32, vault_color),
+                            );
+                            let _vault_tooltip = vault_response
+                                .clone()
+                                .on_hover_text("Vault of secrets");
+                            if vault_response.clicked() {
+                                vault_open = true;
+                                settings_open = false;
+                            }
+
                             // Settings launcher: vector-drawn gear, not a font glyph.
                             let (settings_rect, settings_response) = ui.allocate_exact_size(
                                 egui::vec2(23.0, 20.0),
@@ -728,8 +801,10 @@ pub fn show(
     // It floats above the library instead of shifting the environment cards.
     if settings_open {
         let popup_width = 318.0_f32;
+        let has_key_reward = crate::settings::load().has_redeemed_code("8192_IS_THE_KEY");
+        let popup_height = if has_key_reward { 350.0_f32 } else { 246.0_f32 };
         let popup_x = (screen.right() - popup_width - 12.0).max(screen.left() + 12.0);
-        let popup_y = (screen.bottom() - 246.0).max(screen.top() + 12.0);
+        let popup_y = (screen.bottom() - popup_height - 12.0).max(screen.top() + 12.0);
         egui::Area::new(egui::Id::new("nexus_system_settings_panel"))
             .order(egui::Order::Foreground)
             .fixed_pos(egui::pos2(popup_x, popup_y))
@@ -789,6 +864,27 @@ pub fn show(
                         ui.add_space(7.0);
                         if discord_rpc_toggle_row(ui, *discord_rpc_enabled) {
                             *discord_rpc_enabled = !*discord_rpc_enabled;
+                        }
+
+                        let saved_settings = crate::settings::load();
+                        if saved_settings.has_redeemed_code("8192_IS_THE_KEY") {
+                            ui.add_space(9.0);
+                            ui.label(
+                                egui::RichText::new("VAULT REWARD / 8192 KEY MODE")
+                                    .size(7.0)
+                                    .strong()
+                                    .color(egui::Color32::from_rgb(225, 190, 112)),
+                            );
+                            ui.add_space(4.0);
+                            if setting_toggle_row(
+                                ui,
+                                "nexus_8192_key_mode_toggle_hover",
+                                "ENHANCED SPAWNS",
+                                "SPAWN 64 / 128 INSTEAD OF 2 / 4",
+                                saved_settings.key_mode_enabled(),
+                            ) {
+                                crate::settings::set_boosted_spawns_enabled(!saved_settings.key_mode_enabled());
+                            }
                         }
 
                         ui.add_space(7.0);
@@ -1025,9 +1121,282 @@ pub fn show(
         data.insert_temp(egui::Id::new("nexus_library_selected_tags"), selected_tags);
         data.insert_temp(egui::Id::new("nexus_library_filter_open"), filter_open);
         data.insert_temp(egui::Id::new("nexus_library_filter_search"), filter_search);
+        data.insert_temp(egui::Id::new("nexus_vault_open"), vault_open);
     });
 
     selected
+}
+
+fn show_vault_page(ctx: &egui::Context, screen: egui::Rect, time: f32) -> bool {
+    let mut back_requested = false;
+    let mut code = ctx.data(|data| {
+        data.get_temp::<String>(egui::Id::new("nexus_vault_code_input"))
+            .unwrap_or_default()
+    });
+    let mut feedback = ctx.data(|data| {
+        data.get_temp::<String>(egui::Id::new("nexus_vault_feedback"))
+            .unwrap_or_default()
+    });
+    let mut feedback_success = ctx.data(|data| {
+        data.get_temp::<bool>(egui::Id::new("nexus_vault_feedback_success"))
+            .unwrap_or(false)
+    });
+    let mut feedback_until = ctx.data(|data| {
+        data.get_temp::<f64>(egui::Id::new("nexus_vault_feedback_until"))
+            .unwrap_or(0.0)
+    });
+    let mut failure_until = ctx.data(|data| {
+        data.get_temp::<f64>(egui::Id::new("nexus_vault_failure_until"))
+            .unwrap_or(0.0)
+    });
+
+    let now = time as f64;
+    let width = (screen.width() - 32.0).clamp(300.0, 590.0);
+    let height = 390.0_f32;
+    let position = egui::pos2(
+        (screen.center().x - width * 0.5).max(screen.left() + 12.0),
+        (screen.center().y - height * 0.5).max(screen.top() + 12.0),
+    );
+
+    // Subtle vault halo and orbit marks behind the panel.
+    let backdrop = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Middle,
+        egui::Id::new("nexus_vault_backdrop"),
+    ));
+    let halo_center = screen.center();
+    for index in 0..5 {
+        let radius = 150.0 + index as f32 * 34.0 + (time * 0.32 + index as f32).sin() * 5.0;
+        backdrop.circle_stroke(
+            halo_center,
+            radius,
+            egui::Stroke::new(
+                0.8_f32,
+                egui::Color32::from_rgba_unmultiplied(194, 157, 91, 13 + index as u8 * 2),
+            ),
+        );
+    }
+
+    egui::Area::new(egui::Id::new("nexus_vault_page"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(position)
+        .show(ctx, |ui| {
+            ui.set_width(width);
+            egui::Frame::new()
+                .fill(egui::Color32::from_rgb(8, 13, 22))
+                .stroke(egui::Stroke::new(1.15_f32, egui::Color32::from_rgb(133, 111, 76)))
+                .corner_radius(18)
+                .inner_margin(egui::Margin::same(24))
+                .show(ui, |ui| {
+                    ui.set_width(width - 48.0);
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new("NEXUS  /  RESTRICTED ARCHIVE")
+                                .monospace()
+                                .size(8.0)
+                                .strong()
+                                .color(egui::Color32::from_rgb(176, 154, 114)),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let back = ui.add(
+                                egui::Button::new(
+                                    egui::RichText::new("← LIBRARY")
+                                        .monospace()
+                                        .size(8.0)
+                                        .color(egui::Color32::from_rgb(155, 176, 190)),
+                                )
+                                .fill(egui::Color32::from_rgb(15, 24, 34))
+                                .stroke(egui::Stroke::new(0.8_f32, egui::Color32::from_rgb(52, 75, 91))),
+                            );
+                            if back.clicked() {
+                                back_requested = true;
+                            }
+                        });
+                    });
+
+                    ui.add_space(25.0);
+                    ui.vertical_centered(|ui| {
+                        let title_color = egui::Color32::from_rgb(242, 213, 158);
+                        ui.label(
+                            egui::RichText::new("⌑")
+                                .size(38.0)
+                                .color(title_color),
+                        );
+                        ui.add_space(3.0);
+                        ui.label(
+                            egui::RichText::new("THE VAULT")
+                                .monospace()
+                                .size(25.0)
+                                .strong()
+                                .color(egui::Color32::from_rgb(239, 230, 211)),
+                        );
+                        ui.add_space(5.0);
+                        ui.label(
+                            egui::RichText::new("RECOVERED KEYS  /  UNLOCK SEALED REWARDS")
+                                .monospace()
+                                .size(7.5)
+                                .color(egui::Color32::from_rgb(125, 146, 161)),
+                        );
+                    });
+
+                    ui.add_space(24.0);
+                    ui.separator();
+                    ui.add_space(17.0);
+                    ui.label(
+                        egui::RichText::new("ENTER AN ACCESS KEY")
+                            .monospace()
+                            .size(8.0)
+                            .strong()
+                            .color(egui::Color32::from_rgb(178, 191, 199)),
+                    );
+                    ui.add_space(7.0);
+
+                    let controls_width = ui.available_width();
+                    let input = ui.add_sized(
+                        [controls_width, 43.0],
+                        egui::TextEdit::singleline(&mut code)
+                            .font(egui::FontId::monospace(12.0))
+                            .hint_text("TYPE RECOVERED KEY...")
+                            .char_limit(64),
+                    );
+                    let enter_pressed = input.lost_focus() && ctx.input(|i| i.key_pressed(egui::Key::Enter));
+                    ui.add_space(10.0);
+
+                    let (button_rect, button_response) = ui.allocate_exact_size(
+                        egui::vec2(controls_width, 44.0),
+                        egui::Sense::click(),
+                    );
+                    let submit = button_response.clicked() || enter_pressed;
+                    if submit {
+                        match crate::settings::redeem_vault_code(&code) {
+                            crate::settings::VaultRedeemResult::Redeemed => {
+                                feedback = "KEY ACCEPTED  //  CHECK SYSTEM SETTINGS FOR THE WAY TO THE KEY.".to_owned();
+                                feedback_success = true;
+                                code.clear();
+                                failure_until = 0.0;
+                            }
+                            crate::settings::VaultRedeemResult::AlreadyRedeemed => {
+                                feedback = "KEY ALREADY REGISTERED  //  REWARD IS IN SYSTEM SETTINGS.".to_owned();
+                                feedback_success = true;
+                                failure_until = 0.0;
+                            }
+                            crate::settings::VaultRedeemResult::Invalid => {
+                                feedback = "ACCESS DENIED  //  NO MATCHING KEY FOUND.".to_owned();
+                                feedback_success = false;
+                                failure_until = now + 0.72;
+                            }
+                        }
+                        feedback_until = now + 4.8;
+                    }
+
+                    let failure_progress = ((failure_until - now) / 0.72).clamp(0.0, 1.0) as f32;
+                    let shake = if failure_progress > 0.0 {
+                        (now as f32 * 55.0).sin() * 4.0 * failure_progress
+                    } else {
+                        0.0
+                    };
+                    let visual_rect = button_rect.translate(egui::vec2(shake, 0.0));
+                    let hover = if button_response.hovered() { 1.0_f32 } else { 0.0 };
+                    let fill = if failure_progress > 0.0 {
+                        egui::Color32::from_rgb(
+                            48 + (failure_progress * 65.0) as u8,
+                            17,
+                            28 + (failure_progress * 24.0) as u8,
+                        )
+                    } else {
+                        egui::Color32::from_rgb(
+                            38 + (hover * 13.0) as u8,
+                            34 + (hover * 8.0) as u8,
+                            26 + (hover * 6.0) as u8,
+                        )
+                    };
+                    let border = if failure_progress > 0.0 {
+                        egui::Color32::from_rgb(255, 91, 103)
+                    } else {
+                        egui::Color32::from_rgb(198, 161, 98)
+                    };
+                    ui.painter().rect_filled(visual_rect, 8.0, fill);
+                    ui.painter().rect_stroke(
+                        visual_rect,
+                        8.0,
+                        egui::Stroke::new(1.0 + failure_progress * 1.2, border),
+                        egui::StrokeKind::Outside,
+                    );
+                    ui.painter().text(
+                        visual_rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        "AUTHORIZE KEY",
+                        egui::FontId::monospace(10.0),
+                        egui::Color32::from_rgb(244, 229, 199),
+                    );
+                    if button_response.hovered() {
+                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+
+                    if now < feedback_until && !feedback.is_empty() {
+                        ui.add_space(11.0);
+                        ui.vertical_centered(|ui| {
+                            ui.label(
+                                egui::RichText::new(&feedback)
+                                    .monospace()
+                                    .size(7.2)
+                                    .strong()
+                                    .color(if feedback_success {
+                                        egui::Color32::from_rgb(137, 226, 190)
+                                    } else {
+                                        egui::Color32::from_rgb(255, 112, 121)
+                                    }),
+                            );
+                        });
+                    } else {
+                        ui.add_space(11.0);
+                        ui.vertical_centered(|ui| {
+                            ui.label(
+                                egui::RichText::new("KEYS ARE DISCOVERED IN THE ENVIRONMENTS")
+                                    .monospace()
+                                    .size(7.0)
+                                    .color(egui::Color32::from_rgb(91, 111, 127)),
+                            );
+                        });
+                    }
+
+                    ui.add_space(22.0);
+                    ui.separator();
+                    ui.add_space(9.0);
+                    let recovered = crate::settings::load().redeemed_codes.len();
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new(format!("RECOVERED KEYS  {recovered:02} / 01"))
+                                .monospace()
+                                .size(7.0)
+                                .color(egui::Color32::from_rgb(153, 135, 101)),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(
+                                egui::RichText::new("LOCAL ARCHIVE · THIS DEVICE ONLY")
+                                    .monospace()
+                                    .size(6.5)
+                                    .color(egui::Color32::from_rgb(82, 103, 119)),
+                            );
+                        });
+                    });
+                });
+        });
+
+    ctx.data_mut(|data| {
+        data.insert_temp(egui::Id::new("nexus_vault_code_input"), code);
+        data.insert_temp(egui::Id::new("nexus_vault_feedback"), feedback);
+        data.insert_temp(egui::Id::new("nexus_vault_feedback_success"), feedback_success);
+        data.insert_temp(egui::Id::new("nexus_vault_feedback_until"), feedback_until);
+        data.insert_temp(egui::Id::new("nexus_vault_failure_until"), failure_until);
+    });
+
+    if failure_until > now {
+        ctx.request_repaint_after(std::time::Duration::from_millis(16));
+    } else if feedback_until > now {
+        ctx.request_repaint_after(std::time::Duration::from_millis(180));
+    }
+
+    back_requested
 }
 
 fn paint_background(ui: &egui::Ui, screen: egui::Rect, time: f32) {
@@ -1517,6 +1886,7 @@ fn environment_key(kind: AnimationKind) -> &'static str {
         AnimationKind::Amethyst => "amethyst",
         AnimationKind::TrainStation => "train_station",
         AnimationKind::Balatro => "balatro",
+        AnimationKind::Origin => "origin",
     }
 }
 
@@ -1546,6 +1916,7 @@ fn palette_for(kind: AnimationKind) -> CardPalette {
         AnimationKind::Amethyst => CardPalette { start: [54, 35, 129], middle: [133, 83, 204], end: [221, 184, 255] },
         AnimationKind::TrainStation => CardPalette { start: [59, 70, 88], middle: [139, 155, 175], end: [225, 233, 241] },
         AnimationKind::Balatro => CardPalette { start: [141, 27, 55], middle: [117, 48, 139], end: [43, 86, 174] },
+        AnimationKind::Origin => CardPalette { start: [76, 80, 112], middle: [190, 166, 112], end: [255, 244, 205] },
     }
 }
 
@@ -1990,6 +2361,26 @@ fn paint_environment_icon(
             icon_rotated_rect(painter, center, 0.0, -1.0, 11.0, 16.0, 0.0, scale, bold);
             icon_polyline(painter, center, &[(0.0, -6.0), (2.2, -2.0), (0.0, 2.0), (-2.2, -2.0), (0.0, -6.0)], scale, stroke);
             icon_dot(painter, center, 0.0, 6.0, 1.0, scale, accent);
+        }
+        AnimationKind::Origin => {
+            // A celestial gateway: concentric rings, a central star, and orbital sparks.
+            icon_circle(painter, center, 0.0, 0.0, 10.5, scale, thin);
+            icon_circle(painter, center, 0.0, 0.0, 7.0, scale, stroke);
+            icon_circle(painter, center, 0.0, 0.0, 3.2, scale, bold);
+            icon_polyline(
+                painter,
+                center,
+                &[(0.0, -13.0), (2.2, -3.0), (11.0, 0.0), (2.2, 3.0),
+                  (0.0, 13.0), (-2.2, 3.0), (-11.0, 0.0), (-2.2, -3.0), (0.0, -13.0)],
+                scale,
+                stroke,
+            );
+            let orbit = time * 0.48;
+            for i in 0..3 {
+                let a = orbit + i as f32 * std::f32::consts::TAU / 3.0;
+                icon_dot(painter, center, a.cos() * 12.0, a.sin() * 12.0, 1.15, scale, accent);
+            }
+            icon_dot(painter, center, 0.0, 0.0, 1.5 + pulse * 0.55, scale, main);
         }
     }
 }

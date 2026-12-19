@@ -12,6 +12,8 @@ pub mod solstice;
 pub mod abyss;
 pub mod metropolis;
 pub mod cloudspire;
+pub mod pressure;
+pub mod paleoreef;
 pub mod tempest;
 pub mod reach;
 pub mod bloom;
@@ -20,12 +22,11 @@ pub mod rooftops;
 pub mod amethyst;
 pub mod train_station;
 pub mod balatro;
-pub mod pressure;
-pub mod paleoreef;
+pub mod origin;
 
 use crate::engine::Animation;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum AnimationKind {
     Matrix,
     Fire,
@@ -41,6 +42,8 @@ pub enum AnimationKind {
     Abyss,
     Metropolis,
     Cloudspire,
+    Pressure,
+    Paleoreef,
     Tempest,
     Reach,
     Bloom,
@@ -49,8 +52,7 @@ pub enum AnimationKind {
     Amethyst,
     TrainStation,
     Balatro,
-    Pressure,
-    Paleoreef,
+    Origin,
 }
 
 impl AnimationKind {
@@ -70,6 +72,8 @@ impl AnimationKind {
             Self::Abyss => "Abyss",
             Self::Metropolis => "Metropolis",
             Self::Cloudspire => "Cloudspire",
+            Self::Pressure => "Pressure",
+            Self::Paleoreef => "Paleoreef",
             Self::Tempest => "Tempest",
             Self::Reach => "Reach",
             Self::Bloom => "Bloom",
@@ -78,8 +82,7 @@ impl AnimationKind {
             Self::Amethyst => "Amethyst",
             Self::TrainStation => "Train Station",
             Self::Balatro => "Balatro",
-            Self::Pressure => "Pressure",
-            Self::Paleoreef => "Paleoreef",
+            Self::Origin => "THE ORIGIN",
         }
     }
 
@@ -92,23 +95,24 @@ impl AnimationKind {
             Self::Christmas => "A peaceful snowy Christmas night",
             Self::Aurora => "Flowing northern lights across a polar night",
             Self::Nebula => "Deep space and cosmic clouds",
-            Self::Starfall => "A shower of falling stars and glowing meteors.",
+            Self::Starfall => "A shower of falling stars and glowing meteors",
             Self::Hollow => "An eerie forest of dead trees beneath a crescent moon",
             Self::Singularity => "A black hole surrounded by a glowing accretion disk",
             Self::Solstice => "A beautiful pink-orange sunset over a tropical beach",
             Self::Abyss => "A sight of the underwater creatures",
-            Self::Metropolis => "Huge city which you'll only see it's true form at night",
+            Self::Metropolis => "A huge city which reveals its true form at night",
             Self::Cloudspire => "A needle-topped skyscraper above a sunlit ocean of clouds",
-            Self::Pressure => "A rotating crystal held inside a glitching containment sigil",
-            Self::Paleoreef => "An ancient dinosaur fossil reclaimed by a living reef",
-            Self::Tempest => "A storm capable of destroying whatever is on it's way",
+            Self::Pressure => "A mysterious signal from the depths",
+            Self::Paleoreef => "An ancient fossil resting beneath a living reef",
+            Self::Tempest => "A storm capable of destroying whatever is in its way",
             Self::Reach => "Reach out for the peace thy fate has given you",
             Self::Bloom => "The two sides of perfection",
-            Self::Yokai => "An entrance to a japanese haven",
-            Self::Rooftops => "Like an... Asylum of items (CHANCE OF MOYAI)",
-            Self::Amethyst => "Geode of wonders",
+            Self::Yokai => "An entrance to a Japanese haven",
+            Self::Rooftops => "Like an asylum of items (CHANCE OF MOYAI)",
+            Self::Amethyst => "A geode of wonders",
             Self::TrainStation => "Seems like that train is lagging...",
             Self::Balatro => "Is that Jimbo?",
+            Self::Origin => "A hidden celestial world beyond the final frontier",
         }
     }
 
@@ -138,6 +142,7 @@ impl AnimationKind {
             Self::Amethyst => Box::new(amethyst::Amethyst::new()),
             Self::TrainStation => Box::new(train_station::TrainStation::new()),
             Self::Balatro => Box::new(balatro::Balatro::new()),
+            Self::Origin => Box::new(origin::Origin::new()),
         }
     }
 }

@@ -1,8 +1,11 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
 
-/// Persistent NEXUS preferences shared by the UI and audio engine.
+const KEY_MODE_CODE: &str = "8192_IS_THE_KEY";
+
+/// Persistent, per-user NEXUS preferences and locally redeemed rewards.
+/// Nothing in this file is stored inside the project or installation folder.
 #[derive(Clone, Debug)]
 pub struct Settings {
     pub volume: f32,
@@ -12,6 +15,8 @@ pub struct Settings {
     pub always_on_top: bool,
     pub borderless: bool,
     pub discord_rpc_enabled: bool,
+    pub redeemed_codes: BTreeSet<String>,
+    pub boosted_spawns_enabled: bool,
 }
 
 impl Default for Settings {
@@ -24,8 +29,17 @@ impl Default for Settings {
             always_on_top: false,
             borderless: false,
             discord_rpc_enabled: false,
+            redeemed_codes: BTreeSet::new(),
+            boosted_spawns_enabled: false,
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VaultRedeemResult {
+    Redeemed,
+    AlreadyRedeemed,
+    Invalid,
 }
 
 impl Settings {
@@ -35,21 +49,45 @@ impl Settings {
             .copied()
             .unwrap_or(self.default_muffled)
     }
+
+    pub fn has_redeemed_code(&self, code: &str) -> bool {
+        self.redeemed_codes.contains(&code.trim().to_ascii_uppercase())
+    }
+
+    /// The reward only takes effect when the key has actually been redeemed.
+    pub fn key_mode_enabled(&self) -> bool {
+        self.boosted_spawns_enabled && self.has_redeemed_code(KEY_MODE_CODE)
+    }
 }
 
-fn settings_path() -> PathBuf {
-    let base = std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
-    base.join("NEXUS").join("settings.txt")
+/// Returns the per-user NEXUS data directory.
+///
+/// On Windows this is under AppData, never the current directory or the
+/// executable folder. On Linux/macOS it uses the standard user config path.
+pub fn user_data_dir() -> Option<PathBuf> {
+    fn absolute_env_path(name: &str) -> Option<PathBuf> {
+        let path = PathBuf::from(std::env::var_os(name)?);
+        path.is_absolute().then_some(path)
+    }
+
+    if let Some(path) = absolute_env_path("APPDATA") {
+        return Some(path.join("NEXUS"));
+    }
+    if let Some(path) = absolute_env_path("LOCALAPPDATA") {
+        return Some(path.join("NEXUS"));
+    }
+    if let Some(path) = absolute_env_path("XDG_CONFIG_HOME") {
+        return Some(path.join("nexus"));
+    }
+    absolute_env_path("HOME").map(|home| home.join(".config").join("nexus"))
 }
 
-pub fn load() -> Settings {
+fn settings_path() -> Option<PathBuf> {
+    user_data_dir().map(|directory| directory.join("settings.txt"))
+}
+
+fn parse_contents(contents: &str) -> Settings {
     let mut settings = Settings::default();
-    let path = settings_path();
-    let Ok(contents) = fs::read_to_string(path) else {
-        return settings;
-    };
 
     for line in contents.lines() {
         let Some((key, value)) = line.trim().split_once('=') else {
@@ -91,6 +129,11 @@ pub fn load() -> Settings {
                     settings.discord_rpc_enabled = enabled;
                 }
             }
+            "boosted_spawns_enabled" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.boosted_spawns_enabled = enabled;
+                }
+            }
             _ => {
                 if let Some(environment) = key.strip_prefix("muffled.") {
                     if !environment.is_empty() {
@@ -100,17 +143,119 @@ pub fn load() -> Settings {
                                 .insert(environment.to_ascii_lowercase(), enabled);
                         }
                     }
+                } else if let Some(code) = key.strip_prefix("vault_code.") {
+                    if !code.is_empty() && parse_bool(value) == Some(true) {
+                        settings.redeemed_codes.insert(code.to_ascii_uppercase());
+                    }
                 }
             }
         }
     }
 
+    // A settings file cannot grant a reward by itself without the matching key.
+    if !settings.has_redeemed_code(KEY_MODE_CODE) {
+        settings.boosted_spawns_enabled = false;
+    }
+
     settings
 }
 
-/// Saves all preferences to `%APPDATA%\\NEXUS\\settings.txt`.
+fn looks_like_nexus_settings(contents: &str) -> bool {
+    contents.lines().any(|line| {
+        let Some((key, _)) = line.trim().split_once('=') else {
+            return false;
+        };
+        let key = key.trim();
+        matches!(
+            key,
+            "volume"
+                | "sfx_enabled"
+                | "muffled"
+                | "default_muffled"
+                | "always_on_top"
+                | "borderless"
+                | "discord_rpc_enabled"
+                | "boosted_spawns_enabled"
+        ) || key.starts_with("muffled.")
+            || key.starts_with("vault_code.")
+    })
+}
+
+/// Loads preferences from the user's AppData/config directory.
+/// If an older build left settings inside the project/executable folder,
+/// migrate it once and remove that project-local copy after the new file is written.
+pub fn load() -> Settings {
+    let Some(path) = settings_path() else {
+        return Settings::default();
+    };
+
+    // Only debug/development builds migrate old project-local files. A
+    // published release must never import the developer's tracked settings.
+    let legacy_paths = {
+        #[cfg(debug_assertions)]
+        {
+            let mut paths = Vec::new();
+            if let Ok(directory) = std::env::current_dir() {
+                paths.push(directory.join("NEXUS").join("settings.txt"));
+                paths.push(directory.join("settings.txt"));
+            }
+            if let Ok(executable) = std::env::current_exe() {
+                if let Some(parent) = executable.parent() {
+                    paths.push(parent.join("NEXUS").join("settings.txt"));
+                    paths.push(parent.join("settings.txt"));
+                }
+            }
+            paths.sort();
+            paths.dedup();
+            paths
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            Vec::<PathBuf>::new()
+        }
+    };
+
+    if let Ok(contents) = fs::read_to_string(&path) {
+        let loaded = parse_contents(&contents);
+        // The per-user copy is authoritative; remove all old in-repo copies.
+        for legacy in legacy_paths {
+            if legacy != path {
+                if let Ok(contents) = fs::read_to_string(&legacy) {
+                    if looks_like_nexus_settings(&contents) {
+                        let _ = fs::remove_file(legacy);
+                    }
+                }
+            }
+        }
+        return loaded;
+    }
+
+    // One-time migration from the old current-directory/executable fallback.
+    for legacy_path in legacy_paths {
+        if legacy_path != path {
+            if let Ok(contents) = fs::read_to_string(&legacy_path) {
+                if !looks_like_nexus_settings(&contents) {
+                    continue;
+                }
+                let migrated = parse_contents(&contents);
+                save(migrated.clone());
+                if path.is_file() {
+                    let _ = fs::remove_file(&legacy_path);
+                }
+                return migrated;
+            }
+        }
+    }
+
+    Settings::default()
+}
+
+/// Saves all preferences to the per-user NEXUS data directory.
 pub fn save(settings: Settings) {
-    let path = settings_path();
+    let Some(path) = settings_path() else {
+        eprintln!("Could not locate a per-user NEXUS data directory; preferences were not saved.");
+        return;
+    };
     let Some(parent) = path.parent() else {
         return;
     };
@@ -121,13 +266,14 @@ pub fn save(settings: Settings) {
     }
 
     let mut contents = format!(
-        "volume={:.4}\nsfx_enabled={}\ndefault_muffled={}\nalways_on_top={}\nborderless={}\ndiscord_rpc_enabled={}\n",
+        "volume={:.4}\nsfx_enabled={}\ndefault_muffled={}\nalways_on_top={}\nborderless={}\ndiscord_rpc_enabled={}\nboosted_spawns_enabled={}\n",
         settings.volume.clamp(0.0, 1.0),
         settings.sfx_enabled,
         settings.default_muffled,
         settings.always_on_top,
         settings.borderless,
         settings.discord_rpc_enabled,
+        settings.boosted_spawns_enabled && settings.has_redeemed_code(KEY_MODE_CODE),
     );
 
     for (environment, enabled) in settings.muffled_environments {
@@ -139,9 +285,40 @@ pub fn save(settings: Settings) {
         }
     }
 
+    for code in settings.redeemed_codes {
+        if code
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '_' || character == '-')
+        {
+            contents.push_str(&format!("vault_code.{code}=true\n"));
+        }
+    }
+
     if let Err(error) = fs::write(&path, contents) {
         eprintln!("Could not save NEXUS settings: {error}");
     }
+}
+
+pub fn redeem_vault_code(code: &str) -> VaultRedeemResult {
+    let normalized = code.trim().to_ascii_uppercase();
+    if normalized != KEY_MODE_CODE {
+        return VaultRedeemResult::Invalid;
+    }
+
+    let mut settings = load();
+    if settings.has_redeemed_code(KEY_MODE_CODE) {
+        return VaultRedeemResult::AlreadyRedeemed;
+    }
+
+    settings.redeemed_codes.insert(KEY_MODE_CODE.to_owned());
+    save(settings);
+    VaultRedeemResult::Redeemed
+}
+
+pub fn set_boosted_spawns_enabled(enabled: bool) {
+    let mut settings = load();
+    settings.boosted_spawns_enabled = enabled && settings.has_redeemed_code(KEY_MODE_CODE);
+    save(settings);
 }
 
 pub fn set_always_on_top(enabled: bool) {

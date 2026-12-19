@@ -7,6 +7,7 @@
 use eframe::egui;
 use rand::Rng;
 use std::time::Duration;
+use std::path::PathBuf;
 
 // -----------------------------------------------------------------------------
 // Visual language
@@ -124,6 +125,10 @@ pub struct Game2048 {
     transcendence_origin: Option<usize>,
     finale_open: bool,
     finale_started_at: Option<f64>,
+    finale_charge_started_at: Option<f64>,
+    // One point per successful move made after 8192. The trace is replayed
+    // as a constellation during the final celebration.
+    constellation_trace: Vec<[f32; 2]>,
 }
 
 impl Default for Game2048 {
@@ -150,6 +155,8 @@ impl Default for Game2048 {
             transcendence_origin: None,
             finale_open: false,
             finale_started_at: None,
+            finale_charge_started_at: None,
+            constellation_trace: Vec::new(),
         };
 
         game.spawn_tile();
@@ -213,6 +220,50 @@ impl Game2048 {
         }
     }
 
+    fn record_constellation_step(&mut self) {
+        let Some((index, _)) = self.board.iter().enumerate().max_by_key(|(_, value)| *value) else {
+            return;
+        };
+
+        let row = index / 4;
+        let column = index % 4;
+        let sequence = self.constellation_trace.len() as f32;
+        let angle = sequence * 2.399_963_1;
+        let orbit = 0.055 + fract(sequence * 0.618_034) * 0.105;
+        let x = (0.14 + column as f32 * 0.24 + angle.cos() * orbit).clamp(0.055, 0.945);
+        let y = (0.17 + row as f32 * 0.22 + angle.sin() * orbit).clamp(0.055, 0.945);
+        self.constellation_trace.push([x, y]);
+
+        // Bound memory use for very long free-play runs while preserving a
+        // generous history for the final star-map.
+        if self.constellation_trace.len() > 720 {
+            self.constellation_trace.drain(..120);
+        }
+    }
+
+    fn gravity_intensity(&self, now: f64) -> f32 {
+        let Some(started_at) = self.transcendence_started_at else {
+            return 0.0;
+        };
+        let elapsed = (now - started_at).max(0.0) as f32;
+        if elapsed < 5.0 {
+            return 0.0;
+        }
+        let phase = (elapsed - 5.0) % 15.5;
+        if phase > 3.65 {
+            return 0.0;
+        }
+        let envelope = (phase / 3.65).clamp(0.0, 1.0);
+        (envelope * std::f32::consts::PI).sin().max(0.0).powf(1.35)
+    }
+
+    fn gravity_seed(&self, now: f64) -> f32 {
+        let Some(started_at) = self.transcendence_started_at else {
+            return 0.0;
+        };
+        (((now - started_at).max(0.0) as f32 - 5.0).max(0.0) / 15.5).floor()
+    }
+
     /// Starts a fresh board while preserving the session's best score.
     pub fn reset(&mut self) {
         let best_score = self.best_score;
@@ -234,7 +285,14 @@ impl Game2048 {
 
         let mut rng = rand::rng();
         let chosen = empty_cells[rng.random_range(0..empty_cells.len())];
-        self.board[chosen] = 256;
+        let key_mode_enabled = crate::settings::load().key_mode_enabled();
+        self.board[chosen] = if key_mode_enabled {
+            if rng.random_range(0..2) == 0 { 64 } else { 128 }
+        } else if rng.random_range(0..2) == 0 {
+            4
+        } else {
+            2
+        };
         Some(chosen)
     }
 
@@ -376,6 +434,9 @@ impl Game2048 {
 
 
         self.refresh_power_stages(now);
+        if self.phase() == BoardPhase::Transcendent {
+            self.record_constellation_step();
+        }
 
         true
     }
@@ -429,6 +490,78 @@ fn line_indices(direction: Direction, line: usize) -> [usize; 4] {
 }
 
 // -----------------------------------------------------------------------------
+// Persistent secret unlock
+// -----------------------------------------------------------------------------
+
+fn origin_unlock_path() -> Option<PathBuf> {
+    crate::settings::user_data_dir().map(|directory| directory.join("origin_unlocked.flag"))
+}
+
+/// Returns true once the player has completed the 8192 finale at least once.
+/// The unlock is stored per-user, outside the project/release directory.
+pub fn origin_is_unlocked() -> bool {
+    let user_path = origin_unlock_path();
+    let already_unlocked = user_path.as_ref().is_some_and(|path| path.is_file());
+
+    if already_unlocked {
+        #[cfg(debug_assertions)]
+        {
+            // Clean obsolete development markers once the per-user marker exists.
+            let mut legacy_paths = Vec::new();
+            if let Ok(directory) = std::env::current_dir() {
+                legacy_paths.push(directory.join("origin_unlocked.flag"));
+            }
+            if let Ok(executable) = std::env::current_exe() {
+                if let Some(parent) = executable.parent() {
+                    legacy_paths.push(parent.join("origin_unlocked.flag"));
+                }
+            }
+            for legacy in legacy_paths {
+                if user_path.as_ref().is_some_and(|path| path.as_path() != legacy.as_path()) {
+                    let _ = std::fs::remove_file(legacy);
+                }
+            }
+        }
+        return true;
+    }
+
+    // Migrate old project/executable-local markers only in development builds.
+    // A release downloaded by somebody else must never inherit the developer's
+    // local Origin completion marker from its install directory.
+    #[cfg(debug_assertions)]
+    {
+        let mut legacy_paths = Vec::new();
+        if let Ok(directory) = std::env::current_dir() {
+            legacy_paths.push(directory.join("origin_unlocked.flag"));
+        }
+        if let Ok(executable) = std::env::current_exe() {
+            if let Some(parent) = executable.parent() {
+                legacy_paths.push(parent.join("origin_unlocked.flag"));
+            }
+        }
+        for legacy in legacy_paths {
+            if legacy.is_file() {
+                persist_origin_unlock();
+                if origin_unlock_path().is_some_and(|path| path.is_file()) {
+                    let _ = std::fs::remove_file(legacy);
+                }
+                return true;
+            }
+        }
+    }
+
+    false
+}
+
+fn persist_origin_unlock() {
+    let Some(path) = origin_unlock_path() else { return; };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(path, b"NEXUS ORIGIN UNLOCKED\n");
+}
+
+// -----------------------------------------------------------------------------
 // Public screen entry point
 // -----------------------------------------------------------------------------
 
@@ -468,6 +601,7 @@ pub fn show(
             game.finale_started_at.unwrap_or(now),
             game.score,
             game.best_score,
+            &game.constellation_trace,
         ) {
             FinaleAction::ReturnToBoard => {
                 game.finale_open = false;
@@ -642,6 +776,17 @@ pub fn show(
             transcendence_elapsed,
             scale,
         );
+        let gravity = game.gravity_intensity(now);
+        if gravity > 0.015 {
+            paint_gravity_anomaly(
+                &fx_painter,
+                board_rect,
+                now as f32,
+                gravity,
+                game.gravity_seed(now),
+                scale,
+            );
+        }
     }
     paint_swipe_feedback(ui, board_rect, game, scale);
 
@@ -715,9 +860,20 @@ pub fn show(
                 egui::pos2(screen.center().x, screen.bottom() - 88.0 * scale),
                 egui::vec2((420.0 * scale).min(screen.width() - 34.0 * scale), 48.0 * scale),
             );
-            if paint_finale_unlock_button(ui, final_rect, scale, now as f32) {
+            if paint_finale_unlock_button(
+                ui,
+                final_rect,
+                scale,
+                now,
+                &mut game.finale_charge_started_at,
+            ) {
+                // The secret unlock is earned as soon as the fully charged
+                // final seal opens the celebration, even if the app closes
+                // before the player chooses where to go next.
+                persist_origin_unlock();
                 game.finale_open = true;
                 game.finale_started_at = Some(now);
+                game.finale_charge_started_at = None;
                 ui.ctx().request_repaint();
             }
         } else if game.has_won && game.ascension_started_at.is_none() {
@@ -1086,7 +1242,7 @@ fn paint_surge_backdrop(painter: &egui::Painter, screen: egui::Rect, time: f32) 
             } else {
                 egui::Color32::from_rgba_unmultiplied(78, 177, 220, alpha)
             };
-            painter.line_segment([p1, p2], egui::Stroke::new(0.8, color));
+            painter.line_segment([p1, p2], egui::Stroke::new(0.8_f32, color));
         }
     }
 
@@ -1691,7 +1847,7 @@ fn paint_transcendent_backdrop(painter: &egui::Painter, screen: egui::Rect, time
         painter.circle_filled(point, radius, with_alpha(color, 0.18 + twinkle * 0.56));
         if index % 29 == 0 {
             let tail = point - egui::vec2(9.0 + twinkle * 15.0, 3.0 + twinkle * 5.0);
-            painter.line_segment([tail, point], egui::Stroke::new(0.8, with_alpha(color, 0.32)));
+            painter.line_segment([tail, point], egui::Stroke::new(0.8_f32, with_alpha(color, 0.32)));
         }
     }
 }
@@ -1801,7 +1957,12 @@ fn paint_transcendent_effects(
 
     // The 8192 tile becomes the singularity's anchor point.
     let origin = game.transcendence_origin
-        .and_then(|index| transcendent_board_cells(board, elapsed).get(index).copied())
+        .and_then(|index| transcendent_board_cells(
+            board,
+            elapsed,
+            game.gravity_intensity(now),
+            game.gravity_seed(now),
+        ).get(index).copied())
         .map(|cell| cell.center())
         .unwrap_or(center);
     let pulse_radius = board.width() * (0.12 + fract(elapsed * 0.17) * 0.85);
@@ -2116,28 +2277,44 @@ fn paint_transcendent_foreground_energy(
     }
 }
 
-fn paint_finale_unlock_button(ui: &mut egui::Ui, rect: egui::Rect, scale: f32, time: f32) -> bool {
+fn paint_finale_unlock_button(
+    ui: &mut egui::Ui,
+    rect: egui::Rect,
+    scale: f32,
+    now: f64,
+    charge_started_at: &mut Option<f64>,
+) -> bool {
+    const CHARGE_SECONDS: f64 = 2.65;
     let response = ui
-        .interact(rect, ui.make_persistent_id("nexus_2048_8192_finale_unlock"), egui::Sense::click())
+        .interact(rect, ui.make_persistent_id("nexus_2048_8192_finale_unlock"), egui::Sense::click_and_drag())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     let hovered = response.hovered();
     let pressed = response.is_pointer_button_down_on();
-    let pulse = 0.5 + 0.5 * (time * 2.1).sin();
-    let lift = if pressed { 1.5 * scale } else if hovered { -2.0 * scale } else { 0.0 };
+
+    if pressed {
+        charge_started_at.get_or_insert(now);
+    } else {
+        *charge_started_at = None;
+    }
+    let progress = (*charge_started_at)
+        .map(|started| ((now - started) / CHARGE_SECONDS).clamp(0.0, 1.0) as f32)
+        .unwrap_or(0.0);
+    let ready = progress >= 1.0;
+    let pulse = 0.5 + 0.5 * (now as f32 * (2.1 + progress * 2.4)).sin();
+    let lift = if pressed { 1.2 * scale } else if hovered { -2.0 * scale } else { 0.0 };
     let visual = rect.translate(egui::vec2(0.0, lift));
     let painter = ui.painter();
 
-    // Layered bloom and a pair of orbiting glints make this feel like a portal,
-    // not another ordinary rectangular UI button.
+    let bloom = 0.12 + progress * 0.26 + pulse * 0.06;
     painter.rect_filled(
-        visual.expand((11.0 + pulse * 5.0) * scale),
+        visual.expand((11.0 + pulse * 5.0 + progress * 14.0) * scale),
         23.0 * scale,
-        egui::Color32::from_rgba_unmultiplied(176, 150, 255, (13.0 + pulse * 16.0) as u8),
+        egui::Color32::from_rgba_unmultiplied(176, 150, 255, (bloom * 150.0) as u8),
     );
     painter.rect_filled(
         visual.expand(5.0 * scale),
         19.0 * scale,
-        egui::Color32::from_rgba_unmultiplied(246, 203, 125, (18.0 + pulse * 20.0) as u8),
+        egui::Color32::from_rgba_unmultiplied(246, 203, 125, (18.0 + pulse * 20.0 + progress * 58.0) as u8),
     );
     painter.rect_filled(
         visual.translate(egui::vec2(0.0, 4.0 * scale)),
@@ -2147,36 +2324,127 @@ fn paint_finale_unlock_button(ui: &mut egui::Ui, rect: egui::Rect, scale: f32, t
     painter.rect_filled(
         visual,
         16.0 * scale,
-        if hovered { egui::Color32::from_rgb(46, 43, 82) } else { egui::Color32::from_rgb(25, 28, 57) },
+        if ready { egui::Color32::from_rgb(66, 58, 91) }
+        else if pressed { egui::Color32::from_rgb(40, 37, 76) }
+        else if hovered { egui::Color32::from_rgb(46, 43, 82) }
+        else { egui::Color32::from_rgb(25, 28, 57) },
     );
     painter.rect_stroke(
         visual,
         16.0 * scale,
-        egui::Stroke::new(1.2 * scale + pulse * 0.6 * scale, egui::Color32::from_rgb(241, 211, 157)),
+        egui::Stroke::new(1.2 * scale + pulse * 0.6 * scale + progress * 1.1 * scale, egui::Color32::from_rgb(241, 211, 157)),
         egui::StrokeKind::Inside,
     );
-    let center = visual.center();
-    for side in [-1.0_f32, 1.0_f32] {
-        let x = center.x + side * (visual.width() * 0.43);
-        let y = center.y + (time * 1.5 + side).sin() * 8.0 * scale;
-        painter.circle_filled(egui::pos2(x, y), (2.1 + pulse * 1.2) * scale, COLOR_GOLD);
-        painter.circle_filled(egui::pos2(x, y), (7.0 + pulse * 3.0) * scale, with_alpha(COLOR_GOLD, 0.16));
+
+    // The energy meter fills from left to right as the player holds the seal.
+    let meter = egui::Rect::from_min_max(
+        egui::pos2(visual.left() + 15.0 * scale, visual.bottom() - 3.0 * scale),
+        egui::pos2(visual.left() + 15.0 * scale + (visual.width() - 30.0 * scale) * progress, visual.bottom() - 1.0 * scale),
+    );
+    if progress > 0.0 {
+        painter.rect_filled(meter.expand(2.0 * scale), 2.0 * scale, with_alpha(COLOR_GOLD, 0.20 + progress * 0.25));
+        painter.rect_filled(meter, 1.0 * scale, COLOR_GOLD);
     }
+
+    // A segmented orbit visibly charges around the button rather than using a
+    // generic progress bar alone.
+    let orbit_center = visual.center();
+    let orbit_radius = visual.height() * 0.78;
+    let segments = (64.0 * progress).ceil() as usize;
+    let mut previous = None;
+    for segment in 0..segments {
+        let angle_a = -std::f32::consts::FRAC_PI_2 + segment as f32 / 64.0 * std::f32::consts::TAU;
+        let angle_b = -std::f32::consts::FRAC_PI_2 + (segment + 1) as f32 / 64.0 * std::f32::consts::TAU;
+        let a = orbit_center + egui::vec2(angle_a.cos(), angle_a.sin()) * orbit_radius;
+        let b = orbit_center + egui::vec2(angle_b.cos(), angle_b.sin()) * orbit_radius;
+        painter.line_segment([a, b], egui::Stroke::new(1.0 * scale, with_alpha(COLOR_GOLD, 0.48 + progress * 0.44)));
+        previous = Some(b);
+    }
+    if let Some(point) = previous {
+        painter.circle_filled(point, (2.0 + pulse * 1.2) * scale, egui::Color32::WHITE);
+        painter.circle_filled(point, (7.0 + pulse * 2.0) * scale, with_alpha(COLOR_GOLD, 0.18 + progress * 0.28));
+    }
+
+    for side in [-1.0_f32, 1.0] {
+        let x = orbit_center.x + side * (visual.width() * 0.43);
+        let y = orbit_center.y + (now as f32 * 1.5 + side).sin() * 8.0 * scale;
+        painter.circle_filled(egui::pos2(x, y), (2.1 + pulse * 1.2 + progress) * scale, COLOR_GOLD);
+        painter.circle_filled(egui::pos2(x, y), (7.0 + pulse * 3.0 + progress * 4.0) * scale, with_alpha(COLOR_GOLD, 0.16 + progress * 0.20));
+    }
+
+    let label = if ready { "THE CONSTELLATION IS ALIGNED" }
+        else if progress > 0.04 { "KEEP HOLDING  /  OPENING THE FINAL FRONTIER" }
+        else { "HOLD TO OPEN THE FINAL CELEBRATION" };
+    let sublabel = if ready { "REVEALING THE ORIGIN" }
+        else { "HOLD STEADY  ·  DO NOT RELEASE" };
     painter.text(
-        egui::pos2(center.x, center.y - 5.0 * scale),
+        egui::pos2(orbit_center.x, orbit_center.y - 5.0 * scale),
         egui::Align2::CENTER_CENTER,
-        "OPEN THE FINAL CELEBRATION",
-        egui::FontId::monospace(9.0 * scale),
+        label,
+        egui::FontId::monospace(8.7 * scale),
         egui::Color32::from_rgb(255, 239, 204),
     );
     painter.text(
-        egui::pos2(center.x, center.y + 10.0 * scale),
+        egui::pos2(orbit_center.x, orbit_center.y + 10.0 * scale),
         egui::Align2::CENTER_CENTER,
-        "A MOMENT JUST FOR YOU  /  8192",
-        egui::FontId::monospace(6.5 * scale),
-        egui::Color32::from_rgb(172, 190, 229),
+        sublabel,
+        egui::FontId::monospace(6.2 * scale),
+        egui::Color32::from_rgb(185, 197, 232),
     );
-    response.clicked()
+    ready
+}
+
+fn paint_constellation_replay(
+    painter: &egui::Painter,
+    screen: egui::Rect,
+    elapsed: f32,
+    trace: &[[f32; 2]],
+    scale: f32,
+) {
+    let count = trace.len();
+    if count == 0 {
+        return;
+    }
+    let reveal = ((elapsed - 0.35) / 3.8).clamp(0.0, 1.0);
+    let visible = ((count as f32 * reveal).ceil() as usize).clamp(1, count);
+    let map_point = |point: [f32; 2]| {
+        egui::pos2(
+            screen.left() + screen.width() * (0.10 + point[0] * 0.80),
+            screen.top() + screen.height() * (0.10 + point[1] * 0.49),
+        )
+    };
+
+    let mut previous = None;
+    for (index, point) in trace.iter().take(visible).enumerate() {
+        let position = map_point(*point);
+        let progress = index as f32 / count.max(1) as f32;
+        let fade = (0.20 + progress * 0.48) * reveal;
+        if let Some(old) = previous {
+            painter.line_segment(
+                [old, position],
+                egui::Stroke::new(3.0 * scale, with_alpha(COLOR_CYAN, fade * 0.10)),
+            );
+            painter.line_segment(
+                [old, position],
+                egui::Stroke::new(0.72 * scale, with_alpha(if index % 5 == 0 { COLOR_GOLD } else { COLOR_CYAN }, fade * 0.68)),
+            );
+        }
+        let twinkle = 0.5 + 0.5 * (elapsed * (1.2 + (index % 5) as f32 * 0.18) + index as f32).sin();
+        let color = if index % 7 == 0 { COLOR_GOLD } else if index % 3 == 0 { COLOR_PURPLE } else { COLOR_CYAN };
+        painter.circle_filled(position, (1.1 + twinkle * 1.55) * scale, with_alpha(color, fade + twinkle * 0.28));
+        if index % 4 == 0 {
+            painter.circle_stroke(position, (3.5 + twinkle * 2.0) * scale, egui::Stroke::new(0.55 * scale, with_alpha(color, fade * 0.35)));
+        }
+        previous = Some(position);
+    }
+
+    painter.text(
+        egui::pos2(screen.center().x, screen.top() + 45.0 * scale),
+        egui::Align2::CENTER_CENTER,
+        "YOUR MOVES  /  WRITTEN INTO THE STARS",
+        egui::FontId::monospace(7.3 * scale),
+        with_alpha(COLOR_CYAN, 0.34 + reveal * 0.42),
+    );
 }
 
 fn paint_true_finale(
@@ -2186,6 +2454,7 @@ fn paint_true_finale(
     started_at: f64,
     score: u32,
     best: u32,
+    constellation_trace: &[[f32; 2]],
 ) -> FinaleAction {
     let elapsed = (now - started_at).max(0.0) as f32;
     let scale = (screen.width() / 1200.0).min(screen.height() / 820.0).clamp(0.72, 1.14);
@@ -2195,6 +2464,7 @@ fn paint_true_finale(
     let pulse = 0.5 + 0.5 * (elapsed * 1.35).sin();
 
     paint_transcendent_backdrop(&painter, screen, elapsed * 0.72);
+    paint_constellation_replay(&painter, screen, elapsed, constellation_trace, scale);
 
     // The finale opens the singularity into a bright, slow-moving crown.
     let flash = (1.0 - elapsed / 1.25).clamp(0.0, 1.0);
@@ -2298,6 +2568,13 @@ fn paint_true_finale(
         format!("BEST  {}", best),
         egui::FontId::monospace(7.5 * scale),
         with_alpha(COLOR_GOLD, 0.78),
+    );
+    painter.text(
+        egui::pos2(center.x, stat_y + 23.0 * scale),
+        egui::Align2::CENTER_CENTER,
+        "A NEW WORLD AWAITS  /  THE ORIGIN",
+        egui::FontId::monospace(7.3 * scale),
+        with_alpha(COLOR_GOLD, 0.84 + pulse * 0.12),
     );
 
     // The final call-to-action sits at the bottom, framed like a ceremonial seal.
@@ -3088,6 +3365,71 @@ fn paint_ascension_effects(
     );
 }
 
+fn paint_gravity_anomaly(
+    painter: &egui::Painter,
+    board: egui::Rect,
+    time: f32,
+    intensity: f32,
+    seed: f32,
+    scale: f32,
+) {
+    let center = board.center()
+        + egui::vec2(
+            (seed * 2.31 + time * 0.34).sin() * board.width() * 0.19,
+            (seed * 1.73 + time * 0.29).cos() * board.height() * 0.16,
+        );
+    let radius = board.width() * (0.11 + intensity * 0.055);
+
+    // A compact dark lens sits over the shifting gravitational focus, with
+    // several luminous rings to make the distortion readable at a glance.
+    painter.circle_filled(center, radius * 0.54, egui::Color32::from_rgba_unmultiplied(3, 5, 19, (42.0 * intensity) as u8));
+    for ring in 0..5 {
+        let ring_phase = time * (0.34 + ring as f32 * 0.045) + seed * 1.7 + ring as f32 * 0.71;
+        let ring_radius = radius * (0.72 + ring as f32 * 0.27) * (1.0 + ring_phase.sin() * 0.035);
+        let color = match ring % 3 { 0 => COLOR_CYAN, 1 => COLOR_PURPLE, _ => COLOR_GOLD };
+        painter.circle_stroke(
+            center,
+            ring_radius,
+            egui::Stroke::new((0.7 + intensity * 1.35) * scale, with_alpha(color, 0.11 + intensity * 0.29)),
+        );
+    }
+
+    // Curved orbit filaments bend around the focus like light passing a black hole.
+    for arm in 0..6 {
+        let arm_seed = arm as f32;
+        let base_angle = arm_seed * std::f32::consts::TAU / 6.0 + time * (0.27 + seed * 0.012);
+        let mut previous = None;
+        for step in 0..34 {
+            let t = step as f32 / 33.0;
+            let angle = base_angle + t * (1.25 + intensity * 1.7);
+            let orbit = radius * (0.75 + t * (1.35 + intensity * 0.75));
+            let point = center + egui::vec2(angle.cos() * orbit, angle.sin() * orbit * 0.72);
+            if let Some(old) = previous {
+                let color = if arm % 2 == 0 { COLOR_CYAN } else { COLOR_PURPLE };
+                let alpha = (0.12 + intensity * 0.30) * (1.0 - t * 0.48);
+                painter.line_segment([old, point], egui::Stroke::new(2.7 * scale, with_alpha(color, alpha * 0.25)));
+                painter.line_segment([old, point], egui::Stroke::new(0.85 * scale, with_alpha(color, alpha)));
+            }
+            previous = Some(point);
+        }
+    }
+
+    // Infalling sparks accelerate as they approach the lens.
+    for index in 0..28 {
+        let value = index as f32;
+        let angle = value * 2.399_963_1 + time * (0.42 + intensity * 0.9) * if index % 2 == 0 { 1.0 } else { -1.0 };
+        let distance = radius * (1.1 + fract(value * 0.618_034) * 1.7);
+        let point = center + egui::vec2(angle.cos(), angle.sin() * 0.76) * distance;
+        let tail = point - (point - center).normalized() * (5.0 + intensity * 12.0) * scale;
+        let color = if index % 3 == 0 { COLOR_GOLD } else if index % 3 == 1 { COLOR_CYAN } else { COLOR_PURPLE };
+        painter.line_segment([tail, point], egui::Stroke::new(2.0 * scale, with_alpha(color, intensity * 0.22)));
+        painter.circle_filled(point, (0.75 + intensity * 1.55) * scale, with_alpha(egui::Color32::WHITE, intensity * 0.72));
+    }
+
+    let flare = 0.5 + 0.5 * (time * 5.1 + seed).sin();
+    painter.circle_stroke(center, radius * (0.58 + flare * 0.12), egui::Stroke::new(1.2 * scale, with_alpha(COLOR_GOLD, intensity * (0.35 + flare * 0.35))));
+}
+
 fn paint_board(ui: &egui::Ui, rect: egui::Rect, game: &Game2048, now: f64) {
     let painter = ui.painter_at(rect.expand(76.0));
     let outer_radius = 20.0_f32;
@@ -3130,8 +3472,10 @@ fn paint_board(ui: &egui::Ui, rect: egui::Rect, game: &Game2048, now: f64) {
     // independent floating plate, with its own slow drift and a visible gap.
     let cells = if phase == BoardPhase::Transcendent {
         let elapsed = (now - game.transcendence_started_at.unwrap_or(now)).max(0.0) as f32;
-        let floating_cells = transcendent_board_cells(rect, elapsed);
-        paint_transcendent_board_islands(&painter, rect, &floating_cells, elapsed);
+        let gravity = game.gravity_intensity(now);
+        let gravity_seed = game.gravity_seed(now);
+        let floating_cells = transcendent_board_cells(rect, elapsed, gravity, gravity_seed);
+        paint_transcendent_board_islands(&painter, rect, &floating_cells, elapsed, gravity, gravity_seed);
         floating_cells
     } else {
         painter.rect_filled(
@@ -3266,7 +3610,12 @@ fn paint_board(ui: &egui::Ui, rect: egui::Rect, game: &Game2048, now: f64) {
 /// Four independently drifting 2x2 fragments. The input hitbox remains the
 /// original board rectangle (plus a generous margin), so the presentation
 /// never makes the game harder to control.
-fn transcendent_board_cells(board: egui::Rect, time: f32) -> [egui::Rect; 16] {
+fn transcendent_board_cells(
+    board: egui::Rect,
+    time: f32,
+    gravity: f32,
+    gravity_seed: f32,
+) -> [egui::Rect; 16] {
     let base = board_cells(board);
     // The board does not instantly teleport into pieces: it visibly fractures
     // over the first 2.4 seconds after the 8192 merge.
@@ -3291,9 +3640,19 @@ fn transcendent_board_cells(board: egui::Rect, time: f32) -> [egui::Rect; 16] {
             (time * 1.05 + index as f32 * 1.9).sin() * 1.55 * fracture,
             (time * 0.91 + index as f32 * 1.3).cos() * 1.4 * fracture,
         );
+        let singularity = board.center()
+            + egui::vec2(
+                (gravity_seed * 2.31 + time * 0.34).sin() * board.width() * 0.19,
+                (gravity_seed * 1.73 + time * 0.29).cos() * board.height() * 0.16,
+            );
+        let radial = base[index].center() - singularity;
+        let pull = -radial.normalized() * (gravity * board.width() * 0.055);
+        let tangent = egui::vec2(-radial.y, radial.x).normalized()
+            * (gravity * (time * 2.2 + index as f32 * 0.47 + gravity_seed).sin() * 6.5);
         let center = board.center() + (base[index].center() - board.center()) * visual_scale
-            + quadrant_offset + cell_wobble;
-        egui::Rect::from_center_size(center, base[index].size() * visual_scale)
+            + quadrant_offset + cell_wobble + pull + tangent;
+        let gravity_scale = 1.0 - gravity * (0.025 + (index % 3) as f32 * 0.006);
+        egui::Rect::from_center_size(center, base[index].size() * visual_scale * gravity_scale)
     })
 }
 
@@ -3302,6 +3661,8 @@ fn paint_transcendent_board_islands(
     board: egui::Rect,
     cells: &[egui::Rect; 16],
     time: f32,
+    gravity: f32,
+    gravity_seed: f32,
 ) {
     let center = board.center();
     let pulse = 0.5 + 0.5 * (time * 1.25).sin();
@@ -3331,8 +3692,8 @@ fn paint_transcendent_board_islands(
         let outer = plate.center() - direction * (plate.width() * 0.34);
         let color = if quadrant % 2 == 0 { COLOR_CYAN } else { COLOR_GOLD };
         let flicker = 0.45 + 0.55 * (time * (3.1 + quadrant as f32 * 0.37) + quadrant as f32).sin().abs();
-        painter.line_segment([inner, outer], egui::Stroke::new(5.2, with_alpha(color, (0.06 + flicker * 0.07) * fracture)));
-        painter.line_segment([inner, outer], egui::Stroke::new(1.0, with_alpha(color, (0.22 + flicker * 0.42) * fracture)));
+        painter.line_segment([inner, outer], egui::Stroke::new(5.2 + gravity * 4.0, with_alpha(color, (0.06 + flicker * 0.07 + gravity * 0.08) * fracture)));
+        painter.line_segment([inner, outer], egui::Stroke::new(1.0 + gravity * 0.8, with_alpha(color, (0.22 + flicker * 0.42 + gravity * 0.20) * fracture)));
         painter.circle_filled(inner, 2.3 + flicker * 1.1, with_alpha(color, (0.35 + flicker * 0.45) * fracture));
     }
 
@@ -3345,8 +3706,10 @@ fn paint_transcendent_board_islands(
         };
         let phase = quadrant as f32 * 1.41;
         let drift = egui::vec2(
-            (time * 0.63 + phase).sin() * 2.0 * fracture,
-            (time * 0.57 + phase).cos() * 1.8 * fracture,
+            (time * 0.63 + phase).sin() * 2.0 * fracture
+                + (gravity_seed * 2.0 + phase).sin() * gravity * 5.0,
+            (time * 0.57 + phase).cos() * 1.8 * fracture
+                + (gravity_seed * 1.7 + phase).cos() * gravity * 4.0,
         );
         let plate = plate.translate(drift);
         let radius = 14.0;
@@ -3375,7 +3738,7 @@ fn paint_transcendent_board_islands(
         painter.rect_stroke(
             plate.shrink(4.0),
             radius - 4.0,
-            egui::Stroke::new(0.65, with_alpha(COLOR_GOLD, 0.16 + pulse * 0.12)),
+            egui::Stroke::new(0.65_f32, with_alpha(COLOR_GOLD, 0.16 + pulse * 0.12)),
             egui::StrokeKind::Inside,
         );
 

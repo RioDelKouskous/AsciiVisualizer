@@ -119,7 +119,7 @@ impl Visualizer {
             }
             Screen::Game2048 => self.discord_rpc.set_activity(
                 "Playing NEXUS 2048",
-                "Trying to reach the 4096 core",
+                "Trying to reach the 8192 final frontier",
             ),
         }
     }
@@ -159,6 +159,8 @@ impl Visualizer {
             AnimationKind::Amethyst => "amethyst",
             AnimationKind::TrainStation => "train_station",
             AnimationKind::Balatro => "balatro",
+            // Reuse the celestial Starfall score for the secret Origin world.
+            AnimationKind::Origin => "starfall",
         };
 
         let default_path = format!("assets/music/{folder}/{folder}.ogg");
@@ -420,6 +422,7 @@ impl eframe::App for Visualizer {
                 Some(AnimationKind::Amethyst) => egui::Color32::from_rgb(170, 105, 225),
                 Some(AnimationKind::TrainStation) => egui::Color32::from_rgb(165, 185, 205),
                 Some(AnimationKind::Balatro) => egui::Color32::from_rgb(148, 67, 151),
+                Some(AnimationKind::Origin) => egui::Color32::from_rgb(255, 232, 190),
                 None => egui::Color32::from_rgb(65, 220, 255),
             };
 

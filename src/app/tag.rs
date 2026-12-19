@@ -161,5 +161,6 @@ pub fn tags_for(kind: AnimationKind) -> &'static [Tag] {
         AnimationKind::TrainStation => &[Monochrome, City, Calm, Atmospheric],
         AnimationKind::Balatro => &[Abstract, Psychedelic, Colorful, Hypnotic],
         AnimationKind::Origin => &[Bright, Space, Dreamlike, Mystery, Calm],
+        AnimationKind::Eclipse => &[Dark, Intense, Eerie, Mystery, Atmospheric],
     }
 }

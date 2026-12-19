@@ -285,10 +285,10 @@ impl Game2048 {
 
         let mut rng = rand::rng();
         let chosen = empty_cells[rng.random_range(0..empty_cells.len())];
-        let key_mode_enabled = crate::settings::load().key_mode_enabled();
-        self.board[chosen] = if key_mode_enabled {
-            if rng.random_range(0..2) == 0 { 64 } else { 128 }
-        } else if rng.random_range(0..2) == 0 {
+        let roll = rng.random_range(0..2);
+        self.board[chosen] = if crate::settings::load().key_mode_enabled() {
+            if roll == 0 { 64 } else { 128 }
+        } else if roll == 0 {
             4
         } else {
             2
@@ -498,59 +498,8 @@ fn origin_unlock_path() -> Option<PathBuf> {
 }
 
 /// Returns true once the player has completed the 8192 finale at least once.
-/// The unlock is stored per-user, outside the project/release directory.
 pub fn origin_is_unlocked() -> bool {
-    let user_path = origin_unlock_path();
-    let already_unlocked = user_path.as_ref().is_some_and(|path| path.is_file());
-
-    if already_unlocked {
-        #[cfg(debug_assertions)]
-        {
-            // Clean obsolete development markers once the per-user marker exists.
-            let mut legacy_paths = Vec::new();
-            if let Ok(directory) = std::env::current_dir() {
-                legacy_paths.push(directory.join("origin_unlocked.flag"));
-            }
-            if let Ok(executable) = std::env::current_exe() {
-                if let Some(parent) = executable.parent() {
-                    legacy_paths.push(parent.join("origin_unlocked.flag"));
-                }
-            }
-            for legacy in legacy_paths {
-                if user_path.as_ref().is_some_and(|path| path.as_path() != legacy.as_path()) {
-                    let _ = std::fs::remove_file(legacy);
-                }
-            }
-        }
-        return true;
-    }
-
-    // Migrate old project/executable-local markers only in development builds.
-    // A release downloaded by somebody else must never inherit the developer's
-    // local Origin completion marker from its install directory.
-    #[cfg(debug_assertions)]
-    {
-        let mut legacy_paths = Vec::new();
-        if let Ok(directory) = std::env::current_dir() {
-            legacy_paths.push(directory.join("origin_unlocked.flag"));
-        }
-        if let Ok(executable) = std::env::current_exe() {
-            if let Some(parent) = executable.parent() {
-                legacy_paths.push(parent.join("origin_unlocked.flag"));
-            }
-        }
-        for legacy in legacy_paths {
-            if legacy.is_file() {
-                persist_origin_unlock();
-                if origin_unlock_path().is_some_and(|path| path.is_file()) {
-                    let _ = std::fs::remove_file(legacy);
-                }
-                return true;
-            }
-        }
-    }
-
-    false
+    origin_unlock_path().is_some_and(|path| path.is_file())
 }
 
 fn persist_origin_unlock() {
@@ -559,6 +508,13 @@ fn persist_origin_unlock() {
         let _ = std::fs::create_dir_all(parent);
     }
     let _ = std::fs::write(path, b"NEXUS ORIGIN UNLOCKED\n");
+}
+
+/// Consumes the hidden environment unlock when the player refuses the Light.
+pub fn consume_origin_unlock() {
+    if let Some(path) = origin_unlock_path() {
+        let _ = std::fs::remove_file(path);
+    }
 }
 
 // -----------------------------------------------------------------------------

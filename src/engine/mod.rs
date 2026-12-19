@@ -57,4 +57,15 @@ pub trait Animation {
     fn music_path_override(&self) -> Option<&'static str> {
         None
     }
+
+    /// Optional one-shot request to replace the current environment soundtrack.
+    fn take_music_request(&mut self) -> Option<&'static str> {
+        None
+    }
+
+    /// Optional one-shot request to return to the NEXUS library.
+    /// `Some(true)` revokes the one-time Origin unlock; `Some(false)` keeps it.
+    fn take_exit_to_library(&mut self) -> Option<bool> {
+        None
+    }
 }

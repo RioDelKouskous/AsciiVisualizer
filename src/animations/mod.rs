@@ -23,6 +23,7 @@ pub mod amethyst;
 pub mod train_station;
 pub mod balatro;
 pub mod origin;
+pub mod eclipse;
 
 use crate::engine::Animation;
 
@@ -53,6 +54,7 @@ pub enum AnimationKind {
     TrainStation,
     Balatro,
     Origin,
+    Eclipse,
 }
 
 impl AnimationKind {
@@ -83,6 +85,7 @@ impl AnimationKind {
             Self::TrainStation => "Train Station",
             Self::Balatro => "Balatro",
             Self::Origin => "THE ORIGIN",
+            Self::Eclipse => "Eclipse",
         }
     }
 
@@ -95,7 +98,7 @@ impl AnimationKind {
             Self::Christmas => "A peaceful snowy Christmas night",
             Self::Aurora => "Flowing northern lights across a polar night",
             Self::Nebula => "Deep space and cosmic clouds",
-            Self::Starfall => "A shower of falling stars and glowing meteors",
+            Self::Starfall => "Falling stars. Something hides among them...",
             Self::Hollow => "An eerie forest of dead trees beneath a crescent moon",
             Self::Singularity => "A black hole surrounded by a glowing accretion disk",
             Self::Solstice => "A beautiful pink-orange sunset over a tropical beach",
@@ -113,6 +116,7 @@ impl AnimationKind {
             Self::TrainStation => "Seems like that train is lagging...",
             Self::Balatro => "Is that Jimbo?",
             Self::Origin => "A hidden celestial world beyond the final frontier",
+            Self::Eclipse => "A dead sun over a crimson wasteland",
         }
     }
 
@@ -143,6 +147,7 @@ impl AnimationKind {
             Self::TrainStation => Box::new(train_station::TrainStation::new()),
             Self::Balatro => Box::new(balatro::Balatro::new()),
             Self::Origin => Box::new(origin::Origin::new()),
+            Self::Eclipse => Box::new(eclipse::Eclipse::new()),
         }
     }
 }

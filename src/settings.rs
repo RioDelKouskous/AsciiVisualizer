@@ -2,7 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
 
-const KEY_MODE_CODE: &str = "8192_IS_THE_KEY";
+const KEY_MODE_CODE: &str = "8192KEY";
+const LEGACY_KEY_MODE_CODE: &str = "8192_IS_THE_KEY";
 
 /// Persistent, per-user NEXUS preferences and locally redeemed rewards.
 /// Nothing in this file is stored inside the project or installation folder.
@@ -17,6 +18,7 @@ pub struct Settings {
     pub discord_rpc_enabled: bool,
     pub redeemed_codes: BTreeSet<String>,
     pub boosted_spawns_enabled: bool,
+    pub starfall_secret_message_enabled: bool,
 }
 
 impl Default for Settings {
@@ -31,6 +33,7 @@ impl Default for Settings {
             discord_rpc_enabled: false,
             redeemed_codes: BTreeSet::new(),
             boosted_spawns_enabled: false,
+            starfall_secret_message_enabled: false,
         }
     }
 }
@@ -88,6 +91,7 @@ fn settings_path() -> Option<PathBuf> {
 
 fn parse_contents(contents: &str) -> Settings {
     let mut settings = Settings::default();
+    let mut starfall_setting_seen = false;
 
     for line in contents.lines() {
         let Some((key, value)) = line.trim().split_once('=') else {
@@ -134,6 +138,12 @@ fn parse_contents(contents: &str) -> Settings {
                     settings.boosted_spawns_enabled = enabled;
                 }
             }
+            "starfall_secret_message_enabled" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.starfall_secret_message_enabled = enabled;
+                    starfall_setting_seen = true;
+                }
+            }
             _ => {
                 if let Some(environment) = key.strip_prefix("muffled.") {
                     if !environment.is_empty() {
@@ -145,16 +155,26 @@ fn parse_contents(contents: &str) -> Settings {
                     }
                 } else if let Some(code) = key.strip_prefix("vault_code.") {
                     if !code.is_empty() && parse_bool(value) == Some(true) {
-                        settings.redeemed_codes.insert(code.to_ascii_uppercase());
+                        let normalized = code.to_ascii_uppercase();
+                        // Preserve the original reward for players who redeemed the old key.
+                        if normalized == LEGACY_KEY_MODE_CODE {
+                            settings.redeemed_codes.insert(KEY_MODE_CODE.to_owned());
+                        } else {
+                            settings.redeemed_codes.insert(normalized);
+                        }
                     }
                 }
             }
         }
     }
 
-    // A settings file cannot grant a reward by itself without the matching key.
+    // A settings file cannot grant rewards by itself without the matching key.
     if !settings.has_redeemed_code(KEY_MODE_CODE) {
         settings.boosted_spawns_enabled = false;
+        settings.starfall_secret_message_enabled = false;
+    } else if !starfall_setting_seen {
+        // Existing owners of the original key see the new clue by default once.
+        settings.starfall_secret_message_enabled = true;
     }
 
     settings
@@ -176,6 +196,7 @@ fn looks_like_nexus_settings(contents: &str) -> bool {
                 | "borderless"
                 | "discord_rpc_enabled"
                 | "boosted_spawns_enabled"
+                | "starfall_secret_message_enabled"
         ) || key.starts_with("muffled.")
             || key.starts_with("vault_code.")
     })
@@ -217,6 +238,14 @@ pub fn load() -> Settings {
 
     if let Ok(contents) = fs::read_to_string(&path) {
         let loaded = parse_contents(&contents);
+        let contains_legacy_key = contents.lines().any(|line| {
+            line.trim().starts_with("vault_code.8192_IS_THE_KEY=")
+        });
+        let missing_starfall_preference = loaded.has_redeemed_code(KEY_MODE_CODE)
+            && !contents.lines().any(|line| line.trim().starts_with("starfall_secret_message_enabled="));
+        if contains_legacy_key || missing_starfall_preference {
+            save(loaded.clone());
+        }
         // The per-user copy is authoritative; remove all old in-repo copies.
         for legacy in legacy_paths {
             if legacy != path {
@@ -266,7 +295,7 @@ pub fn save(settings: Settings) {
     }
 
     let mut contents = format!(
-        "volume={:.4}\nsfx_enabled={}\ndefault_muffled={}\nalways_on_top={}\nborderless={}\ndiscord_rpc_enabled={}\nboosted_spawns_enabled={}\n",
+        "volume={:.4}\nsfx_enabled={}\ndefault_muffled={}\nalways_on_top={}\nborderless={}\ndiscord_rpc_enabled={}\nboosted_spawns_enabled={}\nstarfall_secret_message_enabled={}\n",
         settings.volume.clamp(0.0, 1.0),
         settings.sfx_enabled,
         settings.default_muffled,
@@ -274,6 +303,7 @@ pub fn save(settings: Settings) {
         settings.borderless,
         settings.discord_rpc_enabled,
         settings.boosted_spawns_enabled && settings.has_redeemed_code(KEY_MODE_CODE),
+        settings.starfall_secret_message_enabled && settings.has_redeemed_code(KEY_MODE_CODE),
     );
 
     for (environment, enabled) in settings.muffled_environments {
@@ -311,8 +341,18 @@ pub fn redeem_vault_code(code: &str) -> VaultRedeemResult {
     }
 
     settings.redeemed_codes.insert(KEY_MODE_CODE.to_owned());
+    // The newly discovered constellation is enabled by default; players can
+    // switch it off in System Settings whenever they want a quiet Starfall.
+    settings.starfall_secret_message_enabled = true;
     save(settings);
     VaultRedeemResult::Redeemed
+}
+
+pub fn set_starfall_secret_message_enabled(enabled: bool) {
+    let mut settings = load();
+    settings.starfall_secret_message_enabled =
+        enabled && settings.has_redeemed_code(KEY_MODE_CODE);
+    save(settings);
 }
 
 pub fn set_boosted_spawns_enabled(enabled: bool) {

@@ -135,6 +135,7 @@ pub fn show(
                 AnimationKind::Amethyst,
                 AnimationKind::TrainStation,
                 AnimationKind::Balatro,
+                AnimationKind::Eclipse,
             ];
             if super::game_2048::origin_is_unlocked() {
                 kinds.push(AnimationKind::Origin);
@@ -801,8 +802,8 @@ pub fn show(
     // It floats above the library instead of shifting the environment cards.
     if settings_open {
         let popup_width = 318.0_f32;
-        let has_key_reward = crate::settings::load().has_redeemed_code("8192_IS_THE_KEY");
-        let popup_height = if has_key_reward { 350.0_f32 } else { 246.0_f32 };
+        let has_key_reward = crate::settings::load().has_redeemed_code("8192KEY");
+        let popup_height = if has_key_reward { 420.0_f32 } else { 246.0_f32 };
         let popup_x = (screen.right() - popup_width - 12.0).max(screen.left() + 12.0);
         let popup_y = (screen.bottom() - popup_height - 12.0).max(screen.top() + 12.0);
         egui::Area::new(egui::Id::new("nexus_system_settings_panel"))
@@ -867,10 +868,10 @@ pub fn show(
                         }
 
                         let saved_settings = crate::settings::load();
-                        if saved_settings.has_redeemed_code("8192_IS_THE_KEY") {
+                        if saved_settings.has_redeemed_code("8192KEY") {
                             ui.add_space(9.0);
                             ui.label(
-                                egui::RichText::new("VAULT REWARD / 8192 KEY MODE")
+                                egui::RichText::new("VAULT REWARD / 8192KEY ACCESS")
                                     .size(7.0)
                                     .strong()
                                     .color(egui::Color32::from_rgb(225, 190, 112)),
@@ -884,6 +885,19 @@ pub fn show(
                                 saved_settings.key_mode_enabled(),
                             ) {
                                 crate::settings::set_boosted_spawns_enabled(!saved_settings.key_mode_enabled());
+                            }
+
+                            ui.add_space(8.0);
+                            if setting_toggle_row(
+                                ui,
+                                "nexus_starfall_secret_message_toggle_hover",
+                                "SHOW SECRET MESSAGE IN STARFALL",
+                                "ALLOW THE 8192KEY CONSTELLATION TO APPEAR",
+                                saved_settings.starfall_secret_message_enabled,
+                            ) {
+                                crate::settings::set_starfall_secret_message_enabled(
+                                    !saved_settings.starfall_secret_message_enabled,
+                                );
                             }
                         }
 
@@ -1127,8 +1141,10 @@ pub fn show(
     selected
 }
 
-fn show_vault_page(ctx: &egui::Context, screen: egui::Rect, time: f32) -> bool {
+fn show_vault_page(ctx: &egui::Context, screen: egui::Rect, _time: f32) -> bool {
+    let now = ctx.input(|input| input.time);
     let mut back_requested = false;
+
     let mut code = ctx.data(|data| {
         data.get_temp::<String>(egui::Id::new("nexus_vault_code_input"))
             .unwrap_or_default()
@@ -1145,35 +1161,67 @@ fn show_vault_page(ctx: &egui::Context, screen: egui::Rect, time: f32) -> bool {
         data.get_temp::<f64>(egui::Id::new("nexus_vault_feedback_until"))
             .unwrap_or(0.0)
     });
-    let mut failure_until = ctx.data(|data| {
-        data.get_temp::<f64>(egui::Id::new("nexus_vault_failure_until"))
-            .unwrap_or(0.0)
+    let mut success_started_at = ctx.data(|data| {
+        data.get_temp::<f64>(egui::Id::new("nexus_vault_success_started"))
+            .unwrap_or(-10.0)
+    });
+    let mut failure_started_at = ctx.data(|data| {
+        data.get_temp::<f64>(egui::Id::new("nexus_vault_failure_started"))
+            .unwrap_or(-10.0)
     });
 
-    let now = time as f64;
-    let width = (screen.width() - 32.0).clamp(300.0, 590.0);
-    let height = 390.0_f32;
+    let success_elapsed = (now - success_started_at).max(0.0) as f32;
+    let failure_elapsed = (now - failure_started_at).max(0.0) as f32;
+    let success_active = success_elapsed < 2.8;
+    let failure_active = failure_elapsed < 0.78;
+    let success_progress = if success_active {
+        (success_elapsed / 2.8).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    let failure_progress = if failure_active {
+        (1.0 - failure_elapsed / 0.78).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+
+    let width = (screen.width() - 34.0).clamp(320.0, 650.0);
+    let estimated_height = 535.0_f32.min((screen.height() - 24.0).max(380.0));
+    let shake = if failure_progress > 0.0 {
+        (failure_elapsed * 58.0).sin() * 10.0 * failure_progress
+    } else {
+        0.0
+    };
     let position = egui::pos2(
-        (screen.center().x - width * 0.5).max(screen.left() + 12.0),
-        (screen.center().y - height * 0.5).max(screen.top() + 12.0),
+        screen.center().x - width * 0.5 + shake,
+        (screen.center().y - estimated_height * 0.5).max(screen.top() + 10.0),
     );
 
-    // Subtle vault halo and orbit marks behind the panel.
+    // Ambient vault rings and drifting signal points.
     let backdrop = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Middle,
         egui::Id::new("nexus_vault_backdrop"),
     ));
-    let halo_center = screen.center();
-    for index in 0..5 {
-        let radius = 150.0 + index as f32 * 34.0 + (time * 0.32 + index as f32).sin() * 5.0;
-        backdrop.circle_stroke(
-            halo_center,
-            radius,
-            egui::Stroke::new(
-                0.8_f32,
-                egui::Color32::from_rgba_unmultiplied(194, 157, 91, 13 + index as u8 * 2),
-            ),
-        );
+    let center = screen.center();
+    for ring in 0..6 {
+        let phase = now as f32 * (0.18 + ring as f32 * 0.012) + ring as f32 * 0.72;
+        let radius = 105.0 + ring as f32 * 36.0 + phase.sin() * 5.0;
+        let color = egui::Color32::from_rgba_unmultiplied(190, 160, 105, 10 + ring as u8 * 2);
+        backdrop.circle_stroke(center, radius, egui::Stroke::new(0.8_f32, color));
+    }
+    for index in 0..28 {
+        let phase = index as f32 * std::f32::consts::TAU / 28.0 + now as f32 * (0.07 + (index % 4) as f32 * 0.012);
+        let radius = 175.0 + (index % 5) as f32 * 26.0;
+        let point = center + egui::vec2(phase.cos() * radius, phase.sin() * radius * 0.58);
+        let alpha = (22.0 + 20.0 * (now as f32 * 0.9 + index as f32).sin().abs()) as u8;
+        backdrop.circle_filled(point, if index % 7 == 0 { 2.0 } else { 1.1 }, egui::Color32::from_rgba_unmultiplied(217, 189, 135, alpha));
+    }
+
+    if success_active {
+        paint_vault_success_burst(ctx, screen, now, success_elapsed);
+    }
+    if failure_active {
+        paint_vault_failure_glitch(ctx, screen, failure_elapsed, failure_progress);
     }
 
     egui::Area::new(egui::Id::new("nexus_vault_page"))
@@ -1181,201 +1229,265 @@ fn show_vault_page(ctx: &egui::Context, screen: egui::Rect, time: f32) -> bool {
         .fixed_pos(position)
         .show(ctx, |ui| {
             ui.set_width(width);
+            let border_color = if failure_active {
+                egui::Color32::from_rgb(240, 77, 91)
+            } else if success_active {
+                egui::Color32::from_rgb(
+                    egui_lerp_u8(115, 218, 1.0 - success_progress),
+                    egui_lerp_u8(105, 190, 1.0 - success_progress),
+                    egui_lerp_u8(82, 154, 1.0 - success_progress),
+                )
+            } else {
+                egui::Color32::from_rgb(116, 105, 82)
+            };
             egui::Frame::new()
-                .fill(egui::Color32::from_rgb(8, 13, 22))
-                .stroke(egui::Stroke::new(1.15_f32, egui::Color32::from_rgb(133, 111, 76)))
-                .corner_radius(18)
-                .inner_margin(egui::Margin::same(24))
+                .fill(egui::Color32::from_rgb(7, 12, 21))
+                .stroke(egui::Stroke::new(1.15 + failure_progress * 1.3, border_color))
+                .corner_radius(egui::CornerRadius::same(19))
+                .inner_margin(egui::Margin::same(25))
                 .show(ui, |ui| {
-                    ui.set_width(width - 48.0);
+                    ui.set_width(width - 50.0);
+
+                    // Header rail.
                     ui.horizontal(|ui| {
                         ui.label(
-                            egui::RichText::new("NEXUS  /  RESTRICTED ARCHIVE")
-                                .monospace()
-                                .size(8.0)
-                                .strong()
-                                .color(egui::Color32::from_rgb(176, 154, 114)),
+                            egui::RichText::new("N X  /  SECURITY DIVISION")
+                                .monospace().size(8.0).strong()
+                                .color(egui::Color32::from_rgb(168, 151, 117)),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let back = ui.add(
-                                egui::Button::new(
-                                    egui::RichText::new("← LIBRARY")
-                                        .monospace()
-                                        .size(8.0)
-                                        .color(egui::Color32::from_rgb(155, 176, 190)),
-                                )
-                                .fill(egui::Color32::from_rgb(15, 24, 34))
-                                .stroke(egui::Stroke::new(0.8_f32, egui::Color32::from_rgb(52, 75, 91))),
+                                egui::Button::new(egui::RichText::new("←  LIBRARY").monospace().size(8.0)
+                                    .color(egui::Color32::from_rgb(151, 171, 188)))
+                                    .fill(egui::Color32::from_rgb(13, 23, 35))
+                                    .stroke(egui::Stroke::new(0.8_f32, egui::Color32::from_rgb(48, 69, 84))),
                             );
-                            if back.clicked() {
-                                back_requested = true;
-                            }
+                            if back.clicked() { back_requested = true; }
                         });
                     });
 
-                    ui.add_space(25.0);
+                    ui.add_space(19.0);
                     ui.vertical_centered(|ui| {
-                        let title_color = egui::Color32::from_rgb(242, 213, 158);
-                        ui.label(
-                            egui::RichText::new("⌑")
-                                .size(38.0)
-                                .color(title_color),
+                        let (emblem_rect, _) = ui.allocate_exact_size(
+                            egui::vec2(82.0, 82.0), egui::Sense::hover(),
                         );
-                        ui.add_space(3.0);
+                        paint_vault_emblem(ui.painter(), emblem_rect, now as f32, success_active, success_progress, failure_progress);
+
+                        ui.add_space(5.0);
                         ui.label(
                             egui::RichText::new("THE VAULT")
-                                .monospace()
-                                .size(25.0)
-                                .strong()
-                                .color(egui::Color32::from_rgb(239, 230, 211)),
+                                .monospace().size(27.0).strong()
+                                .color(egui::Color32::from_rgb(241, 231, 211)),
                         );
                         ui.add_space(5.0);
                         ui.label(
-                            egui::RichText::new("RECOVERED KEYS  /  UNLOCK SEALED REWARDS")
-                                .monospace()
-                                .size(7.5)
-                                .color(egui::Color32::from_rgb(125, 146, 161)),
+                            egui::RichText::new("A KEY OPENS WHAT THE LIBRARY HIDES")
+                                .monospace().size(8.0)
+                                .color(egui::Color32::from_rgb(126, 151, 169)),
                         );
+                        ui.add_space(12.0);
+
+                        let status_color = if success_active {
+                            egui::Color32::from_rgb(128, 232, 190)
+                        } else if failure_active {
+                            egui::Color32::from_rgb(255, 104, 115)
+                        } else {
+                            egui::Color32::from_rgb(202, 177, 123)
+                        };
+                        let status_text = if success_active {
+                            "SIGNAL ACCEPTED  /  ACCESS GRANTED"
+                        } else if failure_active {
+                            "SIGNAL REJECTED  /  ACCESS DENIED"
+                        } else {
+                            "LOCAL ARCHIVE  ·  ENCRYPTED"
+                        };
+                        egui::Frame::new()
+                            .fill(egui::Color32::from_rgba_unmultiplied(status_color.r(), status_color.g(), status_color.b(), 15))
+                            .stroke(egui::Stroke::new(0.8_f32, egui::Color32::from_rgba_unmultiplied(status_color.r(), status_color.g(), status_color.b(), 70)))
+                            .corner_radius(egui::CornerRadius::same(20))
+                            .inner_margin(egui::Margin::symmetric(13, 6))
+                            .show(ui, |ui| {
+                                ui.label(egui::RichText::new(status_text).monospace().size(7.0).strong().color(status_color));
+                            });
                     });
 
-                    ui.add_space(24.0);
+                    ui.add_space(21.0);
                     ui.separator();
                     ui.add_space(17.0);
-                    ui.label(
-                        egui::RichText::new("ENTER AN ACCESS KEY")
-                            .monospace()
-                            .size(8.0)
-                            .strong()
-                            .color(egui::Color32::from_rgb(178, 191, 199)),
-                    );
-                    ui.add_space(7.0);
+                    ui.vertical_centered(|ui| {
+                        ui.label(
+                            egui::RichText::new("ENTER RECOVERED ACCESS KEY")
+                                .monospace().size(9.0).strong()
+                                .color(egui::Color32::from_rgb(186, 197, 205)),
+                        );
+                        ui.add_space(10.0);
 
-                    let controls_width = ui.available_width();
-                    let input = ui.add_sized(
-                        [controls_width, 43.0],
-                        egui::TextEdit::singleline(&mut code)
-                            .font(egui::FontId::monospace(12.0))
-                            .hint_text("TYPE RECOVERED KEY...")
-                            .char_limit(64),
-                    );
-                    let enter_pressed = input.lost_focus() && ctx.input(|i| i.key_pressed(egui::Key::Enter));
-                    ui.add_space(10.0);
+                        let input_width = (ui.available_width() - 34.0).clamp(230.0, 470.0);
+                        let input_stroke = if failure_active {
+                            egui::Color32::from_rgb(239, 76, 91)
+                        } else if success_active {
+                            egui::Color32::from_rgb(102, 220, 178)
+                        } else {
+                            egui::Color32::from_rgb(76, 105, 123)
+                        };
+                        let input_frame = egui::Frame::new()
+                            .fill(egui::Color32::from_rgb(5, 10, 17))
+                            .stroke(egui::Stroke::new(if failure_active { 1.6_f32 } else { 1.0_f32 }, input_stroke))
+                            .corner_radius(egui::CornerRadius::same(10))
+                            .inner_margin(egui::Margin::symmetric(12, 9));
+                        let input_response = input_frame.show(ui, |ui| {
+                            ui.add_sized(
+                                [input_width, 32.0],
+                                egui::TextEdit::singleline(&mut code)
+                                    .font(egui::FontId::monospace(13.0))
+                                    .horizontal_align(egui::Align::Center)
+                                    .hint_text("TYPE THE RECOVERED KEY")
+                                    .char_limit(64)
+                                    .frame(false),
+                            )
+                        }).inner;
+                        let enter_pressed = input_response.lost_focus()
+                            && ui.input(|input| input.key_pressed(egui::Key::Enter));
 
-                    let (button_rect, button_response) = ui.allocate_exact_size(
-                        egui::vec2(controls_width, 44.0),
-                        egui::Sense::click(),
-                    );
-                    let submit = button_response.clicked() || enter_pressed;
-                    if submit {
-                        match crate::settings::redeem_vault_code(&code) {
-                            crate::settings::VaultRedeemResult::Redeemed => {
-                                feedback = "KEY ACCEPTED  //  CHECK SYSTEM SETTINGS FOR THE WAY TO THE KEY.".to_owned();
-                                feedback_success = true;
-                                code.clear();
-                                failure_until = 0.0;
+                        ui.add_space(13.0);
+                        let button_width = input_width;
+                        let button_text = if success_active { "KEY ACCEPTED  ✓" } else { "DECRYPT & AUTHORIZE" };
+                        let button_fill = if failure_active {
+                            egui::Color32::from_rgb(91, 24, 39)
+                        } else if success_active {
+                            egui::Color32::from_rgb(19, 83, 72)
+                        } else {
+                            egui::Color32::from_rgb(72, 58, 34)
+                        };
+                        let button_stroke = if failure_active {
+                            egui::Color32::from_rgb(255, 91, 103)
+                        } else if success_active {
+                            egui::Color32::from_rgb(123, 241, 197)
+                        } else {
+                            egui::Color32::from_rgb(193, 157, 94)
+                        };
+                        let submit_response = ui.add_sized(
+                            [button_width, 46.0],
+                            egui::Button::new(
+                                egui::RichText::new(button_text).monospace().size(10.0).strong()
+                                    .color(egui::Color32::from_rgb(248, 237, 215)),
+                            )
+                            .fill(button_fill)
+                            .stroke(egui::Stroke::new(1.0 + failure_progress, button_stroke)),
+                        );
+                        let submit = submit_response.clicked() || enter_pressed;
+
+                        if submit {
+                            match crate::settings::redeem_vault_code(&code) {
+                                crate::settings::VaultRedeemResult::Redeemed => {
+                                    feedback = "KEY ACCEPTED  —  STARFALL TRANSMISSION AND ENHANCED SPAWNS ARE NOW IN SYSTEM SETTINGS.".to_owned();
+                                    feedback_success = true;
+                                    success_started_at = now;
+                                    failure_started_at = -10.0;
+                                    code.clear();
+                                }
+                                crate::settings::VaultRedeemResult::AlreadyRedeemed => {
+                                    feedback = "THIS KEY IS ALREADY IN YOUR ARCHIVE. ITS REWARD IS READY.".to_owned();
+                                    feedback_success = true;
+                                    success_started_at = now;
+                                    failure_started_at = -10.0;
+                                    code.clear();
+                                }
+                                crate::settings::VaultRedeemResult::Invalid => {
+                                    feedback = "ACCESS DENIED  —  NO MATCHING SIGNAL FOUND.".to_owned();
+                                    feedback_success = false;
+                                    failure_started_at = now;
+                                    success_started_at = -10.0;
+                                }
                             }
-                            crate::settings::VaultRedeemResult::AlreadyRedeemed => {
-                                feedback = "KEY ALREADY REGISTERED  //  REWARD IS IN SYSTEM SETTINGS.".to_owned();
-                                feedback_success = true;
-                                failure_until = 0.0;
-                            }
-                            crate::settings::VaultRedeemResult::Invalid => {
-                                feedback = "ACCESS DENIED  //  NO MATCHING KEY FOUND.".to_owned();
-                                feedback_success = false;
-                                failure_until = now + 0.72;
-                            }
+                            feedback_until = now + 5.2;
+                            ctx.request_repaint();
                         }
-                        feedback_until = now + 4.8;
-                    }
+                    });
 
-                    let failure_progress = ((failure_until - now) / 0.72).clamp(0.0, 1.0) as f32;
-                    let shake = if failure_progress > 0.0 {
-                        (now as f32 * 55.0).sin() * 4.0 * failure_progress
-                    } else {
-                        0.0
-                    };
-                    let visual_rect = button_rect.translate(egui::vec2(shake, 0.0));
-                    let hover = if button_response.hovered() { 1.0_f32 } else { 0.0 };
-                    let fill = if failure_progress > 0.0 {
-                        egui::Color32::from_rgb(
-                            48 + (failure_progress * 65.0) as u8,
-                            17,
-                            28 + (failure_progress * 24.0) as u8,
-                        )
-                    } else {
-                        egui::Color32::from_rgb(
-                            38 + (hover * 13.0) as u8,
-                            34 + (hover * 8.0) as u8,
-                            26 + (hover * 6.0) as u8,
-                        )
-                    };
-                    let border = if failure_progress > 0.0 {
-                        egui::Color32::from_rgb(255, 91, 103)
-                    } else {
-                        egui::Color32::from_rgb(198, 161, 98)
-                    };
-                    ui.painter().rect_filled(visual_rect, 8.0, fill);
-                    ui.painter().rect_stroke(
-                        visual_rect,
-                        8.0,
-                        egui::Stroke::new(1.0 + failure_progress * 1.2, border),
-                        egui::StrokeKind::Outside,
-                    );
-                    ui.painter().text(
-                        visual_rect.center(),
-                        egui::Align2::CENTER_CENTER,
-                        "AUTHORIZE KEY",
-                        egui::FontId::monospace(10.0),
-                        egui::Color32::from_rgb(244, 229, 199),
-                    );
-                    if button_response.hovered() {
-                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                    }
-
+                    ui.add_space(13.0);
                     if now < feedback_until && !feedback.is_empty() {
-                        ui.add_space(11.0);
                         ui.vertical_centered(|ui| {
+                            let color = if feedback_success {
+                                egui::Color32::from_rgb(133, 232, 192)
+                            } else {
+                                egui::Color32::from_rgb(255, 112, 124)
+                            };
                             ui.label(
                                 egui::RichText::new(&feedback)
-                                    .monospace()
-                                    .size(7.2)
-                                    .strong()
-                                    .color(if feedback_success {
-                                        egui::Color32::from_rgb(137, 226, 190)
-                                    } else {
-                                        egui::Color32::from_rgb(255, 112, 121)
-                                    }),
+                                    .monospace().size(7.3).strong().color(color),
                             );
                         });
                     } else {
-                        ui.add_space(11.0);
                         ui.vertical_centered(|ui| {
                             ui.label(
-                                egui::RichText::new("KEYS ARE DISCOVERED IN THE ENVIRONMENTS")
-                                    .monospace()
-                                    .size(7.0)
-                                    .color(egui::Color32::from_rgb(91, 111, 127)),
+                                egui::RichText::new("KEYS ARE HIDDEN THROUGHOUT THE ENVIRONMENTS")
+                                    .monospace().size(7.0)
+                                    .color(egui::Color32::from_rgb(89, 111, 128)),
                             );
                         });
                     }
 
-                    ui.add_space(22.0);
+                    ui.add_space(18.0);
+                    // Reward preview panel.
+                    let saved = crate::settings::load();
+                    let has_reward = saved.has_redeemed_code("8192KEY");
+                    let reward_frame = if has_reward {
+                        egui::Color32::from_rgb(35, 91, 78)
+                    } else {
+                        egui::Color32::from_rgb(53, 65, 77)
+                    };
+                    egui::Frame::new()
+                        .fill(egui::Color32::from_rgb(10, 19, 29))
+                        .stroke(egui::Stroke::new(0.9_f32, reward_frame))
+                        .corner_radius(egui::CornerRadius::same(11))
+                        .inner_margin(egui::Margin::symmetric(14, 11))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                ui.vertical(|ui| {
+                                    ui.label(
+                                        egui::RichText::new("SEALED REWARD  /  KEY 01")
+                                            .monospace().size(7.0).strong()
+                                            .color(egui::Color32::from_rgb(179, 157, 116)),
+                                    );
+                                    ui.add_space(4.0);
+                                    ui.label(
+                                        egui::RichText::new("STARFALL SIGNAL / ENHANCED SPAWNS")
+                                            .monospace().size(8.0).strong()
+                                            .color(egui::Color32::from_rgb(218, 229, 233)),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new("64 / 128 TILES  ·  8192KEY CONSTELLATION")
+                                            .monospace().size(7.0)
+                                            .color(egui::Color32::from_rgb(111, 139, 154)),
+                                    );
+                                });
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    ui.label(
+                                        egui::RichText::new(if has_reward { "UNSEALED  ✓" } else { "SEALED  ◈" })
+                                            .monospace().size(7.0).strong()
+                                            .color(if has_reward { egui::Color32::from_rgb(123, 225, 180) } else { egui::Color32::from_rgb(174, 151, 111) }),
+                                    );
+                                });
+                            });
+                        });
+
+                    ui.add_space(15.0);
                     ui.separator();
                     ui.add_space(9.0);
                     let recovered = crate::settings::load().redeemed_codes.len();
                     ui.horizontal(|ui| {
                         ui.label(
-                            egui::RichText::new(format!("RECOVERED KEYS  {recovered:02} / 01"))
-                                .monospace()
-                                .size(7.0)
-                                .color(egui::Color32::from_rgb(153, 135, 101)),
+                            egui::RichText::new(format!("RECOVERED KEYS  {recovered:02}") )
+                                .monospace().size(7.0)
+                                .color(egui::Color32::from_rgb(154, 139, 109)),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.label(
-                                egui::RichText::new("LOCAL ARCHIVE · THIS DEVICE ONLY")
-                                    .monospace()
-                                    .size(6.5)
-                                    .color(egui::Color32::from_rgb(82, 103, 119)),
+                                egui::RichText::new("LOCAL ARCHIVE  ·  THIS DEVICE ONLY")
+                                    .monospace().size(6.5)
+                                    .color(egui::Color32::from_rgb(82, 105, 121)),
                             );
                         });
                     });
@@ -1387,17 +1499,142 @@ fn show_vault_page(ctx: &egui::Context, screen: egui::Rect, time: f32) -> bool {
         data.insert_temp(egui::Id::new("nexus_vault_feedback"), feedback);
         data.insert_temp(egui::Id::new("nexus_vault_feedback_success"), feedback_success);
         data.insert_temp(egui::Id::new("nexus_vault_feedback_until"), feedback_until);
-        data.insert_temp(egui::Id::new("nexus_vault_failure_until"), failure_until);
+        data.insert_temp(egui::Id::new("nexus_vault_success_started"), success_started_at);
+        data.insert_temp(egui::Id::new("nexus_vault_failure_started"), failure_started_at);
     });
 
-    if failure_until > now {
+    if success_active || failure_active || now < feedback_until {
         ctx.request_repaint_after(std::time::Duration::from_millis(16));
-    } else if feedback_until > now {
-        ctx.request_repaint_after(std::time::Duration::from_millis(180));
     }
 
     back_requested
 }
+
+fn egui_lerp_u8(start: u8, end: u8, t: f32) -> u8 {
+    (start as f32 + (end as f32 - start as f32) * t.clamp(0.0, 1.0)) as u8
+}
+
+fn paint_vault_emblem(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    time: f32,
+    success_active: bool,
+    success_progress: f32,
+    failure_progress: f32,
+) {
+    let center = rect.center();
+    let base = if failure_progress > 0.0 {
+        egui::Color32::from_rgb(255, 94, 105)
+    } else if success_active {
+        egui::Color32::from_rgb(135, 238, 193)
+    } else {
+        egui::Color32::from_rgb(224, 190, 128)
+    };
+    let pulse = 0.5 + 0.5 * (time * 1.25).sin();
+    for ring in 0..3 {
+        let radius = 23.0 + ring as f32 * 7.0 + (time * (0.7 + ring as f32 * 0.12)).sin() * 1.4;
+        painter.circle_stroke(
+            center,
+            radius,
+            egui::Stroke::new(0.8_f32, egui::Color32::from_rgba_unmultiplied(base.r(), base.g(), base.b(), 46 + ring as u8 * 13)),
+        );
+    }
+    let angle = time * 0.34;
+    for index in 0..8 {
+        let a = angle + index as f32 * std::f32::consts::TAU / 8.0;
+        let inner = center + egui::vec2(a.cos(), a.sin()) * 30.0;
+        let outer = center + egui::vec2(a.cos(), a.sin()) * 36.0;
+        painter.line_segment([inner, outer], egui::Stroke::new(1.1_f32, base));
+    }
+    painter.circle_filled(center, 20.0, egui::Color32::from_rgb(13, 23, 32));
+    painter.circle_stroke(center, 20.0, egui::Stroke::new(1.0 + pulse * 0.6, base));
+
+    // Custom lock glyph, drawn as vector geometry rather than a font symbol.
+    let lock_body = egui::Rect::from_center_size(center + egui::vec2(0.0, 5.0), egui::vec2(19.0, 15.0));
+    painter.rect_filled(lock_body, 3.0, egui::Color32::from_rgb(190, 164, 116));
+    painter.rect_stroke(lock_body, 3.0, egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(255, 231, 185)), egui::StrokeKind::Outside);
+    let shackle_points: Vec<egui::Pos2> = (0..=18)
+        .map(|step| {
+            let angle = std::f32::consts::PI
+                + step as f32 / 18.0 * std::f32::consts::PI;
+            center + egui::vec2(angle.cos() * 6.0, -3.0 + angle.sin() * 7.5)
+        })
+        .collect();
+    painter.add(egui::Shape::line(
+        shackle_points,
+        egui::Stroke::new(3.0_f32, egui::Color32::from_rgb(218, 194, 151)),
+    ));
+    painter.circle_filled(center + egui::vec2(0.0, 4.0), 1.7, egui::Color32::from_rgb(28, 38, 43));
+    painter.line_segment([center + egui::vec2(0.0, 5.0), center + egui::vec2(0.0, 9.0)], egui::Stroke::new(1.2_f32, egui::Color32::from_rgb(28, 38, 43)));
+
+    if success_active {
+        let glow = (1.0 - success_progress) * 90.0;
+        painter.circle_stroke(center, 43.0 + success_progress * 18.0, egui::Stroke::new(2.0_f32, egui::Color32::from_rgba_unmultiplied(121, 255, 204, glow as u8)));
+    }
+}
+
+fn paint_vault_success_burst(ctx: &egui::Context, screen: egui::Rect, now: f64, elapsed: f32) {
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Middle,
+        egui::Id::new("nexus_vault_success_effect"),
+    ));
+    let center = egui::pos2(screen.center().x, screen.center().y - 128.0);
+    for ring in 0..4 {
+        let delay = ring as f32 * 0.13;
+        let p = ((elapsed - delay) / 1.9).clamp(0.0, 1.0);
+        if elapsed >= delay {
+            let radius = 28.0 + p * (210.0 + ring as f32 * 28.0);
+            let alpha = ((1.0 - p) * 115.0) as u8;
+            painter.circle_stroke(center, radius, egui::Stroke::new(1.0 + (1.0 - p) * 2.0, egui::Color32::from_rgba_unmultiplied(119, 245, 196, alpha)));
+        }
+    }
+    for index in 0..52 {
+        let seed = index as f32 * 12.9898;
+        let angle = seed.sin() * 3.0 + elapsed * (0.55 + (index % 5) as f32 * 0.12);
+        let speed = 42.0 + (index % 9) as f32 * 13.0;
+        let radius = 18.0 + elapsed * speed;
+        let point = center + egui::vec2(angle.cos() * radius, angle.sin() * radius * 0.72);
+        let alpha = ((1.0 - (elapsed / 2.8).clamp(0.0, 1.0)) * (90.0 + (index % 4) as f32 * 35.0)) as u8;
+        let color = if index % 3 == 0 {
+            egui::Color32::from_rgba_unmultiplied(255, 226, 161, alpha)
+        } else {
+            egui::Color32::from_rgba_unmultiplied(126, 247, 205, alpha)
+        };
+        painter.circle_filled(point, if index % 7 == 0 { 2.4 } else { 1.25 }, color);
+    }
+    let flash = ((1.0 - elapsed / 0.48).clamp(0.0, 1.0) * 28.0) as u8;
+    if flash > 0 {
+        painter.rect_filled(screen, 0.0, egui::Color32::from_rgba_unmultiplied(155, 255, 220, flash));
+    }
+    let _ = now;
+}
+
+fn paint_vault_failure_glitch(ctx: &egui::Context, screen: egui::Rect, elapsed: f32, strength: f32) {
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Middle,
+        egui::Id::new("nexus_vault_failure_effect"),
+    ));
+    let alpha = (strength * 90.0) as u8;
+    for index in 0..7 {
+        let phase = elapsed * 42.0 + index as f32 * 2.3;
+        let y = screen.center().y - 128.0 + (phase.sin() * 100.0);
+        let offset = phase.cos() * 18.0;
+        let width = screen.width() * (0.12 + (index % 4) as f32 * 0.045);
+        let rect = egui::Rect::from_center_size(
+            egui::pos2(screen.center().x + offset, y),
+            egui::vec2(width, 1.0 + (index % 3) as f32),
+        );
+        painter.rect_filled(rect, 0.0, egui::Color32::from_rgba_unmultiplied(255, 58, 76, alpha));
+    }
+    let vignette_alpha = (strength * 18.0) as u8;
+    painter.rect_stroke(
+        screen.shrink(5.0),
+        0.0,
+        egui::Stroke::new(10.0_f32, egui::Color32::from_rgba_unmultiplied(255, 56, 70, vignette_alpha)),
+        egui::StrokeKind::Outside,
+    );
+}
+
 
 fn paint_background(ui: &egui::Ui, screen: egui::Rect, time: f32) {
     let painter = ui.painter_at(screen);
@@ -1887,6 +2124,7 @@ fn environment_key(kind: AnimationKind) -> &'static str {
         AnimationKind::TrainStation => "train_station",
         AnimationKind::Balatro => "balatro",
         AnimationKind::Origin => "origin",
+        AnimationKind::Eclipse => "eclipse",
     }
 }
 
@@ -1917,6 +2155,7 @@ fn palette_for(kind: AnimationKind) -> CardPalette {
         AnimationKind::TrainStation => CardPalette { start: [59, 70, 88], middle: [139, 155, 175], end: [225, 233, 241] },
         AnimationKind::Balatro => CardPalette { start: [141, 27, 55], middle: [117, 48, 139], end: [43, 86, 174] },
         AnimationKind::Origin => CardPalette { start: [76, 80, 112], middle: [190, 166, 112], end: [255, 244, 205] },
+        AnimationKind::Eclipse => CardPalette { start: [48, 3, 7], middle: [170, 18, 24], end: [255, 116, 48] },
     }
 }
 
@@ -2381,6 +2620,25 @@ fn paint_environment_icon(
                 icon_dot(painter, center, a.cos() * 12.0, a.sin() * 12.0, 1.15, scale, accent);
             }
             icon_dot(painter, center, 0.0, 0.0, 1.5 + pulse * 0.55, scale, main);
+        }
+        AnimationKind::Eclipse => {
+            // Black sun with an irregular fiery corona and short radial flares.
+            icon_circle(painter, center, 0.0, 0.0, 10.5, scale, thin);
+            icon_circle(painter, center, 0.0, 0.0, 7.2, scale, bold);
+            icon_circle(painter, center, 0.0, 0.0, 5.2, scale * 0.9, stroke);
+            for i in 0..12 {
+                let a = i as f32 * std::f32::consts::TAU / 12.0 + time * 0.035;
+                let inner = 11.0 + (time * 1.8 + i as f32).sin() * 0.8;
+                let outer = 13.0 + (time * 1.35 + i as f32 * 1.7).sin().abs() * 2.2;
+                icon_polyline(
+                    painter,
+                    center,
+                    &[(a.cos() * inner, a.sin() * inner), (a.cos() * outer, a.sin() * outer)],
+                    scale,
+                    if i % 3 == 0 { bold } else { thin },
+                );
+            }
+            icon_dot(painter, center, 0.0, 0.0, 5.8, scale, egui::Color32::from_rgb(5, 1, 2));
         }
     }
 }

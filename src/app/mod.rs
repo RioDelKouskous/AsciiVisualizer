@@ -161,6 +161,7 @@ impl Visualizer {
             AnimationKind::Balatro => "balatro",
             // Reuse the celestial Starfall score for the secret Origin world.
             AnimationKind::Origin => "starfall",
+            AnimationKind::Eclipse => "eclipse",
         };
 
         let default_path = format!("assets/music/{folder}/{folder}.ogg");
@@ -355,6 +356,34 @@ impl eframe::App for Visualizer {
         }
 
         if self.screen == Screen::Player {
+            let (music_request, exit_request) = self.animation
+                .as_mut()
+                .map(|animation| {
+                    (
+                        animation.take_music_request(),
+                        animation.take_exit_to_library(),
+                    )
+                })
+                .unwrap_or((None, None));
+
+            if let Some(path) = music_request {
+                if let Some(audio) = &mut self.audio {
+                    if let Err(error) = audio.play(path) {
+                        eprintln!("Could not play Origin knowledge track {path}: {error}");
+                    }
+                }
+            }
+
+            if let Some(revoke_unlock) = exit_request {
+                if revoke_unlock {
+                    game_2048::consume_origin_unlock();
+                    self.game_2048.reset();
+                }
+                if !self.transition_active {
+                    self.start_transition(Screen::Menu);
+                }
+            }
+
             let thunder_event = self.animation
                 .as_mut()
                 .map(|animation| animation.take_thunder_event())
@@ -423,6 +452,7 @@ impl eframe::App for Visualizer {
                 Some(AnimationKind::TrainStation) => egui::Color32::from_rgb(165, 185, 205),
                 Some(AnimationKind::Balatro) => egui::Color32::from_rgb(148, 67, 151),
                 Some(AnimationKind::Origin) => egui::Color32::from_rgb(255, 232, 190),
+                Some(AnimationKind::Eclipse) => egui::Color32::from_rgb(255, 66, 34),
                 None => egui::Color32::from_rgb(65, 220, 255),
             };
 

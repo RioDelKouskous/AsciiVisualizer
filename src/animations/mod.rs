@@ -24,6 +24,7 @@ pub mod train_station;
 pub mod balatro;
 pub mod origin;
 pub mod eclipse;
+pub mod cityfall;
 
 use crate::engine::Animation;
 
@@ -55,6 +56,7 @@ pub enum AnimationKind {
     Balatro,
     Origin,
     Eclipse,
+    Cityfall,
 }
 
 impl AnimationKind {
@@ -86,6 +88,7 @@ impl AnimationKind {
             Self::Balatro => "Balatro",
             Self::Origin => "THE ORIGIN",
             Self::Eclipse => "Eclipse",
+            Self::Cityfall => "CITYFALL",
         }
     }
 
@@ -117,6 +120,7 @@ impl AnimationKind {
             Self::Balatro => "Is that Jimbo?",
             Self::Origin => "A hidden celestial world beyond the final frontier",
             Self::Eclipse => "A dead sun over a crimson wasteland",
+            Self::Cityfall => "A quiet office above a clickable night skyline",
         }
     }
 
@@ -148,6 +152,7 @@ impl AnimationKind {
             Self::Balatro => Box::new(balatro::Balatro::new()),
             Self::Origin => Box::new(origin::Origin::new()),
             Self::Eclipse => Box::new(eclipse::Eclipse::new()),
+            Self::Cityfall => Box::new(cityfall::Cityfall::new()),
         }
     }
 }

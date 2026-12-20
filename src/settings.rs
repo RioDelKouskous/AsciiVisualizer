@@ -19,6 +19,8 @@ pub struct Settings {
     pub redeemed_codes: BTreeSet<String>,
     pub boosted_spawns_enabled: bool,
     pub starfall_secret_message_enabled: bool,
+    pub matrix_hack_unlocked: bool,
+    pub matrix_hack_seen: bool,
 }
 
 impl Default for Settings {
@@ -34,6 +36,8 @@ impl Default for Settings {
             redeemed_codes: BTreeSet::new(),
             boosted_spawns_enabled: false,
             starfall_secret_message_enabled: false,
+            matrix_hack_unlocked: false,
+            matrix_hack_seen: false,
         }
     }
 }
@@ -144,6 +148,16 @@ fn parse_contents(contents: &str) -> Settings {
                     starfall_setting_seen = true;
                 }
             }
+            "matrix_hack_unlocked" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.matrix_hack_unlocked = enabled;
+                }
+            }
+            "matrix_hack_seen" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.matrix_hack_seen = enabled;
+                }
+            }
             _ => {
                 if let Some(environment) = key.strip_prefix("muffled.") {
                     if !environment.is_empty() {
@@ -197,6 +211,8 @@ fn looks_like_nexus_settings(contents: &str) -> bool {
                 | "discord_rpc_enabled"
                 | "boosted_spawns_enabled"
                 | "starfall_secret_message_enabled"
+                | "matrix_hack_unlocked"
+                | "matrix_hack_seen"
         ) || key.starts_with("muffled.")
             || key.starts_with("vault_code.")
     })
@@ -295,7 +311,7 @@ pub fn save(settings: Settings) {
     }
 
     let mut contents = format!(
-        "volume={:.4}\nsfx_enabled={}\ndefault_muffled={}\nalways_on_top={}\nborderless={}\ndiscord_rpc_enabled={}\nboosted_spawns_enabled={}\nstarfall_secret_message_enabled={}\n",
+        "volume={:.4}\nsfx_enabled={}\ndefault_muffled={}\nalways_on_top={}\nborderless={}\ndiscord_rpc_enabled={}\nboosted_spawns_enabled={}\nstarfall_secret_message_enabled={}\nmatrix_hack_unlocked={}\nmatrix_hack_seen={}\n",
         settings.volume.clamp(0.0, 1.0),
         settings.sfx_enabled,
         settings.default_muffled,
@@ -304,6 +320,8 @@ pub fn save(settings: Settings) {
         settings.discord_rpc_enabled,
         settings.boosted_spawns_enabled && settings.has_redeemed_code(KEY_MODE_CODE),
         settings.starfall_secret_message_enabled && settings.has_redeemed_code(KEY_MODE_CODE),
+        settings.matrix_hack_unlocked,
+        settings.matrix_hack_seen && settings.matrix_hack_unlocked,
     );
 
     for (environment, enabled) in settings.muffled_environments {
@@ -346,6 +364,25 @@ pub fn redeem_vault_code(code: &str) -> VaultRedeemResult {
     settings.starfall_secret_message_enabled = true;
     save(settings);
     VaultRedeemResult::Redeemed
+}
+
+/// Persist the Matrix anomaly discovery for this user only.
+pub fn unlock_matrix_archive() {
+    let mut settings = load();
+    if !settings.matrix_hack_unlocked {
+        settings.matrix_hack_unlocked = true;
+        settings.matrix_hack_seen = false;
+        save(settings);
+    }
+}
+
+/// Mark the archive icon as seen after its first successful open.
+pub fn set_matrix_hack_seen(seen: bool) {
+    let mut settings = load();
+    if settings.matrix_hack_unlocked {
+        settings.matrix_hack_seen = seen;
+        save(settings);
+    }
 }
 
 pub fn set_starfall_secret_message_enabled(enabled: bool) {

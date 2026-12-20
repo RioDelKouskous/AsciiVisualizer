@@ -1,6 +1,7 @@
 pub mod borderless;
 pub mod discord_rpc;
 pub mod game_2048;
+pub mod hack_archive;
 pub mod menu;
 pub mod player;
 pub mod tag;
@@ -25,6 +26,7 @@ enum Screen {
     Menu,
     Player,
     Game2048,
+    HackArchive,
 }
 
 pub struct Visualizer {
@@ -47,6 +49,8 @@ pub struct Visualizer {
     discord_rpc_enabled: bool,
     discord_rpc: DiscordPresence,
     game_2048: game_2048::Game2048,
+    matrix_hack_unlocked: bool,
+    matrix_hack_seen: bool,
 
     transition: f32,
     transition_active: bool,
@@ -83,6 +87,8 @@ impl Visualizer {
             discord_rpc_enabled,
             discord_rpc,
             game_2048: game_2048::Game2048::new(),
+            matrix_hack_unlocked: saved_settings.matrix_hack_unlocked,
+            matrix_hack_seen: saved_settings.matrix_hack_seen,
 
             transition: 0.0,
             transition_active: false,
@@ -120,6 +126,10 @@ impl Visualizer {
             Screen::Game2048 => self.discord_rpc.set_activity(
                 "Playing NEXUS 2048",
                 "Trying to reach the 8192 final frontier",
+            ),
+            Screen::HackArchive => self.discord_rpc.set_activity(
+                "Accessing the NEXUS restricted archive",
+                "Inspecting redacted records",
             ),
         }
     }
@@ -162,6 +172,7 @@ impl Visualizer {
             // Reuse the celestial Starfall score for the secret Origin world.
             AnimationKind::Origin => "starfall",
             AnimationKind::Eclipse => "eclipse",
+            AnimationKind::Cityfall => "cityfall",
         };
 
         let default_path = format!("assets/music/{folder}/{folder}.ogg");
@@ -217,7 +228,7 @@ impl eframe::App for Visualizer {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
         }
 
-        if matches!(self.screen, Screen::Player | Screen::Game2048)
+        if matches!(self.screen, Screen::Player | Screen::Game2048 | Screen::HackArchive)
             && !self.transition_active
             && ctx.input(|i| i.key_pressed(egui::Key::Escape))
         {
@@ -282,11 +293,23 @@ impl eframe::App for Visualizer {
                             &mut self.always_on_top,
                             &mut self.borderless,
                             &mut self.discord_rpc_enabled,
+                            self.matrix_hack_unlocked,
+                            self.matrix_hack_unlocked && !self.matrix_hack_seen,
                         ) {
                             match action {
                                 menu::MenuAction::Launch(kind) => self.launch(kind),
                                 menu::MenuAction::Open2048 => {
                                     self.start_transition(Screen::Game2048);
+                                }
+                                menu::MenuAction::OpenHackArchive => {
+                                    self.matrix_hack_seen = true;
+                                    crate::settings::set_matrix_hack_seen(true);
+                                    if let Some(audio) = &mut self.audio {
+                                        if let Err(error) = audio.play("assets/music/archive/archive.ogg") {
+                                            eprintln!("Could not play archive soundtrack: {error}");
+                                        }
+                                    }
+                                    self.start_transition(Screen::HackArchive);
                                 }
                             }
                         }
@@ -327,6 +350,11 @@ impl eframe::App for Visualizer {
                             PLAYER_COLOR_SCALE,
                         );
                     }
+                    Screen::HackArchive => {
+                        if hack_archive::show(ui) && !self.transition_active {
+                            self.start_transition(Screen::Menu);
+                        }
+                    }
                     Screen::Game2048 => {
                         let exiting_to_menu = self.transition_active
                             && self.pending_screen == Some(Screen::Menu);
@@ -356,15 +384,37 @@ impl eframe::App for Visualizer {
         }
 
         if self.screen == Screen::Player {
-            let (music_request, exit_request) = self.animation
+            let (audio_stop_request, hack_unlock_request, music_request, exit_request) = self.animation
                 .as_mut()
                 .map(|animation| {
                     (
+                        animation.take_audio_stop_request(),
+                        animation.take_hack_unlock_request(),
                         animation.take_music_request(),
                         animation.take_exit_to_library(),
                     )
                 })
-                .unwrap_or((None, None));
+                .unwrap_or((false, false, None, None));
+
+            if audio_stop_request {
+                if let Some(audio) = &mut self.audio {
+                    // Hard-stop the environment music first, then play the
+                    // glass impact on its independent one-shot audio bus.
+                    audio.stop_immediate();
+                }
+            }
+
+            if hack_unlock_request {
+                if let Some(audio) = &mut self.audio {
+                    audio.play_glassbreak();
+                }
+            }
+
+            if hack_unlock_request && !self.matrix_hack_unlocked {
+                crate::settings::unlock_matrix_archive();
+                self.matrix_hack_unlocked = true;
+                self.matrix_hack_seen = false;
+            }
 
             if let Some(path) = music_request {
                 if let Some(audio) = &mut self.audio {
@@ -426,7 +476,10 @@ impl eframe::App for Visualizer {
                 panel_color,
             );
 
-            let accent = match self.selected {
+            let accent = if self.screen == Screen::HackArchive {
+                egui::Color32::from_rgb(255, 55, 72)
+            } else {
+                match self.selected {
                 Some(AnimationKind::Matrix) => egui::Color32::from_rgb(65, 255, 145),
                 Some(AnimationKind::Fire) => egui::Color32::from_rgb(255, 145, 65),
                 Some(AnimationKind::Waves) => egui::Color32::from_rgb(65, 190, 255),
@@ -453,7 +506,9 @@ impl eframe::App for Visualizer {
                 Some(AnimationKind::Balatro) => egui::Color32::from_rgb(148, 67, 151),
                 Some(AnimationKind::Origin) => egui::Color32::from_rgb(255, 232, 190),
                 Some(AnimationKind::Eclipse) => egui::Color32::from_rgb(255, 66, 34),
+                Some(AnimationKind::Cityfall) => egui::Color32::from_rgb(255, 190, 122),
                 None => egui::Color32::from_rgb(65, 220, 255),
+                }
             };
 
             let seam_strength = (1.0 - ((progress - 0.5).abs() / 0.25)).clamp(0.0, 1.0);

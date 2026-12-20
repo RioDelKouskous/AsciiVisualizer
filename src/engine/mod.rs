@@ -58,6 +58,16 @@ pub trait Animation {
         None
     }
 
+    /// Optional one-shot request to stop the active soundtrack immediately.
+    fn take_audio_stop_request(&mut self) -> bool {
+        false
+    }
+
+    /// Optional one-shot request to unlock the local classified archive.
+    fn take_hack_unlock_request(&mut self) -> bool {
+        false
+    }
+
     /// Optional one-shot request to replace the current environment soundtrack.
     fn take_music_request(&mut self) -> Option<&'static str> {
         None

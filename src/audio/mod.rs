@@ -28,6 +28,9 @@ pub struct AudioEngine {
 
     // Dedicated track for environmental sound effects.
     sfx_track: TrackHandle,
+    // Clear, unfiltered one-shot impact SFX, separate from the muffled ambience bus.
+    impact_track: TrackHandle,
+    glassbreak_sound: Option<StaticSoundData>,
     thunder_sounds: Vec<StaticSoundData>,
     last_thunder_index: Option<usize>,
 
@@ -65,6 +68,17 @@ impl AudioEngine {
             TrackBuilder::new()
                 .with_effect(FilterBuilder::new().cutoff(THUNDER_CUTOFF_HZ)),
         )?;
+        let impact_track = manager.add_sub_track(TrackBuilder::new())?;
+
+        // The Matrix anomaly's glass impact is loaded once and kept ready.
+        let glassbreak_path = Path::new("assets/sfx/glassbreak.mp3");
+        let glassbreak_sound = match StaticSoundData::from_file(glassbreak_path) {
+            Ok(sound) => Some(sound),
+            Err(error) => {
+                eprintln!("Could not load glass-break SFX {}: {error}", glassbreak_path.display());
+                None
+            }
+        };
 
         // Separate, independently controlled tracks for the hidden 2048 game.
         let mut game_music_a = manager.add_sub_track(TrackBuilder::new())?;
@@ -95,6 +109,8 @@ impl AudioEngine {
             muffled_track,
             clean_track,
             sfx_track,
+            impact_track,
+            glassbreak_sound,
             thunder_sounds,
             last_thunder_index: None,
             current_song: None,
@@ -146,6 +162,9 @@ impl AudioEngine {
         };
         self.sfx_track
             .set_volume(to_decibels(sfx_gain), Tween::default());
+        let impact_gain = if self.sfx_enabled { self.volume * 0.92 } else { 0.0 };
+        self.impact_track
+            .set_volume(to_decibels(impact_gain), Tween::default());
     }
 
     pub fn play(
@@ -233,6 +252,20 @@ impl AudioEngine {
         self.sfx_enabled
     }
 
+    /// Plays the crisp glass-break impact used by the hidden Matrix anomaly.
+    /// It uses its own unfiltered bus so the sound remains sharp and distinct.
+    pub fn play_glassbreak(&mut self) {
+        if !self.sfx_enabled {
+            return;
+        }
+        let Some(sound) = self.glassbreak_sound.clone() else {
+            return;
+        };
+        if let Err(error) = self.impact_track.play(sound) {
+            eprintln!("Could not play glass-break SFX: {error}");
+        }
+    }
+
     /// Plays a random distant thunder clip, unless global SFX are disabled.
     pub fn play_thunder(&mut self) {
         if !self.sfx_enabled || self.thunder_sounds.is_empty() {
@@ -262,6 +295,20 @@ impl AudioEngine {
         if let Some(mut song) = self.current_song.take() {
             song.stop(Tween {
                 duration: Duration::from_millis(500),
+                ..Default::default()
+            });
+        }
+
+        self.current_path = None;
+        self.current_environment = None;
+    }
+
+    /// Stops the active environment soundtrack without a fade.
+    /// Used for abrupt narrative events where silence is part of the effect.
+    pub fn stop_immediate(&mut self) {
+        if let Some(mut song) = self.current_song.take() {
+            song.stop(Tween {
+                duration: Duration::ZERO,
                 ..Default::default()
             });
         }

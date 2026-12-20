@@ -29,6 +29,7 @@ struct CardPalette {
 pub enum MenuAction {
     Launch(AnimationKind),
     Open2048,
+    OpenHackArchive,
 }
 
 pub fn show(
@@ -37,6 +38,8 @@ pub fn show(
     always_on_top: &mut bool,
     borderless: &mut bool,
     discord_rpc_enabled: &mut bool,
+    matrix_hack_unlocked: bool,
+    matrix_hack_unseen: bool,
 ) -> Option<MenuAction> {
     let ctx = ui.ctx().clone();
     let time = ctx.input(|i| i.time) as f32;
@@ -136,6 +139,7 @@ pub fn show(
                 AnimationKind::TrainStation,
                 AnimationKind::Balatro,
                 AnimationKind::Eclipse,
+                AnimationKind::Cityfall,
             ];
             if super::game_2048::origin_is_unlocked() {
                 kinds.push(AnimationKind::Origin);
@@ -698,6 +702,107 @@ pub fn show(
                                 selected = Some(MenuAction::Open2048);
                             }
 
+                            // The archive node is always visible. Before the Matrix
+                            // anomaly is found it remains locked and answers with a hint.
+                            let (hack_rect, hack_response) = ui.allocate_exact_size(
+                                egui::vec2(31.0, 20.0),
+                                egui::Sense::click(),
+                            );
+                            let pulse = if matrix_hack_unlocked && matrix_hack_unseen {
+                                ctx.request_repaint();
+                                (time * 5.4).sin().abs()
+                            } else if hack_response.hovered() {
+                                0.85
+                            } else if matrix_hack_unlocked {
+                                0.18
+                            } else {
+                                0.07
+                            };
+                            let hack_color = if matrix_hack_unlocked {
+                                egui::Color32::from_rgb(255, 65, 78)
+                            } else if hack_response.hovered() {
+                                egui::Color32::from_rgb(190, 75, 88)
+                            } else {
+                                egui::Color32::from_rgb(103, 65, 76)
+                            };
+                            let hack_painter = ui.painter();
+                            hack_painter.circle_filled(
+                                hack_rect.center(),
+                                11.0 + pulse * 4.0,
+                                egui::Color32::from_rgba_unmultiplied(
+                                    255, 35, 54,
+                                    if matrix_hack_unlocked { (10.0 + pulse * if matrix_hack_unseen { 45.0 } else { 18.0 }) as u8 }
+                                    else { (5.0 + pulse * 17.0) as u8 },
+                                ),
+                            );
+                            let icon_rect = hack_rect.shrink2(egui::vec2(2.0, 3.0));
+                            hack_painter.rect_filled(
+                                icon_rect,
+                                3.0,
+                                egui::Color32::from_rgba_unmultiplied(12, 12, 20, if matrix_hack_unlocked { 220 } else { 180 }),
+                            );
+                            hack_painter.rect_stroke(
+                                icon_rect,
+                                3.0,
+                                egui::Stroke::new(
+                                    0.8 + pulse * 0.9,
+                                    egui::Color32::from_rgba_unmultiplied(
+                                        hack_color.r(), hack_color.g(), hack_color.b(),
+                                        if matrix_hack_unlocked {
+                                            (105.0 + pulse * if matrix_hack_unseen { 150.0 } else { 70.0 }) as u8
+                                        } else {
+                                            (65.0 + pulse * 95.0) as u8
+                                        },
+                                    ),
+                                ),
+                                egui::StrokeKind::Outside,
+                            );
+                            hack_painter.text(
+                                hack_rect.center() + egui::vec2(-1.0, 0.0),
+                                egui::Align2::CENTER_CENTER,
+                                "01",
+                                egui::FontId::monospace(9.0),
+                                egui::Color32::from_rgba_unmultiplied(
+                                    255, 105, 113,
+                                    if matrix_hack_unlocked { (150.0 + pulse * 105.0) as u8 } else { (65.0 + pulse * 90.0) as u8 },
+                                ),
+                            );
+                            // Tiny padlock indicator while the node is inaccessible.
+                            if !matrix_hack_unlocked {
+                                let lock_center = hack_rect.right_top() + egui::vec2(-6.0, 13.0);
+                                hack_painter.circle_stroke(
+                                    lock_center + egui::vec2(0.0, -1.7),
+                                    2.2,
+                                    egui::Stroke::new(0.8_f32, hack_color),
+                                );
+                                hack_painter.rect_filled(
+                                    egui::Rect::from_center_size(lock_center + egui::vec2(0.0, 1.7), egui::vec2(5.3, 4.2)),
+                                    0.7,
+                                    hack_color,
+                                );
+                            }
+                            hack_painter.line_segment(
+                                [hack_rect.left_center() + egui::vec2(2.0, 0.0), hack_rect.left_center() + egui::vec2(5.0, 0.0)],
+                                egui::Stroke::new(1.0_f32, hack_color),
+                            );
+                            let _hack_tooltip = hack_response.clone().on_hover_text(if matrix_hack_unlocked {
+                                "Restricted archive / binary node"
+                            } else {
+                                "Access denied / find the anomaly in the MATRIX"
+                            });
+                            if hack_response.clicked() {
+                                if matrix_hack_unlocked {
+                                    selected = Some(MenuAction::OpenHackArchive);
+                                } else {
+                                    ctx.data_mut(|data| {
+                                        data.insert_temp(
+                                            egui::Id::new("nexus_matrix_access_denied_until"),
+                                            (time as f64) + 2.9,
+                                        );
+                                    });
+                                }
+                            }
+
                             // Vault launcher: a small vector-drawn lock beside settings.
                             let (vault_rect, vault_response) = ui.allocate_exact_size(
                                 egui::vec2(23.0, 20.0),
@@ -1138,7 +1243,87 @@ pub fn show(
         data.insert_temp(egui::Id::new("nexus_vault_open"), vault_open);
     });
 
+    show_matrix_access_denied_popup(&ctx, screen, time);
     selected
+}
+
+fn show_matrix_access_denied_popup(ctx: &egui::Context, screen: egui::Rect, time: f32) {
+    let until = ctx.data(|data| {
+        data.get_temp::<f64>(egui::Id::new("nexus_matrix_access_denied_until"))
+            .unwrap_or(0.0) as f32
+    });
+    let remaining = until - time;
+    if remaining <= 0.0 {
+        return;
+    }
+
+    let elapsed = 2.9 - remaining;
+    let fade_in = (elapsed / 0.18).clamp(0.0, 1.0);
+    let fade_out = (remaining / 0.42).clamp(0.0, 1.0);
+    let opacity = fade_in.min(fade_out);
+    let pulse = 0.82 + 0.18 * (time * 6.0).sin().abs();
+    let width = (screen.width() - 36.0).clamp(292.0, 418.0);
+    let rect = egui::Rect::from_center_size(
+        screen.center() + egui::vec2(0.0, screen.height() * 0.075),
+        egui::vec2(width, 124.0),
+    );
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new("nexus_matrix_access_denied_layer"),
+    ));
+    let alpha = |value: f32| (value * opacity).clamp(0.0, 255.0) as u8;
+
+    painter.rect_filled(
+        rect.expand(9.0),
+        9.0,
+        egui::Color32::from_rgba_unmultiplied(220, 22, 43, alpha(22.0 * pulse)),
+    );
+    painter.rect_filled(
+        rect,
+        7.0,
+        egui::Color32::from_rgba_unmultiplied(5, 7, 13, alpha(242.0)),
+    );
+    painter.rect_stroke(
+        rect,
+        7.0,
+        egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(245, 57, 72, alpha(190.0))),
+        egui::StrokeKind::Inside,
+    );
+    painter.rect_filled(
+        egui::Rect::from_min_size(rect.left_top(), egui::vec2(3.0, rect.height())),
+        0.0,
+        egui::Color32::from_rgba_unmultiplied(255, 51, 68, alpha(230.0)),
+    );
+    painter.text(
+        egui::pos2(rect.center().x, rect.top() + 25.0),
+        egui::Align2::CENTER_CENTER,
+        "ACCESS DENIED",
+        egui::FontId::monospace(12.0),
+        egui::Color32::from_rgba_unmultiplied(255, 75, 89, alpha(255.0)),
+    );
+    painter.text(
+        egui::pos2(rect.center().x, rect.top() + 59.0),
+        egui::Align2::CENTER_CENTER,
+        "Maybe you could find your way in the",
+        egui::FontId::proportional(11.0),
+        egui::Color32::from_rgba_unmultiplied(180, 190, 204, alpha(230.0)),
+    );
+    painter.text(
+        egui::pos2(rect.center().x, rect.top() + 85.0),
+        egui::Align2::CENTER_CENTER,
+        "MATRIX",
+        egui::FontId::monospace(15.0),
+        egui::Color32::from_rgba_unmultiplied(255, 62, 79, alpha(255.0)),
+    );
+    painter.text(
+        egui::pos2(rect.center().x, rect.bottom() - 12.0),
+        egui::Align2::CENTER_CENTER,
+        "NODE SEALED  /  TRACE REQUIRED",
+        egui::FontId::monospace(6.5),
+        egui::Color32::from_rgba_unmultiplied(123, 66, 78, alpha(220.0)),
+    );
+
+    ctx.request_repaint_after(std::time::Duration::from_millis(16));
 }
 
 fn show_vault_page(ctx: &egui::Context, screen: egui::Rect, _time: f32) -> bool {
@@ -2125,6 +2310,7 @@ fn environment_key(kind: AnimationKind) -> &'static str {
         AnimationKind::Balatro => "balatro",
         AnimationKind::Origin => "origin",
         AnimationKind::Eclipse => "eclipse",
+        AnimationKind::Cityfall => "cityfall",
     }
 }
 
@@ -2156,6 +2342,7 @@ fn palette_for(kind: AnimationKind) -> CardPalette {
         AnimationKind::Balatro => CardPalette { start: [141, 27, 55], middle: [117, 48, 139], end: [43, 86, 174] },
         AnimationKind::Origin => CardPalette { start: [76, 80, 112], middle: [190, 166, 112], end: [255, 244, 205] },
         AnimationKind::Eclipse => CardPalette { start: [48, 3, 7], middle: [170, 18, 24], end: [255, 116, 48] },
+        AnimationKind::Cityfall => CardPalette { start: [14, 29, 48], middle: [67, 117, 153], end: [255, 190, 122] },
     }
 }
 
@@ -2639,6 +2826,41 @@ fn paint_environment_icon(
                 );
             }
             icon_dot(painter, center, 0.0, 0.0, 5.8, scale, egui::Color32::from_rgb(5, 1, 2));
+        }
+        AnimationKind::Cityfall => {
+            // A compact skyline with a central tower breaking apart.
+            icon_polyline(painter, center, &[(-13.0, 11.0), (13.0, 11.0)], scale, thin);
+            icon_rect(painter, center, -8.7, 4.0, 6.0, 13.0, scale, 0.8, thin);
+            icon_rect(painter, center, 0.0, 1.0, 8.0, 20.0, scale, 1.0, bold);
+            icon_rect(painter, center, 9.0, 5.0, 5.0, 11.0, scale, 0.8, stroke);
+
+            // Lit windows give the silhouette a recognisable city rhythm.
+            for (x, y) in [(-9.0_f32, 1.0_f32), (-8.0, 5.0), (-8.0, 8.0),
+                           (-1.5, -5.0), (1.5, -5.0), (-1.5, -1.0), (1.5, -1.0),
+                           (-1.5, 3.0), (1.5, 3.0), (8.0, 2.0), (10.0, 6.0)] {
+                icon_dot(painter, center, x, y, 0.65, scale, accent);
+            }
+
+            // A small impact burst sits over the central tower.
+            let burst = egui::pos2(2.5, -11.0);
+            for i in 0..8 {
+                let a = i as f32 * std::f32::consts::TAU / 8.0 + time * 0.08;
+                let inner = if i % 2 == 0 { 3.0 } else { 4.0 };
+                let outer = if i % 2 == 0 { 8.0 } else { 6.0 };
+                icon_polyline(
+                    painter,
+                    center,
+                    &[
+                        (burst.x + a.cos() * inner, burst.y + a.sin() * inner),
+                        (burst.x + a.cos() * outer, burst.y + a.sin() * outer),
+                    ],
+                    scale,
+                    if i % 2 == 0 { bold } else { thin },
+                );
+            }
+            icon_dot(painter, center, burst.x, burst.y, 1.2 + pulse * 0.45, scale, main);
+            icon_polyline(painter, center, &[(5.0, -4.0), (8.0, -1.0), (10.0, -3.0)], scale, bold);
+            icon_dot(painter, center, -5.0, -10.0, 0.8, scale, accent);
         }
     }
 }

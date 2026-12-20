@@ -1,6 +1,11 @@
 use crate::engine::{Animation, Cell, Frame, Glow, Interaction};
 use rand::Rng;
 
+// The central foreground tower is deliberately used for the discovery. The
+// previous index pointed to a middle-distance tower hidden behind a nearer
+// building, so its signal was effectively obscured and its facade hard to hit.
+const RETURNING_TOWER_INDEX: usize = 20;
+
 const SKY_TOP: [u8; 3] = [5, 11, 23];
 const SKY_HORIZON: [u8; 3] = [18, 31, 48];
 const GLASS: [u8; 3] = [23, 39, 58];
@@ -95,6 +100,22 @@ pub struct Cityfall {
     shake_strength: f32,
     shake_offset: [f32; 2],
     total_impacts: u32,
+
+    // The Light's clue: the returning tower has a rare chance to emit a short
+    // anomalous window signal after each completed reconstruction. The event
+    // can recur even after its Archive record has been recovered.
+    returning_signal_timer: f32,
+    returning_signal_elapsed: f32,
+    cityfall_record_unlocked: bool,
+    cityfall_record_unlock_request: bool,
+    discovery_banner_timer: f32,
+
+    // A cinematic, stylized citywide blast. The skyline is hidden for ten
+    // seconds while the mushroom cloud expands, hangs in the rain, and fades.
+    nuke_elapsed: Option<f32>,
+    nuke_center: [f32; 2],
+    // Buildings return through a slow visual dissolve after the cloud clears.
+    city_reveal: f32,
 }
 
 impl Cityfall {
@@ -118,6 +139,14 @@ impl Cityfall {
             shake_strength: 0.0,
             shake_offset: [0.0, 0.0],
             total_impacts: 0,
+            returning_signal_timer: 0.0,
+            returning_signal_elapsed: 0.0,
+            cityfall_record_unlocked: crate::settings::load().archive_cityfall_record_unlocked,
+            cityfall_record_unlock_request: false,
+            discovery_banner_timer: 0.0,
+            nuke_elapsed: None,
+            nuke_center: [40.0, 28.0],
+            city_reveal: 1.0,
         };
         this.resize(80, 40);
         this
@@ -403,13 +432,18 @@ impl Cityfall {
         }
     }
 
-    fn draw_building(frame: &mut Frame, building: &Building, hover: bool, rebuild: f32) {
-        let (color, normal_edge, window_dim, window_warm) = match building.layer {
+    fn draw_building(frame: &mut Frame, building: &Building, hover: bool, rebuild: f32, opacity: f32) {
+        let opacity = opacity.clamp(0.0, 1.0);
+        if opacity <= 0.005 { return; }
+        let (base_color, normal_edge, window_dim, window_warm) = match building.layer {
             0 => ([13, 24, 38], [31, 49, 68], [48, 73, 94], [115, 105, 88]),
             1 => ([23, 38, 55], [53, 76, 98], [75, 105, 132], [166, 143, 111]),
             _ => ([34, 49, 65], [77, 103, 126], [111, 139, 162], [202, 169, 125]),
         };
-        let edge = if hover { [174, 222, 245] } else { normal_edge };
+        let color = Self::scale(base_color, opacity);
+        let edge = Self::scale(if hover { [174, 222, 245] } else { normal_edge }, opacity);
+        let window_dim = Self::scale(window_dim, opacity);
+        let window_warm = Self::scale(window_warm, opacity);
         let h = building.base.saturating_sub(building.top).max(1);
         let rebuild = rebuild.clamp(0.0, 1.0);
 
@@ -450,7 +484,15 @@ impl Cityfall {
                     }
                 }
 
-                Self::put(frame, x as isize, y as isize, glyph, cell_color);
+                cell_color = Self::scale(cell_color, opacity);
+                let visible_glyph = if opacity < 0.28 && glyph != ' ' {
+                    '·'
+                } else if opacity < 0.58 && matches!(glyph, '|' | '-' | '=' | '#' | '+') {
+                    ':'
+                } else {
+                    glyph
+                };
+                Self::put(frame, x as isize, y as isize, visible_glyph, cell_color);
             }
         }
 
@@ -459,36 +501,36 @@ impl Cityfall {
         match building.style {
             0 => {
                 if building.top > 2 {
-                    Self::line_v(frame, mid, building.top.saturating_sub(3), building.top, '|', edge);
+                    Self::line_v(frame, mid, building.top.saturating_sub(3), building.top, if opacity < 0.58 { ':' } else { '|' }, edge);
                 }
             }
             1 => {
                 if building.width >= 5 {
-                    Self::put(frame, building.x as isize, building.top as isize, '/', edge);
-                    Self::put(frame, (building.x + building.width - 1) as isize, building.top as isize, '\\', edge);
+                    Self::put(frame, building.x as isize, building.top as isize, if opacity < 0.58 { ':' } else { '/' }, edge);
+                    Self::put(frame, (building.x + building.width - 1) as isize, building.top as isize, if opacity < 0.58 { ':' } else { '\\' }, edge);
                 }
             }
             2 => {
                 for x in building.x + 1..building.x + building.width.saturating_sub(1) {
                     if (x + building.seed as usize) % 3 == 0 {
-                        Self::put(frame, x as isize, building.top as isize, '#', edge);
+                        Self::put(frame, x as isize, building.top as isize, if opacity < 0.58 { ':' } else { '#' }, edge);
                     }
                 }
                 if building.top > 4 {
-                    Self::line_v(frame, mid, building.top.saturating_sub(5), building.top, '|', edge);
+                    Self::line_v(frame, mid, building.top.saturating_sub(5), building.top, if opacity < 0.58 { ':' } else { '|' }, edge);
                 }
             }
             _ => {
-                Self::line_h(frame, building.x, building.x + building.width.saturating_sub(1), building.top, '=', edge);
+                Self::line_h(frame, building.x, building.x + building.width.saturating_sub(1), building.top, if opacity < 0.58 { ':' } else { '=' }, edge);
                 if building.top > 1 {
-                    Self::line_v(frame, mid, building.top.saturating_sub(2), building.top, '|', edge);
+                    Self::line_v(frame, mid, building.top.saturating_sub(2), building.top, if opacity < 0.58 { ':' } else { '|' }, edge);
                 }
             }
         }
 
         if rebuild > 0.0 && rebuild < 0.78 {
             // Faint scaffolding appears around the growing structure.
-            let scaffold = [80, 125, 150];
+            let scaffold = Self::scale([80, 125, 150], opacity);
             Self::line_v(frame, building.x.saturating_sub(1), building.top, building.base, ':', scaffold);
             Self::line_v(frame, building.x + building.width, building.top, building.base, ':', scaffold);
             for y in (building.top..building.base).step_by(4) {
@@ -613,9 +655,316 @@ impl Cityfall {
         }
     }
 
-    fn spawn_explosion(&mut self, index: usize, impact: [f32; 2], allow_chain: bool) {
-        if index >= self.buildings.len() || self.buildings[index].phase != BuildingPhase::Idle {
+    fn returning_signal_cell(building: &Building) -> (usize, usize) {
+        // Place the anomalous light around the middle of the restored facade,
+        // on a normal window row rather than on the roof or rebuilding edge.
+        let x = building.x + (building.width / 2).clamp(1, building.width.saturating_sub(2).max(1));
+        let building_height = building.base.saturating_sub(building.top).max(1);
+        let y = building.top + (building_height * 56 / 100).clamp(1, building_height.saturating_sub(1).max(1));
+        (x, y)
+    }
+
+    fn draw_returning_tower_marker(frame: &mut Frame, building: &Building, time: f32, rebuilding: bool) {
+        // A subtle three-window anomaly identifies the correct foreground tower
+        // without turning the discovery into an obvious UI waypoint.
+        let height = building.base.saturating_sub(building.top).max(1);
+        let center_x = building.x + building.width / 2;
+        let marker_top = building.top + (height * 28 / 100).clamp(1, height.saturating_sub(3).max(1));
+        let pulse = 0.5 + 0.5 * (time * if rebuilding { 4.8 } else { 1.65 }).sin();
+        for row in 0..3 {
+            let y = marker_top + row * 2;
+            let color = if rebuilding {
+                Self::blend([91, 157, 184], [232, 247, 255], (pulse + row as f32 * 0.12).fract())
+            } else {
+                Self::blend([65, 112, 139], [139, 191, 212], pulse * 0.58)
+            };
+            let glyph = if rebuilding && pulse > 0.68 { '+' } else if row == 1 { 'o' } else { '.' };
+            Self::put(frame, center_x as isize, y as isize, glyph, color);
+        }
+        if rebuilding && pulse > 0.78 {
+            Self::put(frame, center_x as isize, marker_top.saturating_sub(1) as isize, '+', [190, 226, 242]);
+        }
+    }
+
+    fn draw_returning_signal(&self, frame: &mut Frame) {
+        if self.returning_signal_timer <= 0.0 || self.nuke_elapsed.is_some() {
             return;
+        }
+        let Some(building) = self.buildings.get(RETURNING_TOWER_INDEX) else {
+            return;
+        };
+        let (x, y) = Self::returning_signal_cell(building);
+        let breath = 0.5 + 0.5 * (self.time * 6.2).sin();
+        let shimmer = 0.72 + (self.time * 17.0).sin().abs() * 0.28;
+        let color = Self::blend([113, 192, 220], [245, 253, 255], breath * shimmer);
+
+        // A larger, unmistakable beacon. The shimmer is purely visual; the
+        // generous hit area remains continuously active for the whole window.
+        Self::put(frame, x as isize, y as isize, '*', color);
+        Self::put(frame, x.saturating_sub(2) as isize, y as isize, '+', [116, 188, 220]);
+        Self::put(frame, (x + 2) as isize, y as isize, '+', [116, 188, 220]);
+        Self::put(frame, x as isize, y.saturating_sub(2) as isize, '+', [151, 218, 241]);
+        Self::put(frame, x as isize, (y + 2) as isize, '+', [151, 218, 241]);
+        Self::put(frame, x.saturating_sub(1) as isize, y.saturating_sub(1) as isize, '.', [197, 235, 250]);
+        Self::put(frame, (x + 1) as isize, y.saturating_sub(1) as isize, '.', [197, 235, 250]);
+        Self::put(frame, x.saturating_sub(1) as isize, (y + 1) as isize, '.', [197, 235, 250]);
+        Self::put(frame, (x + 1) as isize, (y + 1) as isize, '.', [197, 235, 250]);
+    }
+
+    fn signal_target_at(&self, cursor: [f32; 2]) -> Option<[f32; 2]> {
+        if self.returning_signal_timer <= 0.0 || self.nuke_elapsed.is_some() {
+            return None;
+        }
+        let building = self.buildings.get(RETURNING_TOWER_INDEX)?;
+        let (x, y) = Self::returning_signal_cell(building);
+        let dx = cursor[0] - x as f32;
+        let dy = cursor[1] - y as f32;
+        // Extra-forgiving target area: players can click the beacon glow or
+        // its surrounding window cluster instead of a single pixel-sized cell.
+        (dx.abs() <= 4.5 && dy.abs() <= 3.5).then_some([x as f32, y as f32])
+    }
+
+    fn trigger_citywide_nuke(&mut self, impact: [f32; 2]) {
+        if self.nuke_elapsed.is_some() {
+            return;
+        }
+
+        let Some(building) = self.buildings.get(RETURNING_TOWER_INDEX) else {
+            return;
+        };
+        let center_x = impact[0].clamp(building.x as f32, (building.x + building.width.saturating_sub(1)) as f32);
+        let ground_y = building.base as f32;
+
+        // Persist the Archive discovery only the first time. Recovering the
+        // dossier never disables future returning-tower events.
+        if !self.cityfall_record_unlocked {
+            self.cityfall_record_unlocked = true;
+            self.cityfall_record_unlock_request = true;
+        }
+        self.returning_signal_timer = 0.0;
+        self.returning_signal_elapsed = 0.0;
+        self.nuke_elapsed = Some(0.0);
+        self.nuke_center = [center_x, ground_y];
+        self.city_reveal = 0.0;
+        self.discovery_banner_timer = 0.0;
+
+        self.pending_explosions.clear();
+        self.debris.clear();
+        self.dust.clear();
+        self.blasts.clear();
+        self.total_impacts = self.total_impacts.saturating_add(1);
+
+        // A brief viewport-wide whiteout and a much longer, low-frequency
+        // rumble shake make this feel categorically larger than a normal click.
+        self.screen_flash = 2.35;
+        self.shake_age = 0.0;
+        self.shake_strength = 122.0;
+        self.shake_offset = [0.0, 0.0];
+    }
+
+    fn draw_nuke_cloud(frame: &mut Frame, center: [f32; 2], elapsed: f32) {
+        let height = frame.len();
+        let width = frame.first().map_or(0, |row| row.len());
+        if width == 0 || height == 0 { return; }
+
+        let w = width as f32;
+        let h = height as f32;
+        let ground_y = center[1].clamp(1.0, h - 1.0);
+        let grow_t = ((elapsed - 0.04) / 2.85).clamp(0.0, 1.0);
+        let grow = grow_t * grow_t * (3.0 - 2.0 * grow_t);
+        let fade = (1.0 - ((elapsed - 9.05) / 0.95).clamp(0.0, 1.0)).clamp(0.0, 1.0);
+        if grow <= 0.001 || fade <= 0.001 { return; }
+
+        let pulse = 0.88 + 0.12 * (elapsed * 3.8).sin().abs();
+        let late_smoke = ((elapsed - 3.8) / 5.2).clamp(0.0, 1.0);
+        let cap_cx = center[0];
+        let cap_cy = ground_y - h * 0.48 * grow;
+        let cap_rx = (w * 0.43 * grow).max(2.0);
+        let cap_ry = (h * 0.235 * grow).max(1.0);
+        let stem_top = cap_cy + cap_ry * 0.17;
+
+        // A hot orange atmosphere takes over the entire skyline before the
+        // detailed cloud is layered on top. The pattern is deliberately noisy
+        // and stylized rather than a physically accurate blast simulation.
+        let haze_top = (h * 0.055).max(0.0) as usize;
+        let haze_bottom = ground_y.min(h - 1.0) as usize;
+        for y in haze_top..=haze_bottom {
+            let vertical = (y as f32 - haze_top as f32)
+                / haze_bottom.saturating_sub(haze_top).max(1) as f32;
+            for x in 0..width {
+                let n = Self::hash(0xF1A5_2026, x as u32, y as u32) % 19;
+                if n < 3 { continue; }
+                let turbulence = ((x as f32 * 0.17 + elapsed * 1.8).sin()
+                    + (y as f32 * 0.31 - elapsed * 1.15).cos()) * 0.5;
+                let strength = (0.18 + vertical * 0.30 + (n as f32 / 19.0) * 0.28
+                    + turbulence.max(0.0) * 0.12) * grow * fade;
+                let base = if late_smoke > 0.45 && n % 4 == 0 {
+                    [114, 43, 21]
+                } else if n < 8 {
+                    [177, 52, 13]
+                } else if n < 14 {
+                    [229, 83, 15]
+                } else {
+                    [255, 125, 28]
+                };
+                let color = Self::scale(base, strength * pulse);
+                let glyph = match n % 6 { 0 => '░', 1 => '▒', 2 => '·', 3 => '~', 4 => '▓', _ => '░' };
+                Self::put(frame, x as isize, y as isize, glyph, color);
+            }
+        }
+
+        // Expanding incandescent horizon rings give the event a huge sense of scale.
+        for ring in 0..4 {
+            let delay = ring as f32 * 0.18;
+            let progress = ((elapsed - 0.08 - delay) / (2.65 + ring as f32 * 0.28)).clamp(0.0, 1.0);
+            let rx = w * (0.08 + ring as f32 * 0.045 + progress * 0.52);
+            let ry = (h * (0.018 + ring as f32 * 0.008 + progress * 0.095)).max(0.6);
+            let ring_color = match ring {
+                0 => [255, 239, 177],
+                1 => [255, 178, 72],
+                2 => [255, 111, 32],
+                _ => [192, 65, 24],
+            };
+            let ring_alpha = (1.0 - progress * 0.68) * fade * (1.0 - ring as f32 * 0.12);
+            for step in 0..190 {
+                let angle = step as f32 / 190.0 * std::f32::consts::TAU;
+                let wobble = 1.0 + ((step * 17 + ring * 31) % 13) as f32 * 0.006;
+                let x = cap_cx + angle.cos() * rx * wobble;
+                let y = ground_y - 1.0 + angle.sin() * ry * wobble;
+                let glyph = if step % 7 == 0 { 'O' } else if step % 3 == 0 { 'o' } else { '.' };
+                Self::put(frame, x.round() as isize, y.round() as isize, glyph,
+                    Self::scale(ring_color, ring_alpha));
+            }
+        }
+
+        // The stem has a dark turbulent outer rim, orange body and a bright molten core.
+        let stem_start = stem_top.max(0.0) as usize;
+        let stem_end = ground_y.min(h - 1.0) as usize;
+        for y in stem_start..=stem_end {
+            let t = (y as f32 - stem_top).max(0.0) / (ground_y - stem_top).max(1.0);
+            let half = (w * (0.025 + 0.105 * t.powf(1.22)) * grow).max(1.0);
+            let drift = (elapsed * 1.7 + y as f32 * 0.16).sin() * (1.2 + t * 2.8)
+                + (elapsed * 0.8 - y as f32 * 0.09).cos() * 1.4;
+            let left = (cap_cx + drift - half).floor() as isize;
+            let right = (cap_cx + drift + half).ceil() as isize;
+            for x in left..=right {
+                let nx = (x as f32 - cap_cx - drift).abs() / half.max(1.0);
+                let n = Self::hash(0x57E0_2026, x.max(0) as u32, y as u32) % 17;
+                if nx > 1.0 || n < 2 { continue; }
+                let base = if nx < 0.16 && n > 7 {
+                    [255, 231, 154]
+                } else if nx < 0.42 {
+                    [255, 145, 32]
+                } else if nx < 0.76 {
+                    [238, 82, 19]
+                } else {
+                    [128, 39, 18]
+                };
+                let brightness = (0.62 + (1.0 - nx) * 0.52 + (n as f32 / 17.0) * 0.13)
+                    * fade * pulse;
+                let glyph = if nx < 0.18 { '█' } else {
+                    match n % 5 { 0 => '▓', 1 => '█', 2 => '▒', 3 => '#', _ => '░' }
+                };
+                Self::put(frame, x, y as isize, glyph, Self::scale(base, brightness));
+            }
+        }
+
+        // A broad, irregular cap with several rolling lobes. Orange dominates;
+        // gold-white pockets pulse inside while the outer edge cools to ember red.
+        let top = (cap_cy - cap_ry * 1.28).max(0.0) as usize;
+        let bottom = (cap_cy + cap_ry * 0.92).min(h - 1.0) as usize;
+        for y in top..=bottom {
+            let ny = (y as f32 - cap_cy) / cap_ry.max(1.0);
+            let profile = (1.0 - ny * ny).max(0.0).sqrt();
+            let rolling = (ny * 8.0 + elapsed * 1.55).sin() * 0.075
+                + (ny * 17.0 - elapsed * 1.1).cos() * 0.042
+                + (ny * 25.0 + elapsed * 0.6).sin() * 0.025;
+            let half = cap_rx * profile * (1.0 + rolling);
+            let left = (cap_cx - half).floor() as isize;
+            let right = (cap_cx + half).ceil() as isize;
+            for x in left..=right {
+                let nx = (x as f32 - cap_cx).abs() / half.max(1.0);
+                let n = Self::hash(0xB10C_F1A5, x.max(0) as u32, y as u32) % 23;
+                let turbulence = ((x as f32 * 0.21 + elapsed * 1.25).sin()
+                    + (y as f32 * 0.38 - elapsed * 1.7).cos()) * 0.5;
+                let edge = nx > 0.86 || ny.abs() > 0.91;
+                let hot_band = (1.0 - nx) * 0.62 + (1.0 - ny.abs()) * 0.38 + turbulence * 0.12;
+                let base = if edge {
+                    [137, 39, 17]
+                } else if hot_band > 0.79 && n > 8 {
+                    [255, 224, 135]
+                } else if hot_band > 0.60 {
+                    [255, 171, 53]
+                } else if hot_band > 0.39 {
+                    [255, 112, 25]
+                } else if n % 3 == 0 {
+                    [211, 69, 19]
+                } else {
+                    [164, 47, 17]
+                };
+                let smoke_mix = late_smoke * if edge { 0.48 } else { 0.20 };
+                let base = Self::blend(base, [88, 39, 26], smoke_mix);
+                let brightness = (0.70 + (1.0 - nx) * 0.24 + (1.0 - ny.abs()) * 0.18)
+                    * fade * pulse;
+                if n == 0 && nx < 0.92 { continue; }
+                let glyph = if edge { '~' } else {
+                    match n % 7 { 0 => '█', 1 => '▓', 2 => '▒', 3 => '░', 4 => '#', 5 => '%', _ => '@' }
+                };
+                Self::put(frame, x, y as isize, glyph, Self::scale(base, brightness));
+            }
+        }
+
+        // Rising ember tongues and turbulent wisps animate the crown instead of
+        // leaving a static round cap. They are intentionally irregular per strand.
+        for wisp in 0..34 {
+            let seed = Self::hash(0xE6B3_2026, wisp as u32, 7);
+            let phase = elapsed * (0.75 + (seed % 100) as f32 * 0.006)
+                + wisp as f32 * 1.31;
+            let side = if wisp % 2 == 0 { -1.0 } else { 1.0 };
+            let spread = 0.42 + (seed % 57) as f32 * 0.008;
+            let x = cap_cx + side * cap_rx * spread + phase.sin() * (1.0 + (wisp % 5) as f32);
+            let y = cap_cy - cap_ry * (0.60 + (seed % 29) as f32 * 0.009)
+                + phase.cos() * 2.1;
+            let color = match wisp % 4 {
+                0 => [255, 218, 125],
+                1 => [255, 145, 48],
+                2 => [237, 82, 28],
+                _ => [160, 53, 26],
+            };
+            Self::put(frame, x.round() as isize, y.round() as isize,
+                if wisp % 4 == 0 { '▲' } else if wisp % 3 == 0 { '≈' } else { '·' },
+                Self::scale(color, fade * (0.58 + 0.24 * phase.sin().abs())));
+        }
+
+        // Bright central fireball pulses for the opening seconds, then settles
+        // into a dark orange ember at the heart of the cloud.
+        let core_fade = (1.0 - elapsed / 7.8).clamp(0.28, 1.0) * fade;
+        let core_rx = (w * 0.075 * grow * pulse).max(1.0);
+        let core_ry = (h * 0.065 * grow * pulse).max(1.0);
+        for y in 0..height {
+            let dy = (y as f32 - (ground_y - h * 0.18 * grow)) / core_ry;
+            if dy.abs() > 1.0 { continue; }
+            for x in 0..width {
+                let dx = (x as f32 - cap_cx) / core_rx;
+                let d = dx * dx + dy * dy;
+                if d <= 1.0 {
+                    let color = if d < 0.20 { [255, 239, 177] }
+                        else if d < 0.52 { [255, 171, 57] }
+                        else { [238, 82, 24] };
+                    let glyph = if d < 0.28 { '█' } else if d < 0.68 { '▓' } else { '▒' };
+                    Self::put(frame, x as isize, y as isize, glyph, Self::scale(color, core_fade));
+                }
+            }
+        }
+    }
+
+    fn spawn_explosion(&mut self, index: usize, impact: [f32; 2], allow_chain: bool) {
+        if self.nuke_elapsed.is_some() || index >= self.buildings.len() || self.buildings[index].phase != BuildingPhase::Idle {
+            return;
+        }
+        if index == RETURNING_TOWER_INDEX {
+            self.returning_signal_timer = 0.0;
+            self.returning_signal_elapsed = 0.0;
         }
 
         let (x, y, base_x, base_y, bw, bh, seed, depth, layer) = {
@@ -720,6 +1069,42 @@ impl Cityfall {
     }
 
     fn update_effects(&mut self, dt: f32) {
+        if let Some(elapsed) = self.nuke_elapsed {
+            let next_elapsed = elapsed + dt;
+            self.nuke_elapsed = Some(next_elapsed);
+            self.screen_flash = (self.screen_flash - dt * 10.5).max(0.0);
+            self.shake_age += dt;
+
+            // A brutal opening jolt transitions into a persistent rolling rumble.
+            // Low-frequency sway remains visible while the huge cloud occupies the skyline.
+            let opening_jolt = (1.0 - next_elapsed / 1.05).clamp(0.0, 1.0);
+            let rolling_rumble = (1.0 - ((next_elapsed - 1.0) / 6.4).clamp(0.0, 1.0)) * 0.34;
+            let strength = self.shake_strength * (opening_jolt * 0.92 + rolling_rumble);
+            let rumble = 0.72 + 0.28 * (self.time * 2.2).sin().abs();
+            self.shake_offset = [
+                ((self.time * 43.0).sin() * 0.52 + (self.time * 19.0 + 1.2).cos() * 0.48) * strength * rumble,
+                ((self.time * 35.0 + 0.7).sin() * 0.54 + (self.time * 51.0).cos() * 0.46) * strength * 0.82 * rumble,
+            ];
+
+            if next_elapsed >= 10.0 {
+                self.nuke_elapsed = None;
+                for building in &mut self.buildings {
+                    building.phase = BuildingPhase::Idle;
+                    building.timer = 0.0;
+                }
+                self.shake_strength = 0.0;
+                self.shake_age = 10.0;
+                self.shake_offset = [0.0, 0.0];
+                self.city_reveal = 0.0;
+                self.discovery_banner_timer = 7.0;
+            }
+            return;
+        }
+
+        if self.city_reveal < 1.0 {
+            self.city_reveal = (self.city_reveal + dt / 2.35).clamp(0.0, 1.0);
+        }
+
         let mut triggered = Vec::new();
         for pending in &mut self.pending_explosions {
             pending.delay -= dt;
@@ -743,7 +1128,7 @@ impl Cityfall {
             self.spawn_explosion(index, impact, false);
         }
 
-        for building in &mut self.buildings {
+        for (index, building) in self.buildings.iter_mut().enumerate() {
             if building.phase == BuildingPhase::Idle { continue; }
             building.timer += dt;
             match building.phase {
@@ -759,14 +1144,33 @@ impl Cityfall {
                 BuildingPhase::Resting if building.timer >= 3.25 => {
                     building.phase = BuildingPhase::Rebuilding;
                     building.timer = 0.0;
+                    if index == RETURNING_TOWER_INDEX {
+                        // The anomaly is deliberately withheld until the facade
+                        // is fully restored and the special window can be clicked.
+                        self.returning_signal_timer = 0.0;
+                        self.returning_signal_elapsed = 0.0;
+                    }
                 }
                 BuildingPhase::Rebuilding if building.timer >= 2.55 => {
                     building.phase = BuildingPhase::Idle;
                     building.timer = 0.0;
+                    if index == RETURNING_TOWER_INDEX && rng.random_range(0..10_u32) == 0 {
+                        // Roughly one signal per ten completed rebuilds. The
+                        // six-second window keeps it special without making it
+                        // needlessly difficult to notice or intercept.
+                        self.returning_signal_timer = 6.0;
+                        self.returning_signal_elapsed = 0.0;
+                    }
                 }
                 _ => {}
             }
         }
+
+        if self.returning_signal_timer > 0.0 {
+            self.returning_signal_timer = (self.returning_signal_timer - dt).max(0.0);
+            self.returning_signal_elapsed += dt;
+        }
+        self.discovery_banner_timer = (self.discovery_banner_timer - dt).max(0.0);
 
         for fragment in &mut self.debris {
             fragment.x += fragment.vx * dt;
@@ -905,6 +1309,48 @@ impl Cityfall {
                 });
             }
         }
+
+        if self.returning_signal_timer > 0.0 && self.nuke_elapsed.is_none() {
+            if let Some(building) = self.buildings.get(RETURNING_TOWER_INDEX) {
+                let (x, y) = Self::returning_signal_cell(building);
+                let breath = 0.72 + 0.28 * (self.time * 6.2).sin().abs();
+                self.glows.push(Glow {
+                    x: x as f32,
+                    y: y as f32,
+                    radius: 4.0 + breath * 1.8,
+                    color: [166, 230, 255],
+                    intensity: 1.05 * breath,
+                });
+            }
+        }
+
+        if let Some(elapsed) = self.nuke_elapsed {
+            let rise = ((elapsed - 0.04) / 2.85).clamp(0.0, 1.0);
+            let fade = (1.0 - ((elapsed - 9.05) / 0.95).clamp(0.0, 1.0)).clamp(0.0, 1.0);
+            if fade > 0.01 {
+                self.glows.push(Glow {
+                    x: self.nuke_center[0],
+                    y: self.nuke_center[1] - self.height as f32 * 0.35 * rise,
+                    radius: (self.width as f32 * 0.27 * rise).max(4.0),
+                    color: [255, 105, 28],
+                    intensity: fade * 1.65,
+                });
+                self.glows.push(Glow {
+                    x: self.nuke_center[0],
+                    y: self.nuke_center[1] - self.height as f32 * 0.11 * rise,
+                    radius: (self.width as f32 * 0.12 * rise).max(3.0),
+                    color: [255, 186, 72],
+                    intensity: fade * 1.05,
+                });
+                self.glows.push(Glow {
+                    x: self.nuke_center[0],
+                    y: self.nuke_center[1] - self.height as f32 * 0.19 * rise,
+                    radius: (self.width as f32 * 0.065 * rise).max(2.0),
+                    color: [255, 226, 142],
+                    intensity: fade * 0.82,
+                });
+            }
+        }
     }
 
     fn apply_screen_flash(frame: &mut Frame, amount: f32) {
@@ -935,19 +1381,31 @@ impl Cityfall {
         let color = [105, 142, 171];
         Self::text(frame, 3, 2, "NEXUS / CITYFALL", [137, 176, 202]);
         Self::text(frame, 3, 3, "NIGHT OFFICE // SKYLINE OBSERVATION", [65, 98, 125]);
-        let footer = "CLICK A BUILDING TO TRIGGER THE LIGHTFALL";
+        let footer = if self.nuke_elapsed.is_some() { "CITYWIDE EVENT // PLEASE STAND BY" } else { "CLICK A BUILDING TO TRIGGER THE LIGHTFALL" };
         let x = width.saturating_sub(footer.len() + 4);
         Self::text(frame, x, height.saturating_sub(3), footer, color);
         let count = format!("IMPACTS {:03}", self.total_impacts % 1000);
         Self::text(frame, 3, height.saturating_sub(3), &count, [99, 132, 157]);
 
-        if let Some(index) = self.hovered_building {
+        if let Some(elapsed) = self.nuke_elapsed {
+            let remaining = (10.0 - elapsed).max(0.0);
+            let status = format!("CITYFALL EVENT // SKYLINE OVERRIDDEN // {:02.0}s", remaining.ceil());
+            Self::text(frame, 3, 5, &status, [225, 218, 205]);
+        } else if self.city_reveal < 0.995 {
+            Self::text(frame, 3, 5, "CITY RESTORATION IN PROGRESS // REACQUIRING SKYLINE", [224, 147, 91]);
+        } else if self.discovery_banner_timer > 0.0 {
+            Self::text(frame, 3, 5, "DATASET RECOVERED // ARCHIVE RECORD 002 AUTHORIZED", [184, 232, 213]);
+        } else if self.returning_signal_timer > 0.0 {
+            let remaining = self.returning_signal_timer.ceil() as u32;
+            let status = format!("ANOMALOUS WINDOW SIGNAL // CLICK TO INTERCEPT // {:02}s", remaining);
+            Self::text(frame, 3, 5, &status, [162, 222, 244]);
+        } else if let Some(index) = self.hovered_building {
             let status = format!("TARGET {:02} // READY", index + 1);
             Self::text(frame, 3, 5, &status, [172, 212, 233]);
         } else if self.buildings.iter().any(|building| building.phase == BuildingPhase::Rebuilding) {
             Self::text(frame, 3, 5, "STRUCTURAL RECONSTRUCTION IN PROGRESS", [203, 160, 111]);
         } else {
-            Self::text(frame, 3, 5, "SELECT A TOWER // WINDOW INTERFACE ONLINE", [69, 105, 132]);
+            Self::text(frame, 3, 5, "CENTRAL FOREGROUND TOWER // WATCH FOR A RETURNING SIGNAL", [112, 159, 184]);
         }
     }
 }
@@ -970,10 +1428,34 @@ impl Animation for Cityfall {
         self.shake_age = 10.0;
         self.shake_strength = 0.0;
         self.shake_offset = [0.0, 0.0];
+        self.returning_signal_timer = 0.0;
+        self.returning_signal_elapsed = 0.0;
+        self.discovery_banner_timer = 0.0;
+        self.nuke_elapsed = None;
+        self.nuke_center = [self.width as f32 * 0.5, self.height as f32 * 0.72];
+        self.city_reveal = 1.0;
     }
 
     fn handle_interaction(&mut self, input: Interaction) {
         self.cursor = input.cursor;
+
+        // During the citywide event and the gradual skyline reveal, interaction
+        // is temporarily disabled. Otherwise the anomalous window has priority.
+        if self.nuke_elapsed.is_some() || self.city_reveal < 0.995 {
+            self.hovered_building = None;
+            return;
+        }
+
+        if input.primary_pressed {
+            if let Some(cursor) = input.cursor {
+                if let Some(signal_point) = self.signal_target_at(cursor) {
+                    self.trigger_citywide_nuke(signal_point);
+                    self.hovered_building = None;
+                    return;
+                }
+            }
+        }
+
         self.hovered_building = input.cursor.and_then(|[x, y]| {
             self.buildings.iter().enumerate().rev().find_map(|(index, building)| {
                 let inside = x >= building.x as f32
@@ -1003,22 +1485,46 @@ impl Animation for Cityfall {
         let mut frame = self.backdrop.clone();
         Self::draw_distant_glow(&mut frame, self.width, self.height);
 
-        // The target skyline is rendered between the distant city and the room's glass frame.
-        for (index, building) in self.buildings.iter().enumerate() {
-            match building.phase {
-                BuildingPhase::Idle | BuildingPhase::Flash => {
-                    Self::draw_building(&mut frame, building, self.hovered_building == Some(index), 0.0);
+        // During the citywide event every tower disappears together. The
+        // mushroom cloud owns the skyline; afterward, buildings softly emerge.
+        if let Some(elapsed) = self.nuke_elapsed {
+            Self::draw_nuke_cloud(&mut frame, self.nuke_center, elapsed);
+        } else {
+            // The target skyline is rendered between the distant city and the room's glass frame.
+        // city_reveal dims both architecture and window lights over 2.35 seconds.
+            for (index, building) in self.buildings.iter().enumerate() {
+                match building.phase {
+                    BuildingPhase::Idle | BuildingPhase::Flash => {
+                        Self::draw_building(&mut frame, building, self.hovered_building == Some(index), 0.0, self.city_reveal);
+                    }
+                    BuildingPhase::Rebuilding => {
+                        let progress = (building.timer / 2.55).clamp(0.0, 1.0);
+                        Self::draw_building(&mut frame, building, false, progress, self.city_reveal);
+                    }
+                    BuildingPhase::Collapse | BuildingPhase::Resting => {}
                 }
-                BuildingPhase::Rebuilding => {
-                    let progress = (building.timer / 2.55).clamp(0.0, 1.0);
-                    Self::draw_building(&mut frame, building, false, progress);
-                }
-                BuildingPhase::Collapse | BuildingPhase::Resting => {}
             }
         }
 
-        // Rain sits in front of the skyline but behind the window frame and room.
+        // Rain sits in front of the skyline/cloud but behind the window frame and room.
         Self::draw_rain(&mut frame, &self.rain);
+
+        // Keep the correct tower identifiable even before the event. During its
+        // reconstruction the three unusual windows brighten in sequence; only
+        // once the facade is fully restored does the large clickable beacon appear.
+        if self.returning_signal_timer <= 0.0 && self.nuke_elapsed.is_none() {
+            if let Some(building) = self.buildings.get(RETURNING_TOWER_INDEX) {
+                if matches!(building.phase, BuildingPhase::Idle | BuildingPhase::Rebuilding) {
+                    Self::draw_returning_tower_marker(
+                        &mut frame,
+                        building,
+                        self.time,
+                        building.phase == BuildingPhase::Rebuilding,
+                    );
+                }
+            }
+        }
+        self.draw_returning_signal(&mut frame);
         self.draw_debris(&mut frame);
         self.draw_blasts(&mut frame);
         Self::draw_window_and_office(&mut frame);
@@ -1044,5 +1550,9 @@ impl Animation for Cityfall {
 
     fn music_path_override(&self) -> Option<&'static str> {
         Some("assets/music/cityfall/cityfall.ogg")
+    }
+
+    fn take_cityfall_record_unlock_request(&mut self) -> bool {
+        std::mem::take(&mut self.cityfall_record_unlock_request)
     }
 }

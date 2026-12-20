@@ -37,6 +37,11 @@ pub trait Animation {
     /// overriding this method; all existing environments remain unaffected.
     fn handle_interaction(&mut self, _input: Interaction) {}
 
+    /// Whether this animation temporarily owns the player screen's keyboard input.
+    fn blocks_escape(&self) -> bool {
+        false
+    }
+
     // Animations can optionally provide graphical glow effects.
     fn glows(&self) -> &[Glow] {
         &[]
@@ -65,6 +70,31 @@ pub trait Animation {
 
     /// Optional one-shot request to unlock the local classified archive.
     fn take_hack_unlock_request(&mut self) -> bool {
+        false
+    }
+
+    /// Optional one-shot request to unlock the Origin testimony in the archive.
+    fn take_origin_knowledge_unlock_request(&mut self) -> bool {
+        false
+    }
+
+    /// Optional one-shot request to unlock the CITYFALL returning-tower dossier.
+    fn take_cityfall_record_unlock_request(&mut self) -> bool {
+        false
+    }
+
+    /// Optional one-shot request to unlock the THE HOLLOW dossier.
+    fn take_hollow_record_unlock_request(&mut self) -> bool {
+        false
+    }
+
+    /// Optional one-shot request to unlock the Singularity dossier.
+    fn take_singularity_record_unlock_request(&mut self) -> bool {
+        false
+    }
+
+    /// Optional one-shot request to begin the Train Station interruption sequence.
+    fn take_midnight_sequence_request(&mut self) -> bool {
         false
     }
 

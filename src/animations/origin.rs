@@ -85,6 +85,7 @@ pub struct Origin {
     glows: Vec<Glow>,
     music_request: Option<&'static str>,
     exit_to_library: Option<bool>,
+    origin_knowledge_unlock_request: bool,
 }
 
 impl Origin {
@@ -106,6 +107,7 @@ impl Origin {
             glows: Vec::new(),
             music_request: None,
             exit_to_library: None,
+            origin_knowledge_unlock_request: false,
         };
         origin.resize(80, 40);
         origin
@@ -540,6 +542,7 @@ impl Origin {
         self.put_text(cx, cy - 9, "THE LIGHT FALLS QUIET.", [188, 195, 205]);
         self.put_text(cx, cy - 5, "BUT THE STORY ISN'T SOLVED YET...", [255, 255, 255]);
         self.put_text(cx, cy + 1, "THE PATH CONTINUES BEYOND THIS PLACE.", [151, 159, 171]);
+        self.put_text(cx, cy + 5, "ARCHIVE RECORD 001  //  RECOVERED", [160, 205, 184]);
 
         // This understated monochrome control only becomes interactive once it has appeared.
         let button_y = self.height as i32 - 4;
@@ -628,6 +631,7 @@ impl Origin {
                 let Some(sentence) = LORE.get(self.sentence_index) else {
                     self.phase = OriginPhase::Finished;
                     self.phase_elapsed = 0.0;
+                    self.origin_knowledge_unlock_request = true;
                     return;
                 };
                 let target_chars = sentence.chars().count();
@@ -642,6 +646,8 @@ impl Origin {
                         self.phase = OriginPhase::Finished;
                         self.phase_elapsed = 0.0;
                         self.hovered_choice = None;
+                        // The dossier is earned only after the entire Light transmission.
+                        self.origin_knowledge_unlock_request = true;
                     }
                 }
             }
@@ -662,6 +668,10 @@ impl Origin {
             | OriginPhase::Refusing
             | OriginPhase::Returning => {}
         }
+    }
+
+    pub fn take_origin_knowledge_unlock_request(&mut self) -> bool {
+        std::mem::take(&mut self.origin_knowledge_unlock_request)
     }
 
     pub fn take_music_request(&mut self) -> Option<&'static str> {
@@ -813,6 +823,10 @@ impl Animation for Origin {
 
     fn music_path_override(&self) -> Option<&'static str> {
         Some("assets/music/starfall/starfall.ogg")
+    }
+
+    fn take_origin_knowledge_unlock_request(&mut self) -> bool {
+        Origin::take_origin_knowledge_unlock_request(self)
     }
 
     fn take_music_request(&mut self) -> Option<&'static str> {

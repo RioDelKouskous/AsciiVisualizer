@@ -21,6 +21,11 @@ pub struct Settings {
     pub starfall_secret_message_enabled: bool,
     pub matrix_hack_unlocked: bool,
     pub matrix_hack_seen: bool,
+    pub archive_origin_knowledge_unlocked: bool,
+    pub archive_cityfall_record_unlocked: bool,
+    pub archive_hollow_record_unlocked: bool,
+    pub archive_interruption_record_unlocked: bool,
+    pub archive_singularity_record_unlocked: bool,
 }
 
 impl Default for Settings {
@@ -38,6 +43,11 @@ impl Default for Settings {
             starfall_secret_message_enabled: false,
             matrix_hack_unlocked: false,
             matrix_hack_seen: false,
+            archive_origin_knowledge_unlocked: false,
+            archive_cityfall_record_unlocked: false,
+            archive_hollow_record_unlocked: false,
+            archive_interruption_record_unlocked: false,
+            archive_singularity_record_unlocked: false,
         }
     }
 }
@@ -158,6 +168,31 @@ fn parse_contents(contents: &str) -> Settings {
                     settings.matrix_hack_seen = enabled;
                 }
             }
+            "archive_origin_knowledge_unlocked" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.archive_origin_knowledge_unlocked = enabled;
+                }
+            }
+            "archive_cityfall_record_unlocked" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.archive_cityfall_record_unlocked = enabled;
+                }
+            }
+            "archive_hollow_record_unlocked" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.archive_hollow_record_unlocked = enabled;
+                }
+            }
+            "archive_interruption_record_unlocked" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.archive_interruption_record_unlocked = enabled;
+                }
+            }
+            "archive_singularity_record_unlocked" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.archive_singularity_record_unlocked = enabled;
+                }
+            }
             _ => {
                 if let Some(environment) = key.strip_prefix("muffled.") {
                     if !environment.is_empty() {
@@ -213,6 +248,11 @@ fn looks_like_nexus_settings(contents: &str) -> bool {
                 | "starfall_secret_message_enabled"
                 | "matrix_hack_unlocked"
                 | "matrix_hack_seen"
+                | "archive_origin_knowledge_unlocked"
+                | "archive_cityfall_record_unlocked"
+                | "archive_hollow_record_unlocked"
+                | "archive_interruption_record_unlocked"
+                | "archive_singularity_record_unlocked"
         ) || key.starts_with("muffled.")
             || key.starts_with("vault_code.")
     })
@@ -311,7 +351,7 @@ pub fn save(settings: Settings) {
     }
 
     let mut contents = format!(
-        "volume={:.4}\nsfx_enabled={}\ndefault_muffled={}\nalways_on_top={}\nborderless={}\ndiscord_rpc_enabled={}\nboosted_spawns_enabled={}\nstarfall_secret_message_enabled={}\nmatrix_hack_unlocked={}\nmatrix_hack_seen={}\n",
+        "volume={:.4}\nsfx_enabled={}\ndefault_muffled={}\nalways_on_top={}\nborderless={}\ndiscord_rpc_enabled={}\nboosted_spawns_enabled={}\nstarfall_secret_message_enabled={}\nmatrix_hack_unlocked={}\nmatrix_hack_seen={}\narchive_origin_knowledge_unlocked={}\narchive_cityfall_record_unlocked={}\narchive_hollow_record_unlocked={}\narchive_interruption_record_unlocked={}\narchive_singularity_record_unlocked={}\n",
         settings.volume.clamp(0.0, 1.0),
         settings.sfx_enabled,
         settings.default_muffled,
@@ -322,6 +362,11 @@ pub fn save(settings: Settings) {
         settings.starfall_secret_message_enabled && settings.has_redeemed_code(KEY_MODE_CODE),
         settings.matrix_hack_unlocked,
         settings.matrix_hack_seen && settings.matrix_hack_unlocked,
+        settings.archive_origin_knowledge_unlocked,
+        settings.archive_cityfall_record_unlocked,
+        settings.archive_hollow_record_unlocked,
+        settings.archive_interruption_record_unlocked,
+        settings.archive_singularity_record_unlocked,
     );
 
     for (environment, enabled) in settings.muffled_environments {
@@ -372,6 +417,51 @@ pub fn unlock_matrix_archive() {
     if !settings.matrix_hack_unlocked {
         settings.matrix_hack_unlocked = true;
         settings.matrix_hack_seen = false;
+        save(settings);
+    }
+}
+
+/// Persist the dossier earned by hearing the Light's complete Origin transmission.
+pub fn unlock_origin_knowledge_record() {
+    let mut settings = load();
+    if !settings.archive_origin_knowledge_unlocked {
+        settings.archive_origin_knowledge_unlocked = true;
+        save(settings);
+    }
+}
+
+/// Persist the CITYFALL returning-tower discovery for this user only.
+pub fn unlock_cityfall_record() {
+    let mut settings = load();
+    if !settings.archive_cityfall_record_unlocked {
+        settings.archive_cityfall_record_unlocked = true;
+        save(settings);
+    }
+}
+
+/// Persist the crescent shatter discovery in THE HOLLOW for this user only.
+pub fn unlock_hollow_record() {
+    let mut settings = load();
+    if !settings.archive_hollow_record_unlocked {
+        settings.archive_hollow_record_unlocked = true;
+        save(settings);
+    }
+}
+
+/// Persist the Train Station interruption dossier for this user only.
+pub fn unlock_interruption_record() {
+    let mut settings = load();
+    if !settings.archive_interruption_record_unlocked {
+        settings.archive_interruption_record_unlocked = true;
+        save(settings);
+    }
+}
+
+/// Persist the Singularity / Record 005 discovery for this user only.
+pub fn unlock_singularity_record() {
+    let mut settings = load();
+    if !settings.archive_singularity_record_unlocked {
+        settings.archive_singularity_record_unlocked = true;
         save(settings);
     }
 }

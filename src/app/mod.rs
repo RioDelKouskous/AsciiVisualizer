@@ -27,6 +27,15 @@ enum Screen {
     Player,
     Game2048,
     HackArchive,
+    Interruption,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InterruptionPhase {
+    Glitch,
+    BlackPause,
+    Vhs,
+    FinalSting,
 }
 
 pub struct Visualizer {
@@ -51,6 +60,16 @@ pub struct Visualizer {
     game_2048: game_2048::Game2048,
     matrix_hack_unlocked: bool,
     matrix_hack_seen: bool,
+    origin_knowledge_record_unlocked: bool,
+    cityfall_record_unlocked: bool,
+    hollow_record_unlocked: bool,
+    interruption_record_unlocked: bool,
+    singularity_record_unlocked: bool,
+
+    interruption_phase: InterruptionPhase,
+    interruption_elapsed: f32,
+    interruption_glitch_duration: f32,
+    interruption_message_index: usize,
 
     transition: f32,
     transition_active: bool,
@@ -89,6 +108,16 @@ impl Visualizer {
             game_2048: game_2048::Game2048::new(),
             matrix_hack_unlocked: saved_settings.matrix_hack_unlocked,
             matrix_hack_seen: saved_settings.matrix_hack_seen,
+            origin_knowledge_record_unlocked: saved_settings.archive_origin_knowledge_unlocked,
+            cityfall_record_unlocked: saved_settings.archive_cityfall_record_unlocked,
+            hollow_record_unlocked: saved_settings.archive_hollow_record_unlocked,
+            interruption_record_unlocked: saved_settings.archive_interruption_record_unlocked,
+            singularity_record_unlocked: saved_settings.archive_singularity_record_unlocked,
+
+            interruption_phase: InterruptionPhase::Glitch,
+            interruption_elapsed: 0.0,
+            interruption_glitch_duration: 0.0,
+            interruption_message_index: 0,
 
             transition: 0.0,
             transition_active: false,
@@ -130,6 +159,10 @@ impl Visualizer {
             Screen::HackArchive => self.discord_rpc.set_activity(
                 "Accessing the NEXUS restricted archive",
                 "Inspecting redacted records",
+            ),
+            Screen::Interruption => self.discord_rpc.set_activity(
+                "Receiving an unknown transmission",
+                "Signal source unavailable",
             ),
         }
     }
@@ -193,6 +226,242 @@ impl Visualizer {
     }
 }
 
+fn show_interruption_screen(
+    ui: &mut egui::Ui,
+    ctx: &egui::Context,
+    frozen_frame: &Frame,
+    phase: InterruptionPhase,
+    message_index: usize,
+    elapsed: f32,
+) {
+    let screen = ui.max_rect();
+    let painter = ui.painter_at(screen);
+
+    match phase {
+        InterruptionPhase::Glitch => {
+            // The camera effectively locks onto Platform 3's display. Everything
+            // outside that small area drops to black; the display and a little
+            // of the surrounding pillar/roof remain visible in monochrome.
+            painter.rect_filled(screen, 0.0, egui::Color32::BLACK);
+
+            let focus_rect = egui::Rect::from_min_max(
+                egui::pos2(
+                    screen.left() + screen.width() * 0.665,
+                    screen.top() + screen.height() * 0.125,
+                ),
+                egui::pos2(
+                    (screen.left() + screen.width() * 1.005).min(screen.right()),
+                    screen.top() + screen.height() * 0.392,
+                ),
+            );
+
+            let height = frozen_frame.len();
+            let width = frozen_frame.first().map_or(0, |row| row.len());
+            if width > 0 && height > 0 {
+                let font = egui::FontId::monospace(PLAYER_CELL_SIZE);
+                let (cell_w, cell_h) = ctx.fonts_mut(|fonts| {
+                    (fonts.glyph_width(&font, 'W'), fonts.row_height(&font))
+                });
+
+                // A 90Hz visual clock makes the distortions snap rather than
+                // glide. Several adjacent ticks deliberately reuse the same
+                // visual seed, producing tiny frozen micro-frames.
+                let frame_tick = (elapsed * 90.0).floor() as i32;
+                let cycle = frame_tick.rem_euclid(19);
+                let visual_tick = if (9..=11).contains(&cycle) {
+                    frame_tick - (cycle - 8)
+                } else {
+                    frame_tick
+                };
+                let seed = visual_tick as f32;
+                let noise = |value: f32| -> f32 {
+                    let raw = (value.sin() * 43_758.547).fract();
+                    if raw < 0.0 { raw + 1.0 } else { raw }
+                };
+
+                // Draw only the clock-side crop, using luminance for a hard
+                // black-and-white security-camera look.
+                let focus_painter = ui.painter_at(focus_rect);
+                let global_jitter_x = (noise(seed * 1.71 + 2.0) - 0.5) * 7.0;
+                let global_jitter_y = (noise(seed * 1.37 + 8.0) - 0.5) * 2.0;
+                let contrast = 1.12 + noise(seed * 0.73 + 19.0) * 0.46;
+
+                for (y, row) in frozen_frame.iter().enumerate() {
+                    let base_y = screen.top() + y as f32 * cell_h;
+                    if base_y > focus_rect.bottom() || base_y + cell_h < focus_rect.top() {
+                        continue;
+                    }
+
+                    // Independent row offsets create fast horizontal tape tears.
+                    let row_noise = noise(y as f32 * 4.13 + seed * 1.91);
+                    let row_offset = if row_noise > 0.79 {
+                        (noise(y as f32 * 9.7 + seed * 2.63) - 0.5) * 17.0
+                    } else {
+                        0.0
+                    };
+
+                    for (x, cell) in row.iter().enumerate() {
+                        let Some(cell) = cell else { continue };
+                        let px = screen.left() + x as f32 * cell_w
+                            + global_jitter_x + row_offset;
+                        let py = base_y + global_jitter_y;
+                        if px + cell_w < focus_rect.left()
+                            || px > focus_rect.right()
+                            || py + cell_h < focus_rect.top()
+                            || py > focus_rect.bottom()
+                        {
+                            continue;
+                        }
+
+                        let [red, green, blue] = cell.color;
+                        let luminance = red as f32 * 0.2126
+                            + green as f32 * 0.7152
+                            + blue as f32 * 0.0722;
+                        let gray = ((luminance - 92.0) * contrast + 138.0)
+                            .clamp(0.0, 255.0) as u8;
+                        focus_painter.text(
+                            egui::pos2(px, py),
+                            egui::Align2::LEFT_TOP,
+                            cell.character,
+                            font.clone(),
+                            egui::Color32::from_gray(gray),
+                        );
+                    }
+                }
+
+                // Thick, high-speed monochrome tearing stays constrained to
+                // the Platform 3 screen and the immediate space around it.
+                let tear_count = 4 + (noise(seed * 2.11 + 31.0) * 7.0) as usize;
+                for index in 0..tear_count {
+                    let n = index as f32;
+                    let y_mix = noise(seed * 3.17 + n * 11.3 + 5.0);
+                    let y = focus_rect.top() + y_mix * focus_rect.height();
+                    let band_h = 1.0 + noise(seed * 5.71 + n * 7.9) * 5.0;
+                    let shift = (noise(seed * 7.13 + n * 13.1) - 0.5) * 28.0;
+                    let inset = noise(seed * 4.37 + n * 3.2) * focus_rect.width() * 0.12;
+                    let left = focus_rect.left() + inset + shift;
+                    let right = (left + focus_rect.width() * (0.42 + noise(n + seed) * 0.58))
+                        .min(focus_rect.right());
+                    let gray = if index % 3 == 0 { 245 } else if index % 3 == 1 { 24 } else { 174 };
+                    let alpha = if index % 4 == 0 { 145 } else { 68 };
+                    if right > left {
+                        focus_painter.rect_filled(
+                            egui::Rect::from_min_size(
+                                egui::pos2(left.max(focus_rect.left()), y),
+                                egui::vec2(right - left.max(focus_rect.left()), band_h),
+                            ),
+                            0.0,
+                            egui::Color32::from_rgba_unmultiplied(gray, gray, gray, alpha),
+                        );
+                    }
+                }
+
+                // CRT scanlines and a subtle vignette around the locked-on panel.
+                for y in (0..(focus_rect.height() as usize)).step_by(3) {
+                    let py = focus_rect.top() + y as f32;
+                    focus_painter.line_segment(
+                        [egui::pos2(focus_rect.left(), py), egui::pos2(focus_rect.right(), py)],
+                        egui::Stroke::new(1.0, egui::Color32::from_black_alpha(76)),
+                    );
+                }
+                focus_painter.rect_stroke(
+                    focus_rect.shrink(1.0),
+                    0.0,
+                    egui::Stroke::new(1.0, egui::Color32::from_gray(92)),
+                    egui::StrokeKind::Inside,
+                );
+
+                // Brief sync-loss dips: only the focused CRT darkens, never the
+                // entire app window. The reused seed gives the requested pause.
+                if cycle == 5 || cycle == 6 || cycle == 15 {
+                    focus_painter.rect_filled(
+                        focus_rect,
+                        0.0,
+                        egui::Color32::from_black_alpha(if cycle == 15 { 96 } else { 54 }),
+                    );
+                }
+            }
+        }
+        InterruptionPhase::BlackPause | InterruptionPhase::FinalSting => {
+            painter.rect_filled(screen, 0.0, egui::Color32::BLACK);
+        }
+        InterruptionPhase::Vhs => {
+            painter.rect_filled(screen, 0.0, egui::Color32::from_rgb(3, 4, 5));
+            let t = ctx.input(|input| input.time) as f32;
+
+            // Low-contrast scanlines and sparse noise: enough to read as VHS, not a busy overlay.
+            for y in (0..(screen.height() as usize)).step_by(5) {
+                let py = screen.top() + y as f32;
+                painter.line_segment(
+                    [egui::pos2(screen.left(), py), egui::pos2(screen.right(), py)],
+                    egui::Stroke::new(1.0, egui::Color32::from_black_alpha(48)),
+                );
+            }
+            for index in 0..54 {
+                let seed = index as f32 * 2.117 + t * 0.73;
+                let x = screen.left() + (seed.sin() * 0.5 + 0.5) * screen.width();
+                let y = screen.top() + ((seed * 1.73).cos() * 0.5 + 0.5) * screen.height();
+                let w = 1.0 + (seed.cos().abs() * 3.0);
+                painter.rect_filled(
+                    egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, 1.0)),
+                    0.0,
+                    egui::Color32::from_white_alpha(13),
+                );
+            }
+            let tracking_y = screen.top() + ((t * 0.21).fract()) * screen.height();
+            painter.rect_filled(
+                egui::Rect::from_min_size(
+                    egui::pos2(screen.left(), tracking_y),
+                    egui::vec2(screen.width(), 2.0),
+                ),
+                0.0,
+                egui::Color32::from_white_alpha(17),
+            );
+
+            const MESSAGES: [&str; 4] = [
+                "why are you searching for an end?",
+                "it's just a visualizer after all.",
+                "don't even try to search in the archives anymore.",
+                "there's no point. It's useless.",
+            ];
+            let message = MESSAGES[message_index.min(MESSAGES.len() - 1)];
+            let flicker = 0.88 + 0.12 * (t * 8.3).sin().abs();
+            let x_jitter = ((t * 13.0).sin() * 1.6).round();
+            let y_jitter = ((t * 9.0).cos() * 0.8).round();
+            let center = screen.center() + egui::vec2(x_jitter, y_jitter);
+            let text_color = egui::Color32::from_rgba_unmultiplied(
+                220,
+                224,
+                222,
+                (flicker * 245.0) as u8,
+            );
+            painter.text(
+                center + egui::vec2(1.8, 0.0),
+                egui::Align2::CENTER_CENTER,
+                message,
+                egui::FontId::monospace(if message.len() > 44 { 15.0 } else { 18.0 }),
+                egui::Color32::from_rgba_unmultiplied(120, 35, 45, 80),
+            );
+            painter.text(
+                center,
+                egui::Align2::CENTER_CENTER,
+                message,
+                egui::FontId::monospace(if message.len() > 44 { 15.0 } else { 18.0 }),
+                text_color,
+            );
+            painter.text(
+                egui::pos2(screen.center().x, screen.bottom() - 34.0),
+                egui::Align2::CENTER_CENTER,
+                " ",
+                egui::FontId::monospace(8.0),
+                egui::Color32::from_white_alpha(30),
+            );
+        }
+    }
+
+    ctx.request_repaint_after(std::time::Duration::from_millis(if phase == InterruptionPhase::Glitch { 8 } else { 16 }));
+}
+
 impl eframe::App for Visualizer {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         // Emergency toggle: Ctrl+Shift+B always switches borderless mode,
@@ -223,13 +492,19 @@ impl eframe::App for Visualizer {
             self.window_level_initialized = true;
         }
 
-        if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
+        let animation_blocks_escape = self.animation
+            .as_ref()
+            .map(|animation| animation.blocks_escape())
+            .unwrap_or(false);
+
+        if !animation_blocks_escape && ctx.input(|i| i.key_pressed(egui::Key::F11)) {
             self.fullscreen = !self.fullscreen;
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
         }
 
-        if matches!(self.screen, Screen::Player | Screen::Game2048 | Screen::HackArchive)
+        if matches!(self.screen, Screen::Player | Screen::Game2048)
             && !self.transition_active
+            && !animation_blocks_escape
             && ctx.input(|i| i.key_pressed(egui::Key::Escape))
         {
             if self.screen == Screen::Game2048 {
@@ -244,6 +519,46 @@ impl eframe::App for Visualizer {
         let delta = now.duration_since(self.last_update).as_secs_f32();
         self.last_update = now;
         self.accumulator += delta.min(0.1);
+
+        // The scripted sequence owns the screen and input until it completes.
+        // ESC is intentionally not handled for Screen::Interruption.
+        if self.screen == Screen::Interruption {
+            self.interruption_elapsed += delta.max(0.0);
+            match self.interruption_phase {
+                InterruptionPhase::Glitch if self.interruption_elapsed >= self.interruption_glitch_duration => {
+                    if let Some(audio) = &mut self.audio {
+                        audio.stop_cinematic_immediate();
+                    }
+                    self.interruption_phase = InterruptionPhase::BlackPause;
+                    self.interruption_elapsed = 0.0;
+                }
+                InterruptionPhase::BlackPause if self.interruption_elapsed >= 1.5 => {
+                    if let Some(audio) = &mut self.audio {
+                        audio.play_interruption_static_loop();
+                    }
+                    self.interruption_phase = InterruptionPhase::Vhs;
+                    self.interruption_elapsed = 0.0;
+                }
+                InterruptionPhase::FinalSting if self.interruption_elapsed >= 1.5 => {
+                    if let Some(audio) = &mut self.audio {
+                        audio.stop_cinematic_immediate();
+                        audio.stop();
+                        audio.stop_2048_music();
+                    }
+                    if !self.interruption_record_unlocked {
+                        crate::settings::unlock_interruption_record();
+                        self.interruption_record_unlocked = true;
+                    }
+                    self.screen = Screen::Menu;
+                    self.animation = None;
+                    self.frame.clear();
+                    self.accumulator = 0.0;
+                    self.update_discord_presence();
+                }
+                _ => {}
+            }
+            ctx.request_repaint_after(std::time::Duration::from_millis(16));
+        }
 
         if self.transition_active {
             let previous = self.transition;
@@ -274,7 +589,9 @@ impl eframe::App for Visualizer {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(egui::Color32::from_rgb(5, 8, 14)))
             .show(ctx, |ui| {
-                if self.borderless && !self.fullscreen {
+                if self.borderless && !self.fullscreen && self.screen != Screen::Interruption
+                    && !animation_blocks_escape
+                {
                     borderless::show_titlebar(ui, ctx);
                 }
 
@@ -351,9 +668,26 @@ impl eframe::App for Visualizer {
                         );
                     }
                     Screen::HackArchive => {
-                        if hack_archive::show(ui) && !self.transition_active {
+                        if hack_archive::show(
+                            ui,
+                            self.origin_knowledge_record_unlocked,
+                            self.cityfall_record_unlocked,
+                            self.hollow_record_unlocked,
+                            self.interruption_record_unlocked,
+                            self.singularity_record_unlocked,
+                        ) && !self.transition_active {
                             self.start_transition(Screen::Menu);
                         }
+                    }
+                    Screen::Interruption => {
+                        show_interruption_screen(
+                            ui,
+                            ctx,
+                            &self.frame,
+                            self.interruption_phase,
+                            self.interruption_message_index,
+                            self.interruption_elapsed,
+                        );
                     }
                     Screen::Game2048 => {
                         let exiting_to_menu = self.transition_active
@@ -375,7 +709,9 @@ impl eframe::App for Visualizer {
 
         // The transparent edge/corner handles sit above the app content but
         // occupy only a few points along the outer border.
-        if self.borderless && !self.fullscreen {
+        if self.borderless && !self.fullscreen && self.screen != Screen::Interruption
+            && !animation_blocks_escape
+        {
             borderless::show_resize_handles(ctx);
         }
 
@@ -383,18 +719,40 @@ impl eframe::App for Visualizer {
             self.start_transition(Screen::Menu);
         }
 
+        if self.screen == Screen::Interruption
+            && self.interruption_phase == InterruptionPhase::Vhs
+            && ctx.input(|input| input.pointer.any_click())
+        {
+            if self.interruption_message_index < 3 {
+                self.interruption_message_index += 1;
+                self.interruption_elapsed = 0.0;
+            } else {
+                if let Some(audio) = &mut self.audio {
+                    audio.stop_cinematic_immediate();
+                    audio.play_random_music_sting();
+                }
+                self.interruption_phase = InterruptionPhase::FinalSting;
+                self.interruption_elapsed = 0.0;
+            }
+        }
+
         if self.screen == Screen::Player {
-            let (audio_stop_request, hack_unlock_request, music_request, exit_request) = self.animation
+            let (audio_stop_request, hack_unlock_request, origin_record_unlock_request, cityfall_record_unlock_request, hollow_record_unlock_request, singularity_record_unlock_request, midnight_sequence_request, music_request, exit_request) = self.animation
                 .as_mut()
                 .map(|animation| {
                     (
                         animation.take_audio_stop_request(),
                         animation.take_hack_unlock_request(),
+                        animation.take_origin_knowledge_unlock_request(),
+                        animation.take_cityfall_record_unlock_request(),
+                        animation.take_hollow_record_unlock_request(),
+                        animation.take_singularity_record_unlock_request(),
+                        animation.take_midnight_sequence_request(),
                         animation.take_music_request(),
                         animation.take_exit_to_library(),
                     )
                 })
-                .unwrap_or((false, false, None, None));
+                .unwrap_or((false, false, false, false, false, false, false, None, None));
 
             if audio_stop_request {
                 if let Some(audio) = &mut self.audio {
@@ -414,6 +772,43 @@ impl eframe::App for Visualizer {
                 crate::settings::unlock_matrix_archive();
                 self.matrix_hack_unlocked = true;
                 self.matrix_hack_seen = false;
+            }
+
+            if origin_record_unlock_request && !self.origin_knowledge_record_unlocked {
+                crate::settings::unlock_origin_knowledge_record();
+                self.origin_knowledge_record_unlocked = true;
+            }
+
+            if cityfall_record_unlock_request && !self.cityfall_record_unlocked {
+                crate::settings::unlock_cityfall_record();
+                self.cityfall_record_unlocked = true;
+            }
+
+            if hollow_record_unlock_request && !self.hollow_record_unlocked {
+                crate::settings::unlock_hollow_record();
+                self.hollow_record_unlocked = true;
+            }
+
+            if singularity_record_unlock_request && !self.singularity_record_unlocked {
+                crate::settings::unlock_singularity_record();
+                self.singularity_record_unlocked = true;
+            }
+
+            if midnight_sequence_request
+                && self.selected == Some(AnimationKind::TrainStation)
+                && !self.interruption_record_unlocked
+            {
+                if let Some(audio) = &mut self.audio {
+                    audio.stop_immediate();
+                    self.interruption_glitch_duration = audio.play_interruption_glitch();
+                } else {
+                    self.interruption_glitch_duration = 3.5;
+                }
+                self.interruption_phase = InterruptionPhase::Glitch;
+                self.interruption_elapsed = 0.0;
+                self.interruption_message_index = 0;
+                self.screen = Screen::Interruption;
+                self.update_discord_presence();
             }
 
             if let Some(path) = music_request {

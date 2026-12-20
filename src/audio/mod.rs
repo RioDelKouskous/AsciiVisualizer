@@ -2,7 +2,7 @@ use kira::{
     AudioManager, AudioManagerSettings, DefaultBackend,
     effect::filter::FilterBuilder,
     sound::{
-        static_sound::StaticSoundData,
+        static_sound::{StaticSoundData, StaticSoundHandle},
         streaming::{StreamingSoundData, StreamingSoundHandle},
     },
     track::{TrackBuilder, TrackHandle},
@@ -30,6 +30,13 @@ pub struct AudioEngine {
     sfx_track: TrackHandle,
     // Clear, unfiltered one-shot impact SFX, separate from the muffled ambience bus.
     impact_track: TrackHandle,
+    // Separate bus for the scripted Train Station interruption sequence.
+    cinematic_track: TrackHandle,
+    // The final music excerpt follows the music volume, not the SFX mute switch.
+    interruption_music_track: TrackHandle,
+    cinematic_song: Option<StreamingSoundHandle<kira::sound::FromFileError>>,
+    cinematic_static_song: Option<StaticSoundHandle>,
+    glitch_sound: Option<StaticSoundData>,
     glassbreak_sound: Option<StaticSoundData>,
     thunder_sounds: Vec<StaticSoundData>,
     last_thunder_index: Option<usize>,
@@ -69,6 +76,8 @@ impl AudioEngine {
                 .with_effect(FilterBuilder::new().cutoff(THUNDER_CUTOFF_HZ)),
         )?;
         let impact_track = manager.add_sub_track(TrackBuilder::new())?;
+        let cinematic_track = manager.add_sub_track(TrackBuilder::new())?;
+        let interruption_music_track = manager.add_sub_track(TrackBuilder::new())?;
 
         // The Matrix anomaly's glass impact is loaded once and kept ready.
         let glassbreak_path = Path::new("assets/sfx/glassbreak.mp3");
@@ -110,6 +119,11 @@ impl AudioEngine {
             clean_track,
             sfx_track,
             impact_track,
+            cinematic_track,
+            interruption_music_track,
+            cinematic_song: None,
+            cinematic_static_song: None,
+            glitch_sound: None,
             glassbreak_sound,
             thunder_sounds,
             last_thunder_index: None,
@@ -165,6 +179,15 @@ impl AudioEngine {
         let impact_gain = if self.sfx_enabled { self.volume * 0.92 } else { 0.0 };
         self.impact_track
             .set_volume(to_decibels(impact_gain), Tween::default());
+        let cinematic_gain = if self.sfx_enabled { self.volume * 0.92 } else { 0.0 };
+        self.cinematic_track
+            .set_volume(to_decibels(cinematic_gain), Tween::default());
+
+        // Treat the final musical sting as music, not as an SFX. It remains
+        // audible when environmental SFX are disabled, while still respecting
+        // the user's master/music volume setting.
+        self.interruption_music_track
+            .set_volume(to_decibels(self.volume), Tween::default());
     }
 
     pub fn play(
@@ -288,6 +311,161 @@ impl AudioEngine {
         self.last_thunder_index = Some(index);
         if let Err(error) = self.sfx_track.play(self.thunder_sounds[index].clone()) {
             eprintln!("Could not play thunder SFX: {error}");
+        }
+    }
+
+    /// Starts Glitch.mp3 and returns its decoded duration in seconds.
+    /// A fallback duration keeps the narrative sequence moving if the asset is missing.
+    pub fn play_interruption_glitch(&mut self) -> f32 {
+        self.stop_cinematic_immediate();
+        let path = Path::new("assets/sfx/Glitch.mp3");
+        if self.glitch_sound.is_none() {
+            match StaticSoundData::from_file(path) {
+                Ok(sound) => self.glitch_sound = Some(sound),
+                Err(error) => {
+                    eprintln!("Could not load interruption glitch {}: {error}", path.display());
+                    return 3.5;
+                }
+            }
+        }
+        let Some(sound) = self.glitch_sound.clone() else {
+            return 3.5;
+        };
+        let duration = sound.duration().as_secs_f32().max(0.25);
+        match self.cinematic_track.play(sound) {
+            Ok(handle) => self.cinematic_static_song = Some(handle),
+            Err(error) => eprintln!("Could not play interruption glitch {}: {error}", path.display()),
+        }
+        duration
+    }
+
+    /// Starts Static.mp3 on an independent looping cinematic bus.
+    pub fn play_interruption_static_loop(&mut self) -> bool {
+        self.stop_cinematic_immediate();
+        let path = Path::new("assets/sfx/Static.mp3");
+        let sound = match StreamingSoundData::from_file(path) {
+            Ok(sound) => sound.loop_region(..),
+            Err(error) => {
+                eprintln!("Could not load interruption static {}: {error}", path.display());
+                return false;
+            }
+        };
+        match self.cinematic_track.play(sound) {
+            Ok(handle) => {
+                self.cinematic_song = Some(handle);
+                true
+            }
+            Err(error) => {
+                eprintln!("Could not play interruption static {}: {error}", path.display());
+                false
+            }
+        }
+    }
+
+    /// Plays a random, audible moment from a random supported file under assets/music,
+    /// sped up to 1.5x. The caller stops it after the intended 1.5-second sting.
+    ///
+    /// The candidate windows are sampled for RMS loudness first, avoiding silent
+    /// intros/outros and quiet gaps. The final sting uses its own music-level bus,
+    /// so the global SFX mute switch cannot accidentally silence it.
+    pub fn play_random_music_sting(&mut self) -> bool {
+        self.stop_cinematic_immediate();
+
+        let mut files = Vec::new();
+        let roots = music_asset_roots();
+        for root in &roots {
+            collect_music_files(root, &mut files);
+        }
+        files.sort();
+        files.dedup();
+
+        if files.is_empty() {
+            eprintln!(
+                "No playable music files were found. Checked: {}",
+                roots.iter().map(|path| path.display().to_string()).collect::<Vec<_>>().join("; ")
+            );
+            return false;
+        }
+
+        let mut rng = rand::rng();
+        // Try each candidate at most once. The scan is recursive, so files such
+        // as assets/music/amethyst/amethyst.ogg are included automatically.
+        while !files.is_empty() {
+            let index = rng.random_range(0..files.len());
+            let path = files.swap_remove(index);
+            let sound = match StaticSoundData::from_file(&path) {
+                Ok(sound) => sound,
+                Err(error) => {
+                    eprintln!("Could not decode random music file {}: {error}", path.display());
+                    continue;
+                }
+            };
+
+            let source_duration = sound.duration().as_secs_f64();
+            if !source_duration.is_finite() || source_duration <= 0.05 {
+                eprintln!("Skipping empty/invalid music file: {}", path.display());
+                continue;
+            }
+
+            // We want 2.25 source seconds; at 1.5x this produces the 1.5-second
+            // sting. Very short files are still allowed and will end naturally.
+            let source_span = source_duration.min(2.25);
+            let latest_start = (source_duration - source_span).max(0.0);
+
+            // Randomly sample possible windows, then choose from the more audible
+            // quarter. This preserves randomness without repeatedly landing in
+            // silence or a near-silent intro.
+            let mut candidates: Vec<(f64, f32)> = Vec::with_capacity(36);
+            let candidate_count = if latest_start > 0.05 { 36 } else { 1 };
+            for _ in 0..candidate_count {
+                let start = if latest_start > 0.05 {
+                    rng.random_range(0.0..=latest_start)
+                } else {
+                    0.0
+                };
+                let rms = sample_segment_rms(&sound, start, source_span);
+                candidates.push((start, rms));
+            }
+
+            candidates.sort_by(|a, b| {
+                b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal)
+            });
+
+            let preferred_count = (candidates.len() / 4).max(1).min(9);
+            let chosen_index = rng.random_range(0..preferred_count);
+            let (start, rms) = candidates[chosen_index];
+            let end = (start + source_span).min(source_duration);
+
+            // A direct slice is short and starts immediately; its playback rate
+            // raises both speed and pitch to 1.5x, exactly as intended.
+            let clip = sound.slice(start..end).playback_rate(1.5);
+
+            match self.interruption_music_track.play(clip) {
+                Ok(handle) => {
+                    self.cinematic_static_song = Some(handle);
+                    eprintln!(
+                        "Started interruption sting: {} | offset={:.2}s | source={:.2}s | rms={:.4} | rate=1.50x | bus=music-volume",
+                        path.display(), start, source_span, rms
+                    );
+                    return true;
+                }
+                Err(error) => {
+                    eprintln!("Could not start random music sting {}: {error}", path.display());
+                }
+            }
+        }
+
+        eprintln!("Music files were found, but none could be decoded and played.");
+        false
+    }
+
+    /// Immediately stops only the scripted cinematic sound, leaving other audio buses alone.
+    pub fn stop_cinematic_immediate(&mut self) {
+        if let Some(mut sound) = self.cinematic_song.take() {
+            sound.stop(Tween { duration: Duration::ZERO, ..Default::default() });
+        }
+        if let Some(mut sound) = self.cinematic_static_song.take() {
+            sound.stop(Tween { duration: Duration::ZERO, ..Default::default() });
         }
     }
 
@@ -420,6 +598,110 @@ impl AudioEngine {
         self.persist();
         if let Some(environment) = self.current_environment.clone() {
             self.set_environment_muffled(&environment, enabled);
+        }
+    }
+}
+
+/// Estimate the RMS loudness of a time window by sampling decoded frames.
+/// Sampling every ~25 ms is enough to reject silent gaps without scanning every
+/// audio frame in long tracks.
+fn sample_segment_rms(sound: &StaticSoundData, start_seconds: f64, span_seconds: f64) -> f32 {
+    let sample_rate = sound.sample_rate.max(1) as f64;
+    let first_frame = (start_seconds.max(0.0) * sample_rate).floor() as usize;
+    let last_frame = ((start_seconds.max(0.0) + span_seconds.max(0.0)) * sample_rate)
+        .ceil() as usize;
+    let last_frame = last_frame.min(sound.num_frames());
+    if first_frame >= last_frame {
+        return 0.0;
+    }
+
+    let stride = (sound.sample_rate as usize / 40).max(1);
+    let mut sum_squared = 0.0_f64;
+    let mut samples = 0_u64;
+
+    for index in (first_frame..last_frame).step_by(stride) {
+        if let Some(frame) = sound.frame_at_index(index) {
+            let left = frame.left as f64;
+            let right = frame.right as f64;
+            sum_squared += (left * left + right * right) * 0.5;
+            samples += 1;
+        }
+    }
+
+    if samples == 0 {
+        0.0
+    } else {
+        (sum_squared / samples as f64).sqrt() as f32
+    }
+}
+
+fn music_asset_roots() -> Vec<PathBuf> {
+    let mut candidates = Vec::new();
+
+    // Cargo's manifest directory is reliable even when the process working
+    // directory is changed by a launcher or shortcut.
+    candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/music"));
+
+    if let Ok(current_dir) = std::env::current_dir() {
+        candidates.push(current_dir.join("assets/music"));
+    }
+
+    // Published builds may be launched from beside the executable, while
+    // Cargo-built binaries usually live under target/debug or target/release.
+    if let Ok(executable) = std::env::current_exe() {
+        if let Some(mut directory) = executable.parent().map(Path::to_path_buf) {
+            for _ in 0..4 {
+                candidates.push(directory.join("assets/music"));
+                let Some(parent) = directory.parent() else { break };
+                directory = parent.to_path_buf();
+            }
+        }
+    }
+
+    let mut roots = Vec::new();
+    for candidate in candidates {
+        if !candidate.is_dir() {
+            continue;
+        }
+        let normalized = std::fs::canonicalize(&candidate).unwrap_or(candidate);
+        if !roots.contains(&normalized) {
+            roots.push(normalized);
+        }
+    }
+    roots
+}
+
+fn collect_music_files(directory: &Path, output: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return;
+    };
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+
+        if file_type.is_dir() {
+            collect_music_files(&path, output);
+            continue;
+        }
+        if !file_type.is_file() {
+            continue;
+        }
+
+        let supported = path.extension()
+            .and_then(|extension| extension.to_str())
+            .map(|extension| {
+                matches!(
+                    extension.to_ascii_lowercase().as_str(),
+                    "ogg" | "mp3" | "wav" | "flac" | "m4a" | "aiff"
+                )
+            })
+            .unwrap_or(false);
+
+        if supported {
+            output.push(std::fs::canonicalize(&path).unwrap_or(path));
         }
     }
 }

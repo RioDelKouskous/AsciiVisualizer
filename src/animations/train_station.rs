@@ -1,6 +1,6 @@
 use rand::Rng;
 
-use crate::engine::{Animation, Cell, Frame, Glow};
+use crate::engine::{Animation, Cell, Frame, Glow, Interaction};
 
 const WHITE: [u8; 3] = [246, 246, 247];
 
@@ -10,6 +10,26 @@ pub struct TrainStation {
     time: f32,
     rng: rand::rngs::ThreadRng,
     glows: Vec<Glow>,
+
+    // Three independent platform clocks: local PC time, a generated time,
+    // and the fixed midnight display reserved for a future secret.
+    live_clock_minutes: u16,
+    live_clock_refresh: f32,
+    random_clock_minutes: u16,
+
+    // Platform 3 occasionally drops its digits for a brief, irregular blink.
+    midnight_blink_timer: f32,
+    midnight_blink_visible: bool,
+
+    // The midnight display can trigger the one-time interruption sequence.
+    midnight_sequence_started: bool,
+    midnight_sequence_requested: bool,
+
+    // Each platform announcement has its own starting point, cadence, and scroll speed.
+    // This prevents the three LED strips from moving in lockstep.
+    announcement_elapsed: [f32; 3],
+    announcement_rate: [f32; 3],
+    announcement_scroll_speed: [f32; 3],
 
     // Two independent services on parallel tracks, travelling in opposite directions.
     next_far_train_in: f32,
@@ -36,6 +56,27 @@ impl TrainStation {
         // Stagger the first arrivals so the station has time to breathe.
         let next_far_train_in = rng.random_range(5.5..9.0);
         let next_near_train_in = rng.random_range(10.0..16.0);
+        let live_clock_minutes = local_clock_minutes();
+        let random_clock_minutes = rng.random_range(0_u16..1440_u16);
+        let midnight_blink_timer = rng.random_range(5.5_f32..11.5);
+
+        // Start each board at a different point in its announcement cycle.
+        let announcement_elapsed = [
+            rng.random_range(0.0_f32..16.0),
+            rng.random_range(0.0_f32..16.0),
+            rng.random_range(0.0_f32..16.0),
+        ];
+        // Slightly different playback rates make the boards drift naturally over time.
+        let announcement_rate = [
+            rng.random_range(0.88_f32..1.08),
+            rng.random_range(0.91_f32..1.13),
+            rng.random_range(0.85_f32..1.10),
+        ];
+        let announcement_scroll_speed = [
+            rng.random_range(4.0_f32..5.1),
+            rng.random_range(4.5_f32..5.8),
+            rng.random_range(3.8_f32..5.4),
+        ];
 
         Self {
             width: 120,
@@ -43,6 +84,17 @@ impl TrainStation {
             time: 0.0,
             rng,
             glows: Vec::new(),
+
+            live_clock_minutes,
+            live_clock_refresh: 0.0,
+            random_clock_minutes,
+            midnight_blink_timer,
+            midnight_blink_visible: true,
+            midnight_sequence_started: false,
+            midnight_sequence_requested: false,
+            announcement_elapsed,
+            announcement_rate,
+            announcement_scroll_speed,
 
             next_far_train_in,
             far_train_x: None,
@@ -64,15 +116,15 @@ impl TrainStation {
 
     fn render(&mut self) -> Frame {
         let mut c = Canvas::new(self.width, self.height);
-        let t = self.time;
+        c.fill_black();
 
-        self.draw_atmosphere(&mut c, t);
-        self.draw_station_building(&mut c, t);
-        self.draw_canopy(&mut c, t);
-        self.draw_platform(&mut c, t);
+        // The station is intentionally sparse: a thin roof lip, open pillars,
+        // three clocks, the platform, and the two active rail lines.
+        self.draw_roof_edge(&mut c);
         self.draw_track_bed(&mut c);
-        self.draw_overhead_lines(&mut c, t);
-        self.draw_distant_platform_details(&mut c);
+        self.draw_platform(&mut c, self.time);
+        self.draw_pillars(&mut c);
+        self.draw_clocks(&mut c);
 
         // Far railway: a longer commuter train rushes from left to right.
         if let Some(x) = self.far_train_x {
@@ -106,198 +158,149 @@ impl TrainStation {
         c.frame
     }
 
-    fn draw_atmosphere(&self, c: &mut Canvas, t: f32) {
-        // Soft overcast sky: a quiet, pale grayscale field with a little paper-like grain.
-        // Filling it with light shade glyphs keeps the whole scene monochrome instead of
-        // letting the application's dark background dominate the open sky.
-        for y in 0..self.height {
-            let p = y as f32 / self.height.max(1) as f32;
-            let shade = (226.0 - p * 34.0 + (t * 0.12).sin() * 1.4) as u8;
-            for x in 0..self.width {
-                c.put(x as i32, y as i32, '░', gray(shade));
-            }
-        }
-
-        // A pale distant skyline almost dissolves into the mist.
-        let skyline = [
-            (0.00, 0.405, 0.10), (0.09, 0.365, 0.13), (0.20, 0.392, 0.08),
-            (0.31, 0.345, 0.15), (0.46, 0.388, 0.09), (0.58, 0.354, 0.13),
-            (0.72, 0.390, 0.09), (0.83, 0.350, 0.15), (0.96, 0.386, 0.11),
-        ];
-        for (x, y, h) in skyline {
-            c.rect_n(x, y, 0.075, h, '░', [204, 204, 207]);
-            c.line_n(x + 0.012, y + 0.025, x + 0.062, y + 0.025, '-', [218, 218, 220]);
-        }
-
-        // Distant catenary poles and wires fade toward the vanishing point.
-        for i in 0..5 {
-            let x = 0.06 + i as f32 * 0.22;
-            let top = 0.285 + i as f32 * 0.018;
-            let bottom = 0.705 + i as f32 * 0.018;
-            let shade = 126_u8.saturating_add((i * 8) as u8);
-            c.line_n(x, top, x, bottom, '|', gray(shade));
-            c.line_n(x - 0.025, top + 0.035, x + 0.035, top + 0.035, '-', gray(shade));
-            c.line_n(x - 0.015, top + 0.035, x - 0.030, top + 0.060, '/', gray(shade));
-            c.line_n(x + 0.025, top + 0.035, x + 0.040, top + 0.060, '\\', gray(shade));
-        }
-        c.line_n(0.00, 0.315, 1.00, 0.390, '-', [145, 145, 149]);
-        c.line_n(0.00, 0.337, 1.00, 0.410, '-', [171, 171, 175]);
-    }
-
-    fn draw_station_building(&self, c: &mut Canvas, t: f32) {
-        // Back wall and glass panels.
+    fn draw_roof_edge(&self, c: &mut Canvas) {
+        // Only a narrow slice of the station canopy remains in frame.
         c.polygon_n(
-            &[(0.0, 0.265), (1.0, 0.315), (1.0, 0.635), (0.0, 0.610)],
-            '▒',
-            [125, 125, 130],
-        );
-        c.line_n(0.0, 0.270, 1.0, 0.320, '-', [218, 218, 221]);
-        c.line_n(0.0, 0.610, 1.0, 0.635, '_', [75, 75, 80]);
-
-        // Repeating tall windows with dark mullions.
-        for i in 0..9 {
-            let x = 0.025 + i as f32 * 0.108;
-            let top = 0.352 + x * 0.045;
-            let bottom = 0.570 + x * 0.040;
-            c.polygon_n(
-                &[
-                    (x, top), (x + 0.082, top + 0.004),
-                    (x + 0.082, bottom), (x, bottom - 0.002),
-                ],
-                '░',
-                if i % 2 == 0 { [178, 178, 183] } else { [190, 190, 194] },
-            );
-            c.line_n(x, top, x, bottom, '|', [78, 78, 83]);
-            c.line_n(x + 0.082, top + 0.004, x + 0.082, bottom, '|', [83, 83, 88]);
-            c.line_n(x + 0.040, top + 0.002, x + 0.040, bottom, '|', [105, 105, 110]);
-            c.line_n(x, top + (bottom - top) * 0.53, x + 0.082, top + (bottom - top) * 0.53, '-', [111, 111, 116]);
-        }
-
-        // A compact station-name panel anchors the facade without the stray EXIT label.
-        c.rect_n(0.425, 0.366, 0.145, 0.032, '▓', [47, 47, 52]);
-        c.rect_n(0.431, 0.371, 0.133, 0.021, '░', [198, 198, 202]);
-        c.text_n(0.457, 0.375, "STATION", [50, 50, 55]);
-
-        // A sheltered entrance, recessed into the wall.
-        c.rect_n(0.425, 0.405, 0.145, 0.205, '▓', [49, 49, 53]);
-        c.rect_n(0.438, 0.418, 0.119, 0.176, '░', [159, 159, 164]);
-        c.line_n(0.497, 0.420, 0.497, 0.594, '|', [70, 70, 75]);
-        c.put_n(0.545, 0.510, 'o', [235, 235, 237]);
-        c.line_n(0.445, 0.580, 0.550, 0.580, '-', [208, 208, 212]);
-        c.put_n(0.456, 0.435, '|', [213, 213, 216]);
-        c.put_n(0.538, 0.435, '|', [213, 213, 216]);
-
-        // A small station clock with gently moving hands.
-        c.text_n(0.835, 0.330, "(     )", [57, 57, 62]);
-        c.text_n(0.846, 0.337, "  .", [238, 238, 240]);
-        c.line_n(0.865, 0.364, 0.865 + (t * 0.08).sin() * 0.012, 0.348, '|', WHITE);
-        c.line_n(0.865, 0.364, 0.881, 0.369, '-', WHITE);
-        c.put_n(0.865, 0.364, '•', WHITE);
-
-        // Timetable board: mostly graphic marks so it reads at different resolutions.
-        c.rect_n(0.645, 0.390, 0.150, 0.112, '▓', [43, 43, 47]);
-        c.rect_n(0.653, 0.399, 0.134, 0.094, '░', [184, 184, 188]);
-        c.text_n(0.661, 0.414, "DEPARTURES", [47, 47, 51]);
-        c.line_n(0.661, 0.442, 0.776, 0.442, '-', [83, 83, 88]);
-        c.text_n(0.661, 0.454, "07:42  ----", [57, 57, 62]);
-        c.text_n(0.661, 0.472, "08:06  ----", [57, 57, 62]);
-
-        // Subtle reflected light on the glass.
-        let glint = (t * 0.34).sin() * 0.5 + 0.5;
-        c.line_n(0.07 + glint * 0.22, 0.395, 0.11 + glint * 0.22, 0.555, '-', [222, 222, 224]);
-    }
-
-    fn draw_canopy(&self, c: &mut Canvas, t: f32) {
-        // Broad station canopy overhead with a layered metal fascia.
-        c.polygon_n(
-            &[(0.0, 0.095), (0.88, 0.115), (1.0, 0.155), (0.12, 0.140)],
+            &[(0.0, 0.018), (1.0, 0.018), (1.0, 0.082), (0.0, 0.104)],
             '▓',
-            [54, 54, 59],
+            [48, 53, 61],
         );
-        c.polygon_n(
-            &[(0.0, 0.140), (1.0, 0.195), (1.0, 0.245), (0.0, 0.190)],
-            '▒',
-            [88, 88, 93],
-        );
-        c.line_n(0.0, 0.140, 1.0, 0.195, '-', [223, 223, 226]);
-        c.line_n(0.0, 0.190, 1.0, 0.245, '_', [39, 39, 43]);
-        c.line_n(0.0, 0.248, 1.0, 0.292, '=', [64, 64, 69]);
-        c.line_n(0.0, 0.254, 1.0, 0.298, '-', [170, 170, 174]);
+        c.line_n(0.0, 0.080, 1.0, 0.058, '=', [115, 124, 137]);
+        c.line_n(0.0, 0.104, 1.0, 0.082, '_', [22, 26, 32]);
 
-        // Roof ribs and supports, narrowing slightly toward the far end.
-        for i in 0..8 {
-            let x = i as f32 * 0.145 - 0.035;
-            let y0 = 0.145 + x.max(0.0) * 0.052;
-            c.line_n(x, y0, x + 0.018, 0.285, '/', [119, 119, 124]);
-            c.line_n(x + 0.018, 0.285, x + 0.095, 0.310, '-', [83, 83, 88]);
+        // A few restrained roof ribs hint at the larger structure beyond frame.
+        for x in [0.08_f32, 0.29, 0.50, 0.71, 0.92] {
+            c.line_n(x, 0.025, x + 0.016, 0.080, '/', [83, 91, 103]);
         }
-        for x in [0.075, 0.365, 0.655, 0.945] {
-            c.rect_n(x, 0.205, 0.014, 0.405, '▓', [63, 63, 68]);
-            c.line_n(x + 0.014, 0.210, x + 0.014, 0.610, '|', [176, 176, 180]);
-            c.line_n(x - 0.010, 0.610, x + 0.026, 0.610, '_', [55, 55, 60]);
-            c.line_n(x - 0.010, 0.265, x + 0.024, 0.285, '/', [138, 138, 143]);
-            c.rect_n(x - 0.010, 0.585, 0.036, 0.030, '▒', [78, 78, 83]);
-            c.line_n(x - 0.013, 0.585, x + 0.029, 0.585, '_', [193, 193, 197]);
-        }
+        c.line_n(0.0, 0.112, 1.0, 0.090, '-', [69, 77, 89]);
+    }
 
-        // Long fluorescent fixtures; their light gently breathes but never changes hue.
-        for (i, x) in [0.16_f32, 0.48, 0.80].iter().enumerate() {
-            let pulse = (t * 0.72 + i as f32 * 1.8).sin() * 0.5 + 0.5;
-            let shade = (215.0 + pulse * 25.0) as u8;
-            c.line_n(*x, 0.215, *x + 0.105, 0.221, '=', gray(shade));
-            c.line_n(*x + 0.01, 0.222, *x + 0.095, 0.227, '-', [120, 120, 125]);
+    fn draw_pillars(&self, c: &mut Canvas) {
+        // Exposed structural columns sit in the gaps between the three displays.
+        // The empty spans remain completely black, keeping the station readable.
+        for (index, x) in [0.015_f32, 0.335, 0.665, 0.985].iter().enumerate() {
+            let width = if index == 0 || index == 3 { 0.026 } else { 0.020 };
+            let left = *x - width * 0.5;
+            let shade = if index == 0 || index == 3 { 59 } else { 48 };
+
+            c.rect_n(left, 0.105, width, 0.535, '▓', [shade, shade + 5, shade + 13]);
+            c.line_n(left + width * 0.70, 0.112, left + width * 0.70, 0.632, '|', [119, 127, 139]);
+            c.line_n(left - 0.010, 0.116, left + width + 0.012, 0.116, '_', [143, 151, 163]);
+
+            // Simple base plates ground the pillars into the platform.
+            c.rect_n(left - 0.012, 0.625, width + 0.024, 0.025, '▒', [40, 45, 54]);
+            c.line_n(left - 0.014, 0.625, left + width + 0.014, 0.625, '-', [108, 116, 128]);
         }
 
-        // Hanging destination board at the centre of the composition.
-        c.rect_n(0.355, 0.270, 0.255, 0.064, '▓', [42, 42, 46]);
-        c.rect_n(0.363, 0.278, 0.239, 0.048, '▒', [177, 177, 182]);
-        c.text_n(0.380, 0.291, "PLATFORM  02", [39, 39, 43]);
-        c.line_n(0.385, 0.327, 0.570, 0.327, '-', [94, 94, 99]);
-        c.line_n(0.470, 0.334, 0.470, 0.355, '|', [70, 70, 75]);
-        c.line_n(0.540, 0.334, 0.540, 0.355, '|', [70, 70, 75]);
+        // A slim beam behind the displays connects the open framework.
+        c.line_n(0.015, 0.145, 0.985, 0.145, '-', [66, 74, 86]);
+        c.line_n(0.015, 0.151, 0.985, 0.151, '_', [30, 35, 43]);
+    }
+
+    fn draw_clocks(&self, c: &mut Canvas) {
+        let local = format_clock(self.live_clock_minutes);
+        let random = format_clock(self.random_clock_minutes);
+        let midnight = if self.midnight_blink_visible { "00:00" } else { "      " };
+
+        // The times are deliberately disguised as ordinary platform displays.
+        // Platform 1 is the live PC clock, Platform 2 is randomized per visit,
+        // and Platform 3 remains fixed at midnight for the later secret.
+        let clocks = [
+            (0.035_f32, "PLATFORM 1", local.as_str(), [255, 207, 135], 0_usize),
+            (0.370_f32, "PLATFORM 2", random.as_str(), [255, 207, 135], 1_usize),
+            (0.705_f32, "PLATFORM 3", midnight, [255, 218, 158], 2_usize),
+        ];
+
+        const ANNOUNCEMENTS: [&[&str]; 3] = [
+            &[
+                "THE NEXT SERVICE IS DELAYED. PLEASE WAIT PATIENTLY.",
+                "PLEASE STAND BEHIND THE YELLOW LINE WHILE WAITING.",
+                "THE 18:42 SERVICE TO PARIS NORD IS APPROACHING.",
+                "PLEASE LET PASSENGERS EXIT BEFORE YOU BOARD.",
+                "KEEP YOUR BELONGINGS WITH YOU AT ALL TIMES.",
+                "USE THE FOOTBRIDGE TO CROSS THE TRACKS. THANK YOU.",
+            ],
+            &[
+                "FOR LILLE, PLEASE BOARD THE TRAIN AT PLATFORM 9.",
+                "THE 08:15 SERVICE TO AMIENS IS NOW BOARDING.",
+                "THIS TRAIN WILL CALL AT ALL STATIONS.",
+                "PLEASE STAND CLEAR OF THE CLOSING DOORS.",
+                "CONNECTIONS TO THE AIRPORT DEPART FROM PLATFORM 4.",
+                "THE NEXT SERVICE WILL ARRIVE SHORTLY.",
+            ],
+            &[
+                "PLEASE MIND THE GAP BETWEEN THE TRAIN AND PLATFORM.",
+                "DO NOT LEAVE BAGS OR PERSONAL ITEMS UNATTENDED.",
+                "ENGINEERING WORKS MAY AFFECT LATE-NIGHT SERVICES.",
+                "CHECK THE DISPLAY FOR UPDATED DEPARTURE TIMES.",
+                "THANK YOU FOR TRAVELLING WITH US TODAY.",
+                "THE 23:56 SERVICE IS RUNNING ON TIME.",
+            ],
+        ];
+
+        for (x, label, value, accent, platform_index) in clocks {
+            let panel_w = 0.260_f32;
+            let center = x + panel_w * 0.5;
+
+            // Short hanging brackets keep the displays visibly attached to the roof frame.
+            c.line_n(center, 0.145, center, 0.177, '|', [102, 111, 124]);
+            c.put_n(center, 0.174, '+', [142, 151, 164]);
+
+            // Larger departures-style housing, with no background wall behind it.
+            c.rect_n(x, 0.178, panel_w, 0.158, '▓', [53, 60, 71]);
+            c.rect_n(x + 0.006, 0.184, panel_w - 0.012, 0.146, '░', [8, 11, 16]);
+            c.line_n(x + 0.010, 0.185, x + panel_w - 0.010, 0.185, '-', [104, 114, 128]);
+
+            // Platform identification and clock are aligned like a real station board.
+            c.text_center_n(center, 0.194, label, [198, 207, 220]);
+            c.text_center_n(center, 0.226, value, accent);
+
+            // Recessed announcement strip with a moving, looping passenger message.
+            c.line_n(x + 0.012, 0.270, x + panel_w - 0.012, 0.270, '-', [48, 57, 69]);
+            c.put_n(x + 0.014, 0.296, '›', [168, 180, 194]);
+            let messages = ANNOUNCEMENTS[platform_index];
+            let board_time = self.announcement_elapsed[platform_index];
+            let message_index = ((board_time / 16.0).floor() as usize) % messages.len();
+            let message = messages[message_index];
+            let message_phase = board_time % 16.0;
+            c.scrolling_text_n(
+                x + 0.034,
+                0.296,
+                panel_w - 0.072,
+                message,
+                [207, 216, 228],
+                message_phase,
+                self.announcement_scroll_speed[platform_index],
+            );
+            c.put_n(x + panel_w - 0.018, 0.296, '•', [255, 207, 135]);
+        }
     }
 
     fn draw_platform(&self, c: &mut Canvas, t: f32) {
-        // Platform deck and its clean edge line.
+        // Clean platform slab, with just enough geometry to ground the pillars.
         c.polygon_n(
-            &[(0.0, 0.600), (1.0, 0.625), (1.0, 0.745), (0.0, 0.725)],
+            &[(0.0, 0.600), (1.0, 0.625), (1.0, 0.755), (0.0, 0.730)],
             '▒',
-            [142, 142, 147],
+            [69, 74, 84],
         );
-        c.line_n(0.0, 0.603, 1.0, 0.628, '-', [225, 225, 228]);
-        c.line_n(0.0, 0.632, 1.0, 0.657, '_', [77, 77, 82]);
+        c.line_n(0.0, 0.603, 1.0, 0.628, '-', [157, 165, 177]);
+        c.line_n(0.0, 0.632, 1.0, 0.657, '_', [32, 37, 46]);
 
-        // Tactile safety strip, bright against the dark platform edge.
-        c.line_n(0.0, 0.690, 1.0, 0.715, '=', [231, 231, 233]);
+        // Tactile safety strip at the platform edge.
+        c.line_n(0.0, 0.690, 1.0, 0.715, '=', [174, 178, 185]);
         for i in 0..34 {
             let x = i as f32 / 34.0;
             let y = 0.695 + x * 0.025;
-            c.line_n(x, y, x + 0.006, y + 0.004, '|', [113, 113, 118]);
+            c.put_n(x, y, '·', [104, 112, 124]);
         }
 
-        // Platform tile joints and a faint wet reflection.
+        // Tile joints and a small moving reflection; no benches, posters, or wall clutter.
         for i in 0..15 {
             let x = i as f32 / 15.0;
-            c.line_n(x, 0.724 + x * 0.020, x - 0.018, 0.785 + x * 0.018, '/', [110, 110, 115]);
+            c.line_n(x, 0.729 + x * 0.020, x - 0.018, 0.785 + x * 0.018, '/', [72, 80, 92]);
         }
         let reflection = (t * 0.42).sin() * 0.5 + 0.5;
-        c.line_n(0.08 + reflection * 0.55, 0.751, 0.20 + reflection * 0.55, 0.754, '-', [202, 202, 205]);
-
-        // Bench on the quiet end of the platform.
-        c.line_n(0.145, 0.545, 0.280, 0.548, '_', [47, 47, 51]);
-        c.line_n(0.150, 0.525, 0.278, 0.528, '-', [84, 84, 89]);
-        c.line_n(0.165, 0.552, 0.160, 0.605, '|', [59, 59, 64]);
-        c.line_n(0.265, 0.554, 0.270, 0.608, '|', [59, 59, 64]);
-        c.line_n(0.148, 0.523, 0.148, 0.544, '|', [174, 174, 178]);
-        c.line_n(0.280, 0.526, 0.280, 0.548, '|', [174, 174, 178]);
-
-        // A lone waste bin and a narrow poster frame add a lived-in station detail.
-        c.rect_n(0.900, 0.535, 0.036, 0.085, '▓', [61, 61, 66]);
-        c.line_n(0.900, 0.545, 0.936, 0.545, '-', [181, 181, 185]);
-        c.rect_n(0.735, 0.430, 0.050, 0.155, '▒', [68, 68, 73]);
-        c.rect_n(0.742, 0.438, 0.036, 0.115, '░', [201, 201, 204]);
-        c.text_n(0.747, 0.460, "  --", [70, 70, 75]);
-        c.text_n(0.747, 0.482, " /  ", [70, 70, 75]);
+        c.line_n(0.08 + reflection * 0.55, 0.751, 0.20 + reflection * 0.55, 0.754, '-', [116, 135, 153]);
     }
 
     fn draw_track_bed(&self, c: &mut Canvas) {
@@ -346,40 +349,6 @@ impl TrainStation {
         // A narrow ballast divider makes the two tracks read as independent lines.
         c.line_n(0.0, 0.855, 1.0, 0.882, '_', [133, 133, 138]);
         c.line_n(0.0, 0.862, 1.0, 0.889, '-', [45, 45, 50]);
-    }
-
-    fn draw_overhead_lines(&self, c: &mut Canvas, _t: f32) {
-        // Catenary wires and insulators over the track.
-        c.line_n(0.0, 0.395, 1.0, 0.430, '-', [92, 92, 97]);
-        c.line_n(0.0, 0.418, 1.0, 0.451, '-', [141, 141, 146]);
-        for x in [0.12_f32, 0.46, 0.80] {
-            c.line_n(x, 0.402 + x * 0.035, x, 0.485 + x * 0.035, '|', [96, 96, 101]);
-            c.put_n(x, 0.485 + x * 0.035, '+', [176, 176, 180]);
-        }
-
-        // A second, lower contact wire follows the tracks into the distance.
-        c.line_n(0.00, 0.515, 1.00, 0.545, '-', [112, 112, 117]);
-        c.line_n(0.00, 0.526, 1.00, 0.556, '-', [151, 151, 156]);
-        for x in [0.18_f32, 0.52, 0.86] {
-            c.line_n(x, 0.438 + x * 0.035, x, 0.535 + x * 0.030, '|', [105, 105, 110]);
-            c.line_n(x - 0.018, 0.535 + x * 0.030, x + 0.018, 0.535 + x * 0.030, '-', [172, 172, 177]);
-        }
-    }
-
-    fn draw_distant_platform_details(&self, c: &mut Canvas) {
-        // Small, quiet silhouettes near the far end of the platform.
-        c.rect_n(0.565, 0.505, 0.048, 0.090, '▒', [72, 72, 77]);
-        c.rect_n(0.572, 0.515, 0.034, 0.067, '░', [187, 187, 191]);
-        c.line_n(0.580, 0.530, 0.599, 0.530, '-', [71, 71, 76]);
-        c.line_n(0.580, 0.548, 0.599, 0.548, '-', [71, 71, 76]);
-        c.line_n(0.580, 0.565, 0.599, 0.565, '-', [71, 71, 76]);
-
-        // Small edge markers fade with distance.
-        for i in 0..7 {
-            let x = 0.34 + i as f32 * 0.085;
-            let y = 0.666 + x * 0.024;
-            c.put_n(x, y, '|', [179, 179, 183]);
-        }
     }
 
     fn draw_train(
@@ -491,39 +460,48 @@ impl TrainStation {
 
     fn update_glows(&mut self) {
         self.glows.clear();
-        let pulse = (self.time * 0.72).sin() * 0.5 + 0.5;
-        for (i, x) in [0.21_f32, 0.53, 0.84].iter().enumerate() {
+
+        // Each platform display gets its own warm LED bloom. A second,
+        // softer glow sits over the scrolling announcement strip so the
+        // entire housing reads as an illuminated screen rather than a lamp.
+        for (x, color) in [
+            (0.165_f32, [255, 195, 122]),
+            (0.500_f32, [255, 195, 122]),
+            (0.835_f32, [255, 207, 139]),
+        ] {
             self.glows.push(Glow {
-                x: self.width as f32 * *x,
-                y: self.height as f32 * 0.235,
-                radius: self.width.min(self.height) as f32 * 0.115,
-                color: [225, 225, 229],
-                intensity: 0.075 + pulse * 0.025 + i as f32 * 0.002,
+                x: self.width as f32 * x,
+                y: self.height as f32 * 0.226,
+                radius: self.width.min(self.height) as f32 * 0.105,
+                color,
+                intensity: 0.34,
+            });
+            self.glows.push(Glow {
+                x: self.width as f32 * x,
+                y: self.height as f32 * 0.296,
+                radius: self.width.min(self.height) as f32 * 0.070,
+                color,
+                intensity: 0.19,
             });
         }
-        self.glows.push(Glow {
-            x: self.width as f32 * 0.50,
-            y: self.height as f32 * 0.53,
-            radius: self.width.min(self.height) as f32 * 0.30,
-            color: [196, 196, 201],
-            intensity: 0.055,
-        });
+
+        // Passing headlights briefly illuminate only the immediate rail area.
         if let Some(x) = self.far_train_x {
             self.glows.push(Glow {
                 x: self.width as f32 * (x + self.far_train_length * 0.5).clamp(0.0, 1.0),
                 y: self.height as f32 * 0.77,
-                radius: self.width.min(self.height) as f32 * 0.28,
-                color: [242, 242, 245],
-                intensity: 0.13,
+                radius: self.width.min(self.height) as f32 * 0.19,
+                color: [210, 222, 236],
+                intensity: 0.075,
             });
         }
         if let Some(right_x) = self.near_train_right_x {
             self.glows.push(Glow {
                 x: self.width as f32 * (right_x - self.near_train_length * 0.5).clamp(0.0, 1.0),
                 y: self.height as f32 * 0.90,
-                radius: self.width.min(self.height) as f32 * 0.30,
-                color: [235, 235, 240],
-                intensity: 0.14,
+                radius: self.width.min(self.height) as f32 * 0.20,
+                color: [210, 222, 236],
+                intensity: 0.085,
             });
         }
     }
@@ -536,6 +514,35 @@ impl Default for TrainStation {
 }
 
 impl Animation for TrainStation {
+    fn handle_interaction(&mut self, input: Interaction) {
+        if self.midnight_sequence_started || !input.primary_pressed {
+            return;
+        }
+
+        let Some([cursor_x, cursor_y]) = input.cursor else {
+            return;
+        };
+        if self.width < 2 || self.height < 2 {
+            return;
+        }
+
+        // The text row for Platform 3's 00:00 is centered at normalized
+        // (0.835, 0.226). Keep the hitbox tight around the digits.
+        let normalized_x = cursor_x / (self.width - 1) as f32;
+        let normalized_y = cursor_y / (self.height - 1) as f32;
+        let over_midnight_digits = (normalized_x - 0.835).abs() <= 0.035
+            && (normalized_y - 0.226).abs() <= 0.018;
+
+        if over_midnight_digits {
+            self.midnight_sequence_started = true;
+            self.midnight_sequence_requested = true;
+        }
+    }
+
+    fn take_midnight_sequence_request(&mut self) -> bool {
+        std::mem::take(&mut self.midnight_sequence_requested)
+    }
+
     fn resize(&mut self, width: usize, height: usize) {
         self.width = width.max(1);
         self.height = height.max(1);
@@ -544,6 +551,35 @@ impl Animation for TrainStation {
     fn update(&mut self, delta: f32) -> Frame {
         let dt = delta.clamp(0.0, 0.1);
         self.time += dt;
+
+        // Each platform's ticker advances independently, with a small persistent
+        // speed variation so announcements never stay synchronized.
+        for index in 0..3 {
+            self.announcement_elapsed[index] += dt * self.announcement_rate[index];
+            // Keep the counters bounded without changing their visible phase.
+            if self.announcement_elapsed[index] > 16_000.0 {
+                self.announcement_elapsed[index] %= 16.0 * 6.0;
+            }
+        }
+
+        self.live_clock_refresh -= dt;
+        if self.live_clock_refresh <= 0.0 {
+            self.live_clock_minutes = local_clock_minutes();
+            self.live_clock_refresh = 1.0;
+        }
+
+        // Platform 3 remains at midnight, but the digits occasionally blink
+        // out for a fraction of a second. Long, randomized gaps keep it subtle.
+        self.midnight_blink_timer -= dt;
+        if self.midnight_blink_timer <= 0.0 {
+            if self.midnight_blink_visible {
+                self.midnight_blink_visible = false;
+                self.midnight_blink_timer = self.rng.random_range(0.10_f32..0.22);
+            } else {
+                self.midnight_blink_visible = true;
+                self.midnight_blink_timer = self.rng.random_range(6.5_f32..13.5);
+            }
+        }
 
         // Far track: left-to-right. Each arrival has an independent 1-in-5
         // chance of a short Lag Train-style rollback sequence.
@@ -673,6 +709,14 @@ impl Canvas {
         }
     }
 
+    fn fill_black(&mut self) {
+        for row in &mut self.frame {
+            for cell in row {
+                *cell = Some(Cell { character: '█', color: [0, 0, 0] });
+            }
+        }
+    }
+
     fn nx(&self, x: f32) -> i32 {
         (x.clamp(-0.25, 1.25) * self.width.saturating_sub(1) as f32).round() as i32
     }
@@ -697,6 +741,51 @@ impl Canvas {
         let py = self.ny(y);
         for (i, ch) in text.chars().enumerate() {
             self.put(sx + i as i32, py, ch, color);
+        }
+    }
+
+    fn text_center_n(&mut self, center_x: f32, y: f32, text: &str, color: [u8; 3]) {
+        let start = self.nx(center_x) - (text.chars().count() as i32 / 2);
+        let py = self.ny(y);
+        for (i, ch) in text.chars().enumerate() {
+            self.put(start + i as i32, py, ch, color);
+        }
+    }
+
+    /// Draws a looping leftward departure-board ticker, clipped to its own lane.
+    /// Characters advance at a steady cadence to mimic a real LED information strip.
+    fn scrolling_text_n(
+        &mut self,
+        x: f32,
+        y: f32,
+        width: f32,
+        text: &str,
+        color: [u8; 3],
+        elapsed: f32,
+        chars_per_second: f32,
+    ) {
+        let start_x = self.nx(x);
+        let end_x = self.nx(x + width);
+        let visible = (end_x - start_x + 1).max(0) as usize;
+        if visible == 0 {
+            return;
+        }
+
+        let chars: Vec<char> = text.chars().collect();
+        if chars.is_empty() {
+            return;
+        }
+
+        // A short blank gap separates the end of one announcement from its repeat.
+        let gap = 9_usize;
+        let cycle = chars.len() + gap;
+        let offset = ((elapsed.max(0.0) * chars_per_second).floor() as usize) % cycle;
+        let py = self.ny(y);
+
+        for column in 0..visible {
+            let index = (offset + column) % cycle;
+            let ch = if index < chars.len() { chars[index] } else { ' ' };
+            self.put(start_x + column as i32, py, ch, color);
         }
     }
 
@@ -767,4 +856,52 @@ fn point_in_polygon(x: f32, y: f32, points: &[(i32, i32)]) -> bool {
 
 fn gray(value: u8) -> [u8; 3] {
     [value, value, value]
+}
+
+
+fn format_clock(minutes: u16) -> String {
+    let minutes = minutes % 1440;
+    format!("{:02}:{:02}", minutes / 60, minutes % 60)
+}
+
+#[cfg(windows)]
+#[repr(C)]
+#[derive(Default)]
+struct WinSystemTime {
+    year: u16,
+    month: u16,
+    day_of_week: u16,
+    day: u16,
+    hour: u16,
+    minute: u16,
+    second: u16,
+    milliseconds: u16,
+}
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GetLocalTime(system_time: *mut WinSystemTime);
+}
+
+#[cfg(windows)]
+fn local_clock_minutes() -> u16 {
+    let mut time = WinSystemTime::default();
+    // GetLocalTime fills the Win32 SYSTEMTIME structure in the PC's local timezone.
+    unsafe { GetLocalTime(&mut time); }
+    time.hour.saturating_mul(60).saturating_add(time.minute).min(1439)
+}
+
+#[cfg(not(windows))]
+fn local_clock_minutes() -> u16 {
+    let output = std::process::Command::new("date")
+        .arg("+%H:%M")
+        .output();
+    let Ok(output) = output else { return 0; };
+    let Ok(text) = String::from_utf8(output.stdout) else { return 0; };
+    let Some((hour, minute)) = text.trim().split_once(':') else { return 0; };
+    let (Ok(hour), Ok(minute)) = (hour.parse::<u16>(), minute.parse::<u16>()) else {
+        return 0;
+    };
+    hour.min(23) * 60 + minute.min(59)
 }

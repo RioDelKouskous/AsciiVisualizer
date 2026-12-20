@@ -529,11 +529,19 @@ pub fn show(
                     ui.set_width(navigation_width);
                     ui.horizontal(|ui| {
                         ui.add_space(((navigation_width - NAV_GROUP_WIDTH) * 0.5).max(0.0));
-                        let has_previous = current_page > 0 && !page_is_animating;
-                        let has_next = current_page + 1 < page_count && !page_is_animating;
+                        // Pagination wraps at both ends: the left arrow on
+                        // page 1 jumps to the final page instead of disabling.
+                        let can_change_page = page_count > 1 && !page_is_animating;
+                        let has_previous = can_change_page;
+                        let has_next = can_change_page;
 
                         if page_arrow(ui, true, has_previous, time) {
-                            requested_page = Some((current_page - 1, -1.0));
+                            let target = if current_page == 0 {
+                                page_count - 1
+                            } else {
+                                current_page - 1
+                            };
+                            requested_page = Some((target, -1.0));
                         }
 
                         ui.add_space(10.0);
@@ -559,7 +567,12 @@ pub fn show(
                         ui.add_space(10.0);
 
                         if page_arrow(ui, false, has_next, time) {
-                            requested_page = Some((current_page + 1, 1.0));
+                            let target = if current_page + 1 >= page_count {
+                                0
+                            } else {
+                                current_page + 1
+                            };
+                            requested_page = Some((target, 1.0));
                         }
                     });
                 },

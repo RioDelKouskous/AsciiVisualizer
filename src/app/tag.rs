@@ -164,5 +164,6 @@ pub fn tags_for(kind: AnimationKind) -> &'static [Tag] {
         AnimationKind::Eclipse => &[Dark, Intense, Eerie, Mystery, Atmospheric],
         AnimationKind::Cityfall => &[City, Urban, Night, Atmospheric, Intense],
         AnimationKind::Fallout => &[Dark, SciFi, Atmospheric, Intense, Mystery],
+        AnimationKind::DeadChannel => &[Dark, SciFi, Atmospheric, Night, Mystery],
     }
 }

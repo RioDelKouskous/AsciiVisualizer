@@ -94,10 +94,10 @@ impl AnimationKind {
             Self::Balatro => "Balatro",
             Self::Origin => "THE ORIGIN",
             Self::Eclipse => "Eclipse",
-            Self::Cityfall => "CITYFALL",
+            Self::Cityfall => "Cityfall",
             Self::Fallout => "Nuclear Fallout",
-            Self::DeadChannel => "DEAD CHANNEL",
-            Self::Flood => "THE FLOOD",
+            Self::DeadChannel => "Dead Channel",
+            Self::Flood => "The Flood",
         }
     }
 

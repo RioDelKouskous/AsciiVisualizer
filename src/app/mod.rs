@@ -363,6 +363,7 @@ impl Visualizer {
             AnimationKind::Eclipse => "eclipse",
             AnimationKind::Cityfall => "cityfall",
             AnimationKind::Fallout => "eclipse",
+            AnimationKind::DeadChannel => "pressure",
         };
 
         let default_path = format!("assets/music/{folder}/{folder}.ogg");
@@ -1094,7 +1095,8 @@ impl eframe::App for Visualizer {
                 Some(AnimationKind::Origin) => egui::Color32::from_rgb(255, 232, 190),
                 Some(AnimationKind::Eclipse) => egui::Color32::from_rgb(255, 66, 34),
                 Some(AnimationKind::Cityfall) => egui::Color32::from_rgb(255, 190, 122),
-                Some(AnimationKind::Fallout) => egui::Color32::from_rgb(160, 220, 72),
+                Some(AnimationKind::Fallout) => egui::Color32::from_rgb(135, 151, 94),
+                Some(AnimationKind::DeadChannel) => egui::Color32::from_rgb(205, 75, 84),
                 None => egui::Color32::from_rgb(65, 220, 255),
                 }
             };

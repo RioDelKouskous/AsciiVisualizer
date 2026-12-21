@@ -30,7 +30,6 @@ pub struct UpdateInfo {
     pub tag_name: String,
     pub name: String,
     pub notes: String,
-    pub release_url: String,
     pub asset: Option<UpdateAsset>,
 }
 
@@ -128,8 +127,6 @@ pub fn check_for_update() -> Result<Option<UpdateInfo>, String> {
         tag_name: tag_name.to_owned(),
         name: release.get("name").and_then(Value::as_str).unwrap_or("New NEXUS release").to_owned(),
         notes: release.get("body").and_then(Value::as_str).unwrap_or("").to_owned(),
-        release_url: release.get("html_url").and_then(Value::as_str)
-            .unwrap_or("https://github.com/RioDelKouskous/AsciiVisualizer/releases/latest").to_owned(),
         asset,
     }))
 }

@@ -60,17 +60,15 @@ impl DeadChannel {
         n as u32 as f32 / u32::MAX as f32
     }
 
+    fn smoothstep(edge0: f32, edge1: f32, value: f32) -> f32 {
+        let t = ((value - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+
     fn beacon_level(&self) -> f32 {
-        let phase = (self.time * 1.22).rem_euclid(1.0);
-        if phase < 0.16 {
-            1.0
-        } else if phase < 0.23 {
-            0.18
-        } else if phase < 0.34 {
-            0.88
-        } else {
-            0.10
-        }
+        // A slow, rounded pulse instead of abrupt full-brightness flashes.
+        let wave = 0.5 + 0.5 * (self.time * 1.05).sin();
+        0.12 + wave.powf(2.2) * 0.72
     }
 
     fn draw_sky(&self, frame: &mut Frame) {
@@ -119,37 +117,84 @@ impl DeadChannel {
     fn draw_distant_land(&self, frame: &mut Frame) {
         let w = self.width as f32;
         let h = self.height as f32;
-        let ridges = [(0.0, 0.69), (0.12, 0.64), (0.25, 0.68), (0.40, 0.62),
-            (0.56, 0.67), (0.72, 0.63), (0.88, 0.67), (1.0, 0.64)];
+        let ridges = [
+            (0.0, 0.69), (0.15, 0.65), (0.31, 0.68), (0.47, 0.63),
+            (0.64, 0.67), (0.82, 0.64), (1.0, 0.68),
+        ];
         for pair in ridges.windows(2) {
-            Self::line(frame, (w * pair[0].0, h * pair[0].1),
-                (w * pair[1].0, h * pair[1].1), '_', [29, 38, 52]);
+            Self::line(
+                frame,
+                (w * pair[0].0, h * pair[0].1),
+                (w * pair[1].0, h * pair[1].1),
+                '_',
+                [31, 42, 56],
+            );
         }
 
-        // Distant ruined buildings and dead trees give the horizon a silhouette.
-        for i in 0..7 {
-            let x = (w * (0.035 + i as f32 * 0.135)) as i32;
-            let height = (h * (0.055 + Self::hash(i * 19, 51) * 0.065)).max(2.0) as i32;
-            let base = (h * (0.68 + Self::hash(i * 37, 17) * 0.025)) as i32;
-            for y in base - height..base {
-                let broken = (x + y + i * 7).rem_euclid(5) == 0;
-                Self::put(frame, x, y, if broken { ':' } else { '#' }, [29, 40, 54]);
-                if i % 2 == 0 {
-                    Self::put(frame, x + 1, y, '|', [24, 34, 47]);
+        // A few low, half-collapsed structures replace the repetitive skyline.
+        for (i, fraction) in [0.075_f32, 0.285, 0.885].iter().enumerate() {
+            let left = (w * fraction) as i32;
+            let width = (w * (0.038 + i as f32 * 0.006)).max(4.0) as i32;
+            let height = (h * (0.045 + i as f32 * 0.012)).max(2.0) as i32;
+            let base = (h * (0.685 + i as f32 * 0.008)) as i32;
+            let top = base - height;
+
+            for y in top..base {
+                for x in left..(left + width) {
+                    let edge = x == left || x == left + width - 1 || y == top;
+                    if edge || (x + y + i as i32) % 4 == 0 {
+                        Self::put(
+                            frame,
+                            x,
+                            y,
+                            if edge { '#' } else { ':' },
+                            [31, 42, 55],
+                        );
+                    }
                 }
             }
-            if i % 3 == 0 {
-                Self::line(frame, ((x - 2) as f32, (base - height + 1) as f32),
-                    ((x + 3) as f32, (base - height + 4) as f32), '/', [37, 48, 61]);
-            }
+            Self::line(
+                frame,
+                ((left - 2) as f32, top as f32),
+                ((left + width / 2) as f32, (top - 2) as f32),
+                '/',
+                [38, 49, 62],
+            );
+            Self::line(
+                frame,
+                ((left + width / 2) as f32, (top - 2) as f32),
+                ((left + width + 2) as f32, top as f32),
+                '\\',
+                [38, 49, 62],
+            );
         }
 
-        for x in 0..self.width {
-            let ny = 0.715 + (x as f32 / w.max(1.0) * 9.0).sin() * 0.016;
-            let y = (h * ny) as i32;
-            if Self::hash(x as i32, 127) > 0.80 {
-                Self::put(frame, x as i32, y, '.', [52, 61, 72]);
-            }
+        // Sparse dead trees break the horizon without competing with the mast.
+        for (i, fraction) in [0.205_f32, 0.405, 0.835].iter().enumerate() {
+            let x = (w * fraction) as i32;
+            let base = (h * (0.695 + i as f32 * 0.006)) as i32;
+            let height = (h * (0.075 + (i % 2) as f32 * 0.025)).max(3.0) as i32;
+            Self::line(
+                frame,
+                (x as f32, base as f32),
+                ((x - 1) as f32, (base - height) as f32),
+                '|',
+                [34, 45, 59],
+            );
+            Self::line(
+                frame,
+                ((x - 1) as f32, (base - height + 2) as f32),
+                ((x - 5) as f32, (base - height + 5) as f32),
+                '/',
+                [34, 45, 59],
+            );
+            Self::line(
+                frame,
+                ((x - 1) as f32, (base - height + 3) as f32),
+                ((x + 3) as f32, (base - height + 7) as f32),
+                '\\',
+                [34, 45, 59],
+            );
         }
     }
 
@@ -158,17 +203,36 @@ impl DeadChannel {
         let h = self.height as f32;
         for y in (self.height / 2)..self.height {
             let ny = y as f32 / h.max(1.0);
+            let lower_bias = ((ny - 0.46) / 0.54).clamp(0.0, 1.0);
+
             for x in (0..self.width).step_by(2) {
                 let nx = x as f32 / w.max(1.0);
-                let drift = self.time * 0.018;
-                let bank_a = (nx * 8.0 + ny * 5.0 - drift).sin();
-                let bank_b = (nx * 13.0 - ny * 7.0 + drift * 0.7).cos();
-                let bank_c = (nx * 3.5 + ny * 13.0 + drift * 0.5).sin();
-                let density = (bank_a * 0.36 + bank_b * 0.25 + bank_c * 0.20 + 0.19 * (ny - 0.5)).abs();
-                if density > 0.47 && Self::hash(x as i32 / 2, y as i32 / 2) > 0.37 {
-                    let color = if ny > 0.82 { [43, 51, 65] } else { [28, 38, 53] };
-                    Self::put(frame, x as i32, y as i32,
-                        if density > 0.76 { '~' } else if density > 0.61 { ':' } else { '.' }, color);
+                let drift = self.time * 0.075;
+                let bank_a = (nx * 6.8 + ny * 2.2 - drift).sin();
+                let bank_b = (nx * 11.2 - ny * 3.8 + drift * 0.72).cos();
+                let bank_c = (nx * 3.1 + ny * 8.0 + drift * 0.43).sin();
+                let density = (0.49
+                    + bank_a * 0.19
+                    + bank_b * 0.14
+                    + bank_c * 0.08
+                    + lower_bias * 0.19)
+                    .clamp(0.0, 1.0);
+                let coverage = Self::smoothstep(0.45, 0.77, density);
+
+                if coverage > 0.025 {
+                    let color = [
+                        (23.0 + coverage * 27.0) as u8,
+                        (33.0 + coverage * 31.0) as u8,
+                        (49.0 + coverage * 37.0) as u8,
+                    ];
+                    let glyph = if coverage > 0.72 {
+                        '~'
+                    } else if coverage > 0.38 {
+                        ':'
+                    } else {
+                        '.'
+                    };
+                    Self::put(frame, x as i32, y as i32, glyph, color);
                 }
             }
         }
@@ -188,7 +252,7 @@ impl DeadChannel {
         let right_top = cx + span * 0.16;
         let left_base = cx - span;
         let right_base = cx + span;
-        let steel = [94, 103, 115];
+        let steel = [84, 96, 110];
         let steel_dark = [43, 53, 67];
 
         Self::line(frame, (left_base, base), (left_top, top), '/', steel);
@@ -215,17 +279,27 @@ impl DeadChannel {
         }
 
         let level = self.beacon_level();
-        let beacon_color = if level > 0.5 { [255, 42, 51] } else { [125, 35, 45] };
-        Self::put(frame, cx.round() as i32, (top - 7.0) as i32, if level > 0.5 { '@' } else { '*' }, beacon_color);
-        Self::put(frame, (cx - 1.0) as i32, (top - 5.0) as i32, '.', [166, 45, 52]);
-        Self::put(frame, (cx + 1.0) as i32, (top - 5.0) as i32, '.', [166, 45, 52]);
+        let beacon_color = [
+            (119.0 + level * 67.0) as u8,
+            (108.0 + level * 48.0) as u8,
+            (88.0 + level * 31.0) as u8,
+        ];
+        Self::put(
+            frame,
+            cx.round() as i32,
+            (top - 7.0) as i32,
+            if level > 0.58 { '@' } else { '*' },
+            beacon_color,
+        );
+        Self::put(frame, (cx - 1.0) as i32, (top - 5.0) as i32, '.', [123, 116, 100]);
+        Self::put(frame, (cx + 1.0) as i32, (top - 5.0) as i32, '.', [123, 116, 100]);
 
         // Red obstruction lights on the lower cross-braces.
         for fraction in [0.42_f32, 0.72] {
             let y = top + (base - top) * fraction;
             let half = span * fraction;
-            Self::put(frame, (cx - half).round() as i32, y.round() as i32, '*', [204, 43, 51]);
-            Self::put(frame, (cx + half).round() as i32, y.round() as i32, '*', [204, 43, 51]);
+            Self::put(frame, (cx - half).round() as i32, y.round() as i32, '*', [126, 112, 91]);
+            Self::put(frame, (cx + half).round() as i32, y.round() as i32, '*', [126, 112, 91]);
         }
     }
 
@@ -245,7 +319,7 @@ impl DeadChannel {
                 let edge = x == left || x == right - 1 || y == top || y == base - 1;
                 let window = (x == left + 4 || x == right - 5) && y > top + 2 && y < base - 3;
                 let ch = if edge { '#' } else if window { 'o' } else if (x + y) % 6 == 0 { ':' } else { '.' };
-                let color = if edge { [72, 79, 91] } else if window { [203, 40, 52] } else { [27, 34, 46] };
+                let color = if edge { [72, 79, 91] } else if window { [151, 130, 99] } else { [27, 34, 46] };
                 Self::put(frame, x, y, ch, color);
             }
         }
@@ -260,7 +334,7 @@ impl DeadChannel {
         Self::line(frame, ((dish_x - 3) as f32, (dish_y - 2) as f32), ((dish_x + 2) as f32, (dish_y + 1) as f32), '/', [121, 130, 144]);
         Self::line(frame, ((dish_x + 2) as f32, (dish_y + 1) as f32), ((dish_x - 1) as f32, (dish_y + 2) as f32), '\\', [95, 106, 120]);
         Self::line(frame, (dish_x as f32, (dish_y + 1) as f32), ((dish_x - 1) as f32, (dish_y + 6) as f32), '|', [79, 89, 103]);
-        Self::put(frame, left + 2, top + 2, '*', [255, 58, 66]);
+        Self::put(frame, left + 2, top + 2, '*', [176, 147, 106]);
     }
 
     fn draw_power_lines(&self, frame: &mut Frame) {
@@ -284,66 +358,115 @@ impl DeadChannel {
         let w = self.width as f32;
         let h = self.height as f32;
         let y = (h * 0.865) as i32;
-        Self::line(frame, (0.0, y as f32), (w, y as f32), '-', [54, 63, 76]);
-        Self::line(frame, (0.0, (y + 3) as f32), (w, (y + 3) as f32), '-', [44, 53, 66]);
-        for x in (3..self.width as i32).step_by(9) {
-            Self::line(frame, (x as f32, (y - 4) as f32), (x as f32, (y + 5) as f32), '|', [65, 74, 87]);
-            Self::line(frame, (x as f32, (y - 2) as f32), ((x + 5) as f32, (y + 3) as f32), '/', [56, 66, 79]);
+
+        // Only broken sections of the old perimeter fence remain visible.
+        Self::line(frame, (0.0, y as f32), (w * 0.35, y as f32), '-', [49, 59, 73]);
+        Self::line(frame, (w * 0.77, (y + 2) as f32), (w, (y + 2) as f32), '-', [45, 55, 68]);
+        for x in (4..(self.width as i32 * 35 / 100).max(5)).step_by(12) {
+            Self::line(frame, (x as f32, (y - 3) as f32), (x as f32, (y + 5) as f32), '|', [57, 68, 82]);
+        }
+        for x in ((self.width as i32 * 79 / 100)..self.width as i32).step_by(13) {
+            Self::line(frame, (x as f32, (y - 2) as f32), (x as f32, (y + 5) as f32), '|', [53, 63, 77]);
         }
 
-        // Broken panels, cable drums and stones in the foreground.
-        for i in 0..12 {
-            let x = (w * (0.035 + i as f32 * 0.082)) as i32;
-            let y = (h * (0.91 + Self::hash(i * 31, 8) * 0.035)) as i32;
+        // A few quiet fragments of old equipment sit half-buried in the grass.
+        for i in 0..9 {
+            let x = (w * (0.045 + i as f32 * 0.112)) as i32;
+            let debris_y = (h * (0.915 + Self::hash(i * 31, 8) * 0.035)) as i32;
             let ch = ['.', ':', '/', '_'][(i as usize) % 4];
-            Self::put(frame, x, y, ch, [66, 71, 81]);
+            Self::put(frame, x, debris_y, ch, [59, 68, 81]);
         }
-        Self::line(frame, (w * 0.44, h * 0.96), (w * 0.73, h * 0.92), '_', [51, 58, 70]);
-        Self::line(frame, (w * 0.46, h * 0.985), (w * 0.78, h * 0.945), '_', [47, 55, 67]);
+        Self::line(frame, (w * 0.43, h * 0.96), (w * 0.63, h * 0.935), '_', [46, 55, 68]);
     }
 
     fn draw_signal_waves(&self, frame: &mut Frame) {
         let w = self.width as f32;
         let h = self.height as f32;
-        let pulse = self.time.rem_euclid(10.0);
-        if pulse > 1.35 {
-            return;
-        }
+        let cycle = self.time.rem_euclid(10.0);
+        let duration = 3.2;
         let cx = w * 0.70;
         let cy = h * 0.095;
+
+        // Each ring has its own age and fades into the night before the next
+        // broadcast cycle. No radius-based hard cutoff leaves a broken arc.
         for ring in 0..3 {
-            let radius = (pulse * 17.0 + ring as f32 * 8.0 + 4.0).min(w * 0.38);
-            for step in 0..100 {
-                let angle = std::f32::consts::PI * (step as f32 / 99.0);
+            let age = cycle - ring as f32 * 0.48;
+            if age < 0.0 || age >= duration {
+                continue;
+            }
+
+            let progress = age / duration;
+            let fade_in = Self::smoothstep(0.0, 0.13, progress);
+            let fade_out = 1.0 - Self::smoothstep(0.60, 1.0, progress);
+            let opacity = fade_in * fade_out;
+            if opacity < 0.012 {
+                continue;
+            }
+
+            let radius = age * w * 0.082;
+            for step in 0..=120 {
+                let angle = std::f32::consts::PI * (step as f32 / 120.0);
                 let x = cx + angle.cos() * radius;
                 let y = cy - angle.sin() * radius * 0.34;
                 if (0.0..w).contains(&x) && (0.0..h * 0.60).contains(&y) {
-                    Self::put(frame, x.round() as i32, y.round() as i32, '.', [63, 40, 53]);
+                    let color = [
+                        (29.0 + opacity * 42.0) as u8,
+                        (40.0 + opacity * 49.0) as u8,
+                        (56.0 + opacity * 58.0) as u8,
+                    ];
+                    let glyph = if opacity > 0.58 { '·' } else { '.' };
+                    Self::put(frame, x.round() as i32, y.round() as i32, glyph, color);
                 }
             }
         }
     }
 
     fn draw_interference(&self, frame: &mut Frame) {
-        let phase = self.time.rem_euclid(17.0);
-        if phase > 0.62 {
+        let phase = self.time.rem_euclid(19.0);
+        if phase > 1.15 {
             return;
         }
+        let fade_in = Self::smoothstep(0.0, 0.16, phase);
+        let fade_out = 1.0 - Self::smoothstep(0.70, 1.15, phase);
+        let opacity = fade_in * fade_out;
+        if opacity < 0.015 {
+            return;
+        }
+
         let band_y = (self.height as f32 * (0.27 + Self::hash(9, 17) * 0.25)) as i32;
         for x in 0..self.width {
-            let n = Self::hash(x as i32, (phase * 100.0) as i32);
+            let n = Self::hash(x as i32, (phase * 62.0) as i32);
             if n > 0.20 {
                 let ch = if n > 0.83 { '#' } else if n > 0.58 { ':' } else { '.' };
-                Self::put(frame, x as i32, band_y + ((n * 5.0) as i32 - 2), ch,
-                    if n > 0.83 { [190, 91, 99] } else { [78, 75, 88] });
+                let color = if n > 0.83 {
+                    [
+                        (30.0 + opacity * 94.0) as u8,
+                        (42.0 + opacity * 102.0) as u8,
+                        (58.0 + opacity * 112.0) as u8,
+                    ]
+                } else {
+                    [
+                        (25.0 + opacity * 51.0) as u8,
+                        (36.0 + opacity * 57.0) as u8,
+                        (52.0 + opacity * 66.0) as u8,
+                    ]
+                };
+                Self::put(frame, x as i32, band_y + ((n * 5.0) as i32 - 2), ch, color);
             }
         }
-        if self.width > 26 && self.height > 10 && phase < 0.30 {
+
+        if self.width > 26 && self.height > 10 && phase < 0.86 {
             let message = "NO CARRIER";
             let start_x = (self.width as i32 - message.len() as i32) / 2;
             let y = (self.height as f32 * 0.34) as i32;
+            let text_strength = opacity * (1.0 - Self::smoothstep(0.48, 0.86, phase));
+            let color = [
+                (38.0 + text_strength * 118.0) as u8,
+                (49.0 + text_strength * 121.0) as u8,
+                (65.0 + text_strength * 128.0) as u8,
+            ];
             for (offset, ch) in message.chars().enumerate() {
-                Self::put(frame, start_x + offset as i32, y, ch, [182, 160, 164]);
+                Self::put(frame, start_x + offset as i32, y, ch, color);
             }
         }
     }
@@ -356,34 +479,36 @@ impl DeadChannel {
         let w = self.width as f32;
         let h = self.height as f32;
         let beacon = self.beacon_level();
-        let broad_radius = (w * (0.20 + beacon * 0.07)).max(7.0);
+
+        // The mast is the only warm light source; everything else stays cold
+        // and subdued so the red-heavy look is gone.
         self.glows.push(Glow {
             x: w * 0.70,
             y: h * 0.095,
-            radius: broad_radius,
-            color: [255, 18, 38],
-            intensity: 0.48 + beacon * 0.48,
+            radius: (w * (0.12 + beacon * 0.025)).max(5.0),
+            color: [190, 148, 97],
+            intensity: 0.10 + beacon * 0.12,
         });
         self.glows.push(Glow {
             x: w * 0.70,
             y: h * 0.095,
-            radius: (h * 0.075).max(3.0),
-            color: [255, 72, 78],
-            intensity: 0.58 + beacon * 0.38,
+            radius: (h * 0.045).max(2.0),
+            color: [218, 183, 132],
+            intensity: 0.07 + beacon * 0.12,
         });
         self.glows.push(Glow {
             x: w * 0.57,
             y: h * 0.77,
-            radius: (w * 0.11).max(5.0),
-            color: [255, 35, 48],
-            intensity: 0.17,
+            radius: (w * 0.09).max(4.0),
+            color: [126, 143, 157],
+            intensity: 0.045,
         });
         self.glows.push(Glow {
             x: w * 0.46,
             y: h * 0.72,
-            radius: (w * 0.30).max(10.0),
-            color: [77, 95, 125],
-            intensity: 0.075,
+            radius: (w * 0.27).max(9.0),
+            color: [81, 105, 132],
+            intensity: 0.055,
         });
     }
 }

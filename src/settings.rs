@@ -12,6 +12,8 @@ use std::path::PathBuf;
 
 const KEY_MODE_CODE: &str = "8192KEY";
 const LEGACY_KEY_MODE_CODE: &str = "8192_IS_THE_KEY";
+const END_SEQUENCE_BINARY_CODE: &str = "01010100 01101000 01100101 01000101 01101110 01100100 01001000 01100001 01110011 01000001 01110010 01110010 01101001 01110110 01100101 01100100";
+const END_SEQUENCE_REWARD_CODE: &str = "THEENDHASARRIVED";
 
 /// Persistent, per-user NEXUS preferences and locally redeemed rewards.
 /// Nothing in this file is stored inside the project or installation folder.
@@ -38,6 +40,7 @@ pub struct Settings {
     pub archive_hollow_record_unlocked: bool,
     pub archive_interruption_record_unlocked: bool,
     pub archive_singularity_record_unlocked: bool,
+    pub end_sequence_completed: bool,
 }
 
 impl Default for Settings {
@@ -66,6 +69,7 @@ impl Default for Settings {
             archive_hollow_record_unlocked: false,
             archive_interruption_record_unlocked: false,
             archive_singularity_record_unlocked: false,
+            end_sequence_completed: false,
         }
     }
 }
@@ -74,6 +78,8 @@ impl Default for Settings {
 pub enum VaultRedeemResult {
     Redeemed,
     AlreadyRedeemed,
+    EndSequenceUnlocked,
+    EndSequenceAlreadyUnlocked,
     Invalid,
 }
 
@@ -86,7 +92,15 @@ impl Settings {
     }
 
     pub fn has_redeemed_code(&self, code: &str) -> bool {
-        self.redeemed_codes.contains(&code.trim().to_ascii_uppercase())
+        let normalized = code.chars()
+            .filter(|character| !character.is_ascii_whitespace())
+            .collect::<String>()
+            .to_ascii_uppercase();
+        self.redeemed_codes.contains(&normalized)
+    }
+
+    pub fn end_button_available(&self) -> bool {
+        self.has_redeemed_code(END_SEQUENCE_REWARD_CODE) && !self.end_sequence_completed
     }
 
     /// The reward only takes effect when the key has actually been redeemed.
@@ -237,6 +251,11 @@ fn parse_contents(contents: &str) -> Settings {
                     settings.archive_singularity_record_unlocked = enabled;
                 }
             }
+            "end_sequence_completed" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.end_sequence_completed = enabled;
+                }
+            }
             _ => {
                 if let Some(environment) = key.strip_prefix("muffled.") {
                     if !environment.is_empty() {
@@ -301,6 +320,7 @@ fn looks_like_nexus_settings(contents: &str) -> bool {
                 | "archive_hollow_record_unlocked"
                 | "archive_interruption_record_unlocked"
                 | "archive_singularity_record_unlocked"
+                | "end_sequence_completed"
         ) || key.starts_with("muffled.")
             || key.starts_with("vault_code.")
     })
@@ -399,7 +419,7 @@ pub fn save(settings: Settings) {
     }
 
     let mut contents = format!(
-        "volume={:.4}\nui_scale={:.3}\nsfx_enabled={}\ndefault_muffled={}\nalways_on_top={}\nborderless={}\ndiscord_rpc_enabled={}\nboosted_spawns_enabled={}\nstarfall_secret_message_enabled={}\nmatrix_red_digit_enabled={}\nsingularity_black_hole_enabled={}\ntrain_station_midnight_glitch_enabled={}\nmatrix_hack_unlocked={}\nmatrix_hack_seen={}\narchive_origin_knowledge_unlocked={}\narchive_cityfall_record_unlocked={}\narchive_hollow_record_unlocked={}\narchive_interruption_record_unlocked={}\narchive_singularity_record_unlocked={}\n",
+        "volume={:.4}\nui_scale={:.3}\nsfx_enabled={}\ndefault_muffled={}\nalways_on_top={}\nborderless={}\ndiscord_rpc_enabled={}\nboosted_spawns_enabled={}\nstarfall_secret_message_enabled={}\nmatrix_red_digit_enabled={}\nsingularity_black_hole_enabled={}\ntrain_station_midnight_glitch_enabled={}\nmatrix_hack_unlocked={}\nmatrix_hack_seen={}\narchive_origin_knowledge_unlocked={}\narchive_cityfall_record_unlocked={}\narchive_hollow_record_unlocked={}\narchive_interruption_record_unlocked={}\narchive_singularity_record_unlocked={}\nend_sequence_completed={}\n",
         settings.volume.clamp(0.0, 1.0),
         settings.ui_scale.clamp(0.70, 1.15),
         settings.sfx_enabled,
@@ -419,6 +439,7 @@ pub fn save(settings: Settings) {
         settings.archive_hollow_record_unlocked,
         settings.archive_interruption_record_unlocked,
         settings.archive_singularity_record_unlocked,
+        settings.end_sequence_completed,
     );
 
     for (environment, enabled) in settings.muffled_environments {
@@ -445,7 +466,25 @@ pub fn save(settings: Settings) {
 }
 
 pub fn redeem_vault_code(code: &str) -> VaultRedeemResult {
-    let normalized = code.trim().to_ascii_uppercase();
+    let normalized = code.chars()
+        .filter(|character| !character.is_ascii_whitespace())
+        .collect::<String>()
+        .to_ascii_uppercase();
+    let end_sequence_key = END_SEQUENCE_BINARY_CODE
+        .chars()
+        .filter(|character| !character.is_ascii_whitespace())
+        .collect::<String>();
+
+    if normalized == end_sequence_key {
+        let mut settings = load();
+        if settings.has_redeemed_code(END_SEQUENCE_REWARD_CODE) {
+            return VaultRedeemResult::EndSequenceAlreadyUnlocked;
+        }
+        settings.redeemed_codes.insert(END_SEQUENCE_REWARD_CODE.to_owned());
+        save(settings);
+        return VaultRedeemResult::EndSequenceUnlocked;
+    }
+
     if normalized != KEY_MODE_CODE {
         return VaultRedeemResult::Invalid;
     }
@@ -461,6 +500,15 @@ pub fn redeem_vault_code(code: &str) -> VaultRedeemResult {
     settings.starfall_secret_message_enabled = true;
     save(settings);
     VaultRedeemResult::Redeemed
+}
+
+/// Persist the Matrix anomaly discovery for this user only.
+pub fn complete_end_sequence() {
+    let mut settings = load();
+    if !settings.end_sequence_completed {
+        settings.end_sequence_completed = true;
+        save(settings);
+    }
 }
 
 /// Persist the Matrix anomaly discovery for this user only.

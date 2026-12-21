@@ -338,11 +338,12 @@ impl AudioEngine {
         self.stop_cinematic_immediate();
 
         let playback_rate = if boosted { 2.0 } else { 1.0 };
-        let gain_scale = if boosted { 1.12 } else { 1.0 };
+        let gain_scale = if boosted { 1.12 } else { 0.90 };
         // The static layer is part of the cinematic soundtrack, so it remains
-        // audible even when ordinary environmental SFX are muted.
-        let static_gain = (self.volume * 0.92 * gain_scale).min(0.82);
-        let end_gain = (self.volume * gain_scale).min(0.82);
+        // audible even when ordinary environmental SFX are muted. Both layers
+        // stay below unity gain, including the short boosted finale.
+        let static_gain = (self.volume * 0.92 * gain_scale).min(0.95);
+        let end_gain = (self.volume * gain_scale).min(0.95);
 
         self.cinematic_track
             .set_volume(to_decibels(static_gain), Tween::default());

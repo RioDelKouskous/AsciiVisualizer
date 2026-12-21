@@ -1,0 +1,527 @@
+#[cfg(target_os = "android")]
+static ANDROID_USER_DATA_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+#[cfg(target_os = "android")]
+pub fn set_android_user_data_dir(path: PathBuf) {
+    let _ = ANDROID_USER_DATA_DIR.set(path.join("NEXUS"));
+}
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::PathBuf;
+
+const KEY_MODE_CODE: &str = "8192KEY";
+const LEGACY_KEY_MODE_CODE: &str = "8192_IS_THE_KEY";
+
+/// Persistent, per-user NEXUS preferences and locally redeemed rewards.
+/// Nothing in this file is stored inside the project or installation folder.
+#[derive(Clone, Debug)]
+pub struct Settings {
+    pub volume: f32,
+    pub sfx_enabled: bool,
+    pub default_muffled: bool,
+    pub muffled_environments: BTreeMap<String, bool>,
+    pub always_on_top: bool,
+    pub borderless: bool,
+    pub discord_rpc_enabled: bool,
+    pub redeemed_codes: BTreeSet<String>,
+    pub boosted_spawns_enabled: bool,
+    pub starfall_secret_message_enabled: bool,
+    pub matrix_hack_unlocked: bool,
+    pub matrix_hack_seen: bool,
+    pub archive_origin_knowledge_unlocked: bool,
+    pub archive_cityfall_record_unlocked: bool,
+    pub archive_hollow_record_unlocked: bool,
+    pub archive_interruption_record_unlocked: bool,
+    pub archive_singularity_record_unlocked: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            volume: 0.65,
+            sfx_enabled: true,
+            default_muffled: true,
+            muffled_environments: BTreeMap::new(),
+            always_on_top: false,
+            borderless: false,
+            discord_rpc_enabled: false,
+            redeemed_codes: BTreeSet::new(),
+            boosted_spawns_enabled: false,
+            starfall_secret_message_enabled: false,
+            matrix_hack_unlocked: false,
+            matrix_hack_seen: false,
+            archive_origin_knowledge_unlocked: false,
+            archive_cityfall_record_unlocked: false,
+            archive_hollow_record_unlocked: false,
+            archive_interruption_record_unlocked: false,
+            archive_singularity_record_unlocked: false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VaultRedeemResult {
+    Redeemed,
+    AlreadyRedeemed,
+    Invalid,
+}
+
+impl Settings {
+    pub fn environment_muffled(&self, environment: &str) -> bool {
+        self.muffled_environments
+            .get(&environment.to_ascii_lowercase())
+            .copied()
+            .unwrap_or(self.default_muffled)
+    }
+
+    pub fn has_redeemed_code(&self, code: &str) -> bool {
+        self.redeemed_codes.contains(&code.trim().to_ascii_uppercase())
+    }
+
+    /// The reward only takes effect when the key has actually been redeemed.
+    pub fn key_mode_enabled(&self) -> bool {
+        self.boosted_spawns_enabled && self.has_redeemed_code(KEY_MODE_CODE)
+    }
+}
+
+/// Returns the per-user NEXUS data directory.
+///
+/// On Windows this is under AppData, never the current directory or the
+/// executable folder. On Linux/macOS it uses the standard user config path.
+pub fn user_data_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "android")]
+    if let Some(path) = ANDROID_USER_DATA_DIR.get() {
+        return Some(path.clone());
+    }
+    fn absolute_env_path(name: &str) -> Option<PathBuf> {
+        let path = PathBuf::from(std::env::var_os(name)?);
+        path.is_absolute().then_some(path)
+    }
+
+    if let Some(path) = absolute_env_path("APPDATA") {
+        return Some(path.join("NEXUS"));
+    }
+    if let Some(path) = absolute_env_path("LOCALAPPDATA") {
+        return Some(path.join("NEXUS"));
+    }
+    if let Some(path) = absolute_env_path("XDG_CONFIG_HOME") {
+        return Some(path.join("nexus"));
+    }
+    absolute_env_path("HOME").map(|home| home.join(".config").join("nexus"))
+}
+
+fn settings_path() -> Option<PathBuf> {
+    user_data_dir().map(|directory| directory.join("settings.txt"))
+}
+
+fn parse_contents(contents: &str) -> Settings {
+    let mut settings = Settings::default();
+    let mut starfall_setting_seen = false;
+
+    for line in contents.lines() {
+        let Some((key, value)) = line.trim().split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        let value = value.trim();
+
+        match key {
+            "volume" => {
+                if let Ok(volume) = value.parse::<f32>() {
+                    if volume.is_finite() {
+                        settings.volume = volume.clamp(0.0, 1.0);
+                    }
+                }
+            }
+            "sfx_enabled" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.sfx_enabled = enabled;
+                }
+            }
+            "muffled" | "default_muffled" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.default_muffled = enabled;
+                }
+            }
+            "always_on_top" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.always_on_top = enabled;
+                }
+            }
+            "borderless" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.borderless = enabled;
+                }
+            }
+            "discord_rpc_enabled" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.discord_rpc_enabled = enabled;
+                }
+            }
+            "boosted_spawns_enabled" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.boosted_spawns_enabled = enabled;
+                }
+            }
+            "starfall_secret_message_enabled" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.starfall_secret_message_enabled = enabled;
+                    starfall_setting_seen = true;
+                }
+            }
+            "matrix_hack_unlocked" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.matrix_hack_unlocked = enabled;
+                }
+            }
+            "matrix_hack_seen" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.matrix_hack_seen = enabled;
+                }
+            }
+            "archive_origin_knowledge_unlocked" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.archive_origin_knowledge_unlocked = enabled;
+                }
+            }
+            "archive_cityfall_record_unlocked" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.archive_cityfall_record_unlocked = enabled;
+                }
+            }
+            "archive_hollow_record_unlocked" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.archive_hollow_record_unlocked = enabled;
+                }
+            }
+            "archive_interruption_record_unlocked" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.archive_interruption_record_unlocked = enabled;
+                }
+            }
+            "archive_singularity_record_unlocked" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.archive_singularity_record_unlocked = enabled;
+                }
+            }
+            _ => {
+                if let Some(environment) = key.strip_prefix("muffled.") {
+                    if !environment.is_empty() {
+                        if let Some(enabled) = parse_bool(value) {
+                            settings
+                                .muffled_environments
+                                .insert(environment.to_ascii_lowercase(), enabled);
+                        }
+                    }
+                } else if let Some(code) = key.strip_prefix("vault_code.") {
+                    if !code.is_empty() && parse_bool(value) == Some(true) {
+                        let normalized = code.to_ascii_uppercase();
+                        // Preserve the original reward for players who redeemed the old key.
+                        if normalized == LEGACY_KEY_MODE_CODE {
+                            settings.redeemed_codes.insert(KEY_MODE_CODE.to_owned());
+                        } else {
+                            settings.redeemed_codes.insert(normalized);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // A settings file cannot grant rewards by itself without the matching key.
+    if !settings.has_redeemed_code(KEY_MODE_CODE) {
+        settings.boosted_spawns_enabled = false;
+        settings.starfall_secret_message_enabled = false;
+    } else if !starfall_setting_seen {
+        // Existing owners of the original key see the new clue by default once.
+        settings.starfall_secret_message_enabled = true;
+    }
+
+    settings
+}
+
+fn looks_like_nexus_settings(contents: &str) -> bool {
+    contents.lines().any(|line| {
+        let Some((key, _)) = line.trim().split_once('=') else {
+            return false;
+        };
+        let key = key.trim();
+        matches!(
+            key,
+            "volume"
+                | "sfx_enabled"
+                | "muffled"
+                | "default_muffled"
+                | "always_on_top"
+                | "borderless"
+                | "discord_rpc_enabled"
+                | "boosted_spawns_enabled"
+                | "starfall_secret_message_enabled"
+                | "matrix_hack_unlocked"
+                | "matrix_hack_seen"
+                | "archive_origin_knowledge_unlocked"
+                | "archive_cityfall_record_unlocked"
+                | "archive_hollow_record_unlocked"
+                | "archive_interruption_record_unlocked"
+                | "archive_singularity_record_unlocked"
+        ) || key.starts_with("muffled.")
+            || key.starts_with("vault_code.")
+    })
+}
+
+/// Loads preferences from the user's AppData/config directory.
+/// If an older build left settings inside the project/executable folder,
+/// migrate it once and remove that project-local copy after the new file is written.
+pub fn load() -> Settings {
+    let Some(path) = settings_path() else {
+        return Settings::default();
+    };
+
+    // Only debug/development builds migrate old project-local files. A
+    // published release must never import the developer's tracked settings.
+    let legacy_paths = {
+        #[cfg(debug_assertions)]
+        {
+            let mut paths = Vec::new();
+            if let Ok(directory) = std::env::current_dir() {
+                paths.push(directory.join("NEXUS").join("settings.txt"));
+                paths.push(directory.join("settings.txt"));
+            }
+            if let Ok(executable) = std::env::current_exe() {
+                if let Some(parent) = executable.parent() {
+                    paths.push(parent.join("NEXUS").join("settings.txt"));
+                    paths.push(parent.join("settings.txt"));
+                }
+            }
+            paths.sort();
+            paths.dedup();
+            paths
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            Vec::<PathBuf>::new()
+        }
+    };
+
+    if let Ok(contents) = fs::read_to_string(&path) {
+        let loaded = parse_contents(&contents);
+        let contains_legacy_key = contents.lines().any(|line| {
+            line.trim().starts_with("vault_code.8192_IS_THE_KEY=")
+        });
+        let missing_starfall_preference = loaded.has_redeemed_code(KEY_MODE_CODE)
+            && !contents.lines().any(|line| line.trim().starts_with("starfall_secret_message_enabled="));
+        if contains_legacy_key || missing_starfall_preference {
+            save(loaded.clone());
+        }
+        // The per-user copy is authoritative; remove all old in-repo copies.
+        for legacy in legacy_paths {
+            if legacy != path {
+                if let Ok(contents) = fs::read_to_string(&legacy) {
+                    if looks_like_nexus_settings(&contents) {
+                        let _ = fs::remove_file(legacy);
+                    }
+                }
+            }
+        }
+        return loaded;
+    }
+
+    // One-time migration from the old current-directory/executable fallback.
+    for legacy_path in legacy_paths {
+        if legacy_path != path {
+            if let Ok(contents) = fs::read_to_string(&legacy_path) {
+                if !looks_like_nexus_settings(&contents) {
+                    continue;
+                }
+                let migrated = parse_contents(&contents);
+                save(migrated.clone());
+                if path.is_file() {
+                    let _ = fs::remove_file(&legacy_path);
+                }
+                return migrated;
+            }
+        }
+    }
+
+    Settings::default()
+}
+
+/// Saves all preferences to the per-user NEXUS data directory.
+pub fn save(settings: Settings) {
+    let Some(path) = settings_path() else {
+        eprintln!("Could not locate a per-user NEXUS data directory; preferences were not saved.");
+        return;
+    };
+    let Some(parent) = path.parent() else {
+        return;
+    };
+
+    if let Err(error) = fs::create_dir_all(parent) {
+        eprintln!("Could not create NEXUS settings directory: {error}");
+        return;
+    }
+
+    let mut contents = format!(
+        "volume={:.4}\nsfx_enabled={}\ndefault_muffled={}\nalways_on_top={}\nborderless={}\ndiscord_rpc_enabled={}\nboosted_spawns_enabled={}\nstarfall_secret_message_enabled={}\nmatrix_hack_unlocked={}\nmatrix_hack_seen={}\narchive_origin_knowledge_unlocked={}\narchive_cityfall_record_unlocked={}\narchive_hollow_record_unlocked={}\narchive_interruption_record_unlocked={}\narchive_singularity_record_unlocked={}\n",
+        settings.volume.clamp(0.0, 1.0),
+        settings.sfx_enabled,
+        settings.default_muffled,
+        settings.always_on_top,
+        settings.borderless,
+        settings.discord_rpc_enabled,
+        settings.boosted_spawns_enabled && settings.has_redeemed_code(KEY_MODE_CODE),
+        settings.starfall_secret_message_enabled && settings.has_redeemed_code(KEY_MODE_CODE),
+        settings.matrix_hack_unlocked,
+        settings.matrix_hack_seen && settings.matrix_hack_unlocked,
+        settings.archive_origin_knowledge_unlocked,
+        settings.archive_cityfall_record_unlocked,
+        settings.archive_hollow_record_unlocked,
+        settings.archive_interruption_record_unlocked,
+        settings.archive_singularity_record_unlocked,
+    );
+
+    for (environment, enabled) in settings.muffled_environments {
+        if environment
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '_' || character == '-')
+        {
+            contents.push_str(&format!("muffled.{environment}={enabled}\n"));
+        }
+    }
+
+    for code in settings.redeemed_codes {
+        if code
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '_' || character == '-')
+        {
+            contents.push_str(&format!("vault_code.{code}=true\n"));
+        }
+    }
+
+    if let Err(error) = fs::write(&path, contents) {
+        eprintln!("Could not save NEXUS settings: {error}");
+    }
+}
+
+pub fn redeem_vault_code(code: &str) -> VaultRedeemResult {
+    let normalized = code.trim().to_ascii_uppercase();
+    if normalized != KEY_MODE_CODE {
+        return VaultRedeemResult::Invalid;
+    }
+
+    let mut settings = load();
+    if settings.has_redeemed_code(KEY_MODE_CODE) {
+        return VaultRedeemResult::AlreadyRedeemed;
+    }
+
+    settings.redeemed_codes.insert(KEY_MODE_CODE.to_owned());
+    // The newly discovered constellation is enabled by default; players can
+    // switch it off in System Settings whenever they want a quiet Starfall.
+    settings.starfall_secret_message_enabled = true;
+    save(settings);
+    VaultRedeemResult::Redeemed
+}
+
+/// Persist the Matrix anomaly discovery for this user only.
+pub fn unlock_matrix_archive() {
+    let mut settings = load();
+    if !settings.matrix_hack_unlocked {
+        settings.matrix_hack_unlocked = true;
+        settings.matrix_hack_seen = false;
+        save(settings);
+    }
+}
+
+/// Persist the dossier earned by hearing the Light's complete Origin transmission.
+pub fn unlock_origin_knowledge_record() {
+    let mut settings = load();
+    if !settings.archive_origin_knowledge_unlocked {
+        settings.archive_origin_knowledge_unlocked = true;
+        save(settings);
+    }
+}
+
+/// Persist the CITYFALL returning-tower discovery for this user only.
+pub fn unlock_cityfall_record() {
+    let mut settings = load();
+    if !settings.archive_cityfall_record_unlocked {
+        settings.archive_cityfall_record_unlocked = true;
+        save(settings);
+    }
+}
+
+/// Persist the crescent shatter discovery in THE HOLLOW for this user only.
+pub fn unlock_hollow_record() {
+    let mut settings = load();
+    if !settings.archive_hollow_record_unlocked {
+        settings.archive_hollow_record_unlocked = true;
+        save(settings);
+    }
+}
+
+/// Persist the Train Station interruption dossier for this user only.
+pub fn unlock_interruption_record() {
+    let mut settings = load();
+    if !settings.archive_interruption_record_unlocked {
+        settings.archive_interruption_record_unlocked = true;
+        save(settings);
+    }
+}
+
+/// Persist the Singularity / Record 005 discovery for this user only.
+pub fn unlock_singularity_record() {
+    let mut settings = load();
+    if !settings.archive_singularity_record_unlocked {
+        settings.archive_singularity_record_unlocked = true;
+        save(settings);
+    }
+}
+
+/// Mark the archive icon as seen after its first successful open.
+pub fn set_matrix_hack_seen(seen: bool) {
+    let mut settings = load();
+    if settings.matrix_hack_unlocked {
+        settings.matrix_hack_seen = seen;
+        save(settings);
+    }
+}
+
+pub fn set_starfall_secret_message_enabled(enabled: bool) {
+    let mut settings = load();
+    settings.starfall_secret_message_enabled =
+        enabled && settings.has_redeemed_code(KEY_MODE_CODE);
+    save(settings);
+}
+
+pub fn set_boosted_spawns_enabled(enabled: bool) {
+    let mut settings = load();
+    settings.boosted_spawns_enabled = enabled && settings.has_redeemed_code(KEY_MODE_CODE);
+    save(settings);
+}
+
+pub fn set_always_on_top(enabled: bool) {
+    let mut settings = load();
+    settings.always_on_top = enabled;
+    save(settings);
+}
+
+pub fn set_borderless(enabled: bool) {
+    let mut settings = load();
+    settings.borderless = enabled;
+    save(settings);
+}
+
+pub fn set_discord_rpc_enabled(enabled: bool) {
+    let mut settings = load();
+    settings.discord_rpc_enabled = enabled;
+    save(settings);
+}
+
+fn parse_bool(value: &str) -> Option<bool> {
+    match value.to_ascii_lowercase().as_str() {
+        "true" | "1" | "yes" => Some(true),
+        "false" | "0" | "no" => Some(false),
+        _ => None,
+    }
+}

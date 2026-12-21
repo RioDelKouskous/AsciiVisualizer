@@ -50,6 +50,7 @@ pub struct Visualizer {
     accumulator: f32,
 
     fullscreen: bool,
+    ui_scale: f32,
 
     always_on_top: bool,
     borderless: bool,
@@ -98,6 +99,7 @@ impl Visualizer {
             accumulator: 0.0,
 
             fullscreen: false,
+            ui_scale: saved_settings.ui_scale,
 
             always_on_top: saved_settings.always_on_top,
             borderless: saved_settings.borderless,
@@ -464,6 +466,8 @@ fn show_interruption_screen(
 
 impl eframe::App for Visualizer {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        ctx.set_zoom_factor(self.ui_scale.clamp(0.70, 1.15));
+
         // Emergency toggle: Ctrl+Shift+B always switches borderless mode,
         // even if the custom title controls are difficult to reach.
         #[cfg(not(target_os = "android"))]
@@ -513,7 +517,7 @@ impl eframe::App for Visualizer {
         if matches!(self.screen, Screen::Player | Screen::Game2048)
             && !self.transition_active
             && !animation_blocks_escape
-            && ctx.input(|i| i.key_pressed(egui::Key::Escape))
+            && ctx.input(|i| i.key_pressed(egui::Key::Escape) || i.key_pressed(egui::Key::BrowserBack))
         {
             if self.screen == Screen::Game2048 {
                 if let Some(audio) = &mut self.audio {
@@ -598,7 +602,7 @@ impl eframe::App for Visualizer {
             .frame(egui::Frame::new().fill(egui::Color32::from_rgb(5, 8, 14)))
             .show(ctx, |ui| {
                 #[cfg(target_os = "android")]
-                ui.add_space(32.0);
+                ui.add_space(24.0);
 
                 if self.borderless && !self.fullscreen && self.screen != Screen::Interruption
                     && !animation_blocks_escape
@@ -607,6 +611,12 @@ impl eframe::App for Visualizer {
                     borderless::show_titlebar(ui, ctx);
                 }
 
+                #[cfg(target_os = "android")]
+                let content_size = egui::vec2(
+                    ui.available_width(),
+                    (ui.available_height() - 60.0).max(0.0),
+                );
+                #[cfg(not(target_os = "android"))]
                 let content_size = ui.available_size();
                 ui.allocate_ui_with_layout(
                     content_size,
@@ -619,6 +629,7 @@ impl eframe::App for Visualizer {
                         if let Some(action) = menu::show(
                             ui,
                             self.audio.as_mut(),
+                            &mut self.ui_scale,
                             &mut self.always_on_top,
                             &mut self.borderless,
                             &mut self.discord_rpc_enabled,

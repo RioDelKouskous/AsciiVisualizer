@@ -35,6 +35,7 @@ pub enum MenuAction {
 pub fn show(
     ui: &mut egui::Ui,
     mut audio: Option<&mut AudioEngine>,
+    ui_scale: &mut f32,
     always_on_top: &mut bool,
     borderless: &mut bool,
     discord_rpc_enabled: &mut bool,
@@ -85,6 +86,10 @@ pub fn show(
     let mut selected = None;
 
     let screen = ui.max_rect();
+    #[cfg(target_os = "android")]
+    let swipe_direction = detect_library_swipe(&ctx, screen);
+    #[cfg(not(target_os = "android"))]
+    let swipe_direction: Option<f32> = None;
     paint_background(ui, screen, time);
 
     // The Vault is a full-page destination inside the library experience.
@@ -162,8 +167,9 @@ pub fn show(
 
             let columns = if ui.available_width() >= 650.0 { 2 } else { 1 };
             let viewport_height = screen.height();
-            let compact_layout = viewport_height < 1120.0;
-            let very_compact_layout = viewport_height < 780.0;
+            let is_android = cfg!(target_os = "android");
+            let compact_layout = is_android || viewport_height < 1120.0;
+            let very_compact_layout = is_android || viewport_height < 780.0;
 
             // At 1080p with 120% Windows scaling the logical height is usually
             // around 900 points. Show fewer cards per page and use shorter cards
@@ -176,13 +182,13 @@ pub fn show(
                 DESKTOP_PAGE_SIZE
             };
             let card_height = if very_compact_layout {
-                112.0_f32
+                if is_android { 104.0_f32 } else { 112.0_f32 }
             } else if compact_layout {
                 124.0_f32
             } else {
                 CARD_HEIGHT
             };
-            let card_gap = if compact_layout { 10.0_f32 } else { CARD_GAP };
+            let card_gap = if is_android { 8.0_f32 } else if compact_layout { 10.0_f32 } else { CARD_GAP };
 
             let page_count = filtered_kinds.len().div_ceil(page_size).max(1);
             current_page = current_page.min(page_count - 1);
@@ -436,16 +442,39 @@ pub fn show(
                 }
             }
 
+            // Horizontal touch swipes mirror the arrow controls. A left swipe
+            // advances; a right swipe goes back. Arrows remain available.
+            if !page_is_animating {
+                if let Some(direction) = swipe_direction.filter(|_| page_count > 1) {
+                    let target = if direction > 0.0 {
+                        if current_page + 1 >= page_count { 0 } else { current_page + 1 }
+                    } else if current_page == 0 {
+                        page_count - 1
+                    } else {
+                        current_page - 1
+                    };
+                    requested_page = Some((target, direction));
+                    selected = None; // A swipe must never activate the card underneath it.
+                }
+            }
+
             let start = current_page * page_size;
             let end = (start + page_size).min(filtered_kinds.len());
             let visible_kinds = &filtered_kinds[start..end];
 
             // ── Gradient environment cards ────────────────────────────────
             let available_width = ui.available_width();
-            let card_width = ((available_width.min(770.0)
-                - (columns - 1) as f32 * card_gap)
-                / columns as f32)
-                .clamp(240.0, 360.0);
+            let card_width = if is_android {
+                ((available_width.min(900.0)
+                    - (columns - 1) as f32 * card_gap)
+                    / columns as f32)
+                    .clamp(180.0, 440.0)
+            } else {
+                ((available_width.min(770.0)
+                    - (columns - 1) as f32 * card_gap)
+                    / columns as f32)
+                    .clamp(240.0, 360.0)
+            };
             let grid_width = columns as f32 * card_width
                 + (columns - 1) as f32 * card_gap;
 
@@ -905,6 +934,9 @@ pub fn show(
                                 settings_open = !settings_open;
                             }
                         });
+                        if cfg!(target_os = "android") {
+                            ui.add_space(26.0);
+                        }
                     },
                 );
             });
@@ -919,9 +951,19 @@ pub fn show(
     // Compact system-settings panel, opened from the gear in the library footer.
     // It floats above the library instead of shifting the environment cards.
     if settings_open {
-        let popup_width = 318.0_f32;
+        let popup_width = if cfg!(target_os = "android") {
+            (screen.width() - 24.0).clamp(220.0, 360.0)
+        } else {
+            318.0_f32
+        };
         let has_key_reward = crate::settings::load().has_redeemed_code("8192KEY");
-        let popup_height = if has_key_reward { 420.0_f32 } else { 246.0_f32 };
+        let popup_height = if cfg!(target_os = "android") {
+            if has_key_reward { 500.0_f32 } else { 322.0_f32 }
+        } else if has_key_reward {
+            420.0_f32
+        } else {
+            246.0_f32
+        };
         let popup_x = (screen.right() - popup_width - 12.0).max(screen.left() + 12.0);
         let popup_y = (screen.bottom() - popup_height - 12.0).max(screen.top() + 12.0);
         egui::Area::new(egui::Id::new("nexus_system_settings_panel"))
@@ -970,6 +1012,49 @@ pub fn show(
                             );
                         });
 
+                        let mut saved_settings = crate::settings::load();
+                        #[cfg(target_os = "android")]
+                        {
+                            ui.add_space(6.0);
+                            ui.label(
+                                egui::RichText::new("INTERFACE SCALE")
+                                    .size(7.5)
+                                    .strong()
+                                    .color(MUTED),
+                            );
+                            let mut scale_reset = false;
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    egui::RichText::new(format!("{:.0}%", *ui_scale * 100.0))
+                                        .size(9.0)
+                                        .strong()
+                                        .color(TEXT),
+                                );
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if ui.small_button("RESET").clicked() {
+                                        *ui_scale = 0.82;
+                                        scale_reset = true;
+                                    }
+                                });
+                            });
+                            let scale_response = ui.add(
+                                egui::Slider::new(ui_scale, 0.70..=1.15)
+                                    .step_by(0.05)
+                                    .show_value(false),
+                            );
+                            if scale_response.changed() || scale_reset {
+                                *ui_scale = (*ui_scale).clamp(0.70, 1.15);
+                                saved_settings.ui_scale = *ui_scale;
+                                crate::settings::save(saved_settings.clone());
+                                ctx.set_zoom_factor(*ui_scale);
+                            }
+                            ui.label(
+                                egui::RichText::new("Changes apply immediately.")
+                                    .size(6.5)
+                                    .color(MUTED),
+                            );
+                        }
+
                         ui.add_space(10.0);
                         if borderless_toggle_row(ui, *borderless) {
                             *borderless = !*borderless;
@@ -985,7 +1070,6 @@ pub fn show(
                             *discord_rpc_enabled = !*discord_rpc_enabled;
                         }
 
-                        let saved_settings = crate::settings::load();
                         if saved_settings.has_redeemed_code("8192KEY") {
                             ui.add_space(9.0);
                             ui.label(
@@ -1242,6 +1326,11 @@ pub fn show(
         }
     }
 
+    // A horizontal swipe can finish on top of a card; don't also launch it.
+    if swipe_direction.is_some() {
+        selected = None;
+    }
+
     if let Some((target_page, direction)) = requested_page {
         transition_state = Some((time, direction, target_page, false));
     }
@@ -1258,6 +1347,57 @@ pub fn show(
 
     show_matrix_access_denied_popup(&ctx, screen, time);
     selected
+}
+
+#[cfg(target_os = "android")]
+fn detect_library_swipe(ctx: &egui::Context, screen: egui::Rect) -> Option<f32> {
+    let state_id = egui::Id::new("nexus_library_swipe_origin");
+    let mut origin = ctx
+        .data(|data| data.get_temp::<Option<egui::Pos2>>(state_id))
+        .unwrap_or(None);
+    let mut direction = None;
+
+    ctx.input(|input| {
+        for event in &input.events {
+            match event {
+                egui::Event::Touch {
+                    phase: egui::TouchPhase::Start,
+                    pos,
+                    ..
+                } => {
+                    let swipe_top = screen.top() + screen.height() * 0.22;
+                    let swipe_bottom = screen.bottom() - screen.height() * 0.14;
+                    let swipe_area = egui::Rect::from_min_max(
+                        egui::pos2(screen.left(), swipe_top),
+                        egui::pos2(screen.right(), swipe_bottom.max(swipe_top)),
+                    );
+                    origin = swipe_area.contains(*pos).then_some(*pos);
+                }
+                egui::Event::Touch {
+                    phase: egui::TouchPhase::End,
+                    pos,
+                    ..
+                } => {
+                    if let Some(start) = origin.take() {
+                        let delta = *pos - start;
+                        if delta.x.abs() >= 64.0 && delta.x.abs() >= delta.y.abs() * 1.25 {
+                            // Direction matches the existing page-transition convention:
+                            // +1 advances to the next page, -1 returns to the previous.
+                            direction = Some(if delta.x < 0.0 { 1.0 } else { -1.0 });
+                        }
+                    }
+                }
+                egui::Event::Touch {
+                    phase: egui::TouchPhase::Cancel,
+                    ..
+                } => origin = None,
+                _ => {}
+            }
+        }
+    });
+
+    ctx.data_mut(|data| data.insert_temp(state_id, origin));
+    direction
 }
 
 fn show_matrix_access_denied_popup(ctx: &egui::Context, screen: egui::Rect, time: f32) {

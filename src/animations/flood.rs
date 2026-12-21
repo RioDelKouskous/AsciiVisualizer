@@ -139,10 +139,14 @@ impl Flood {
 
     // Two closely spaced thumps make the colony feel alive without a harsh flash.
     fn heartbeat(&self) -> f32 {
-        let phase = self.time.rem_euclid(2.45);
-        let first = (-((phase - 0.16) / 0.105).powi(2)).exp();
-        let second = (-((phase - 0.43) / 0.115).powi(2)).exp() * 0.68;
-        (first + second).clamp(0.0, 1.0)
+        // A compact double beat: quick contraction, softer second thump,
+        // then a noticeably longer resting interval.
+        let phase = (self.time / 2.65).rem_euclid(1.0);
+        let first = Self::smoothstep(0.035, 0.085, phase)
+            * (1.0 - Self::smoothstep(0.12, 0.225, phase));
+        let second = Self::smoothstep(0.245, 0.295, phase)
+            * (1.0 - Self::smoothstep(0.34, 0.455, phase));
+        (first + second * 0.58).clamp(0.0, 1.0)
     }
 
     fn create_particles(&mut self) {
@@ -161,7 +165,7 @@ impl Flood {
         }
 
         self.crawlers.clear();
-        for index in 0..9 {
+        for index in 0..13 {
             let seed = Self::hash(index * 23 + 5, 151);
             self.crawlers.push(Crawler {
                 path: (index % 5) as u8,
@@ -257,29 +261,49 @@ impl Flood {
             for x in min_x..=max_x {
                 let nx = (x as f32 - cx) / rx.max(1.0);
                 let ny = (y as f32 - cy) / ry.max(1.0);
-                let distance = (nx * nx + ny * ny).sqrt();
+                let angle = ny.atan2(nx);
                 let grain = Self::hash01(x + seed * 31, y - seed * 19);
-                let uneven_edge = 0.88 + grain * 0.18;
-                if distance > uneven_edge {
+                let folds = (nx * 5.4 + ny * 3.2 + angle * 1.7 + self.time * 0.12).sin();
+                let radial_warp = folds * 0.055 + (grain - 0.5) * 0.16;
+                let distance = (nx * nx * 0.92 + ny * ny * 1.08).sqrt();
+                let edge = 0.91 + radial_warp;
+                if distance > edge {
                     continue;
                 }
 
-                let depth = (1.0 - distance).clamp(0.0, 1.0);
-                let color = if depth > 0.72 {
-                    Self::blend([22, 56, 31], [66, 119, 49], pulse * 0.38 + grain * 0.22)
-                } else if depth > 0.36 {
-                    Self::blend([13, 37, 27], [42, 91, 42], grain * 0.58)
+                let depth = ((edge - distance) / edge.max(0.01)).clamp(0.0, 1.0);
+                let fold_light = (0.5 + folds * 0.5).clamp(0.0, 1.0);
+                let vein_wave = (nx * 8.0 - ny * 5.0 + angle * 2.0).sin().abs();
+                let vein = vein_wave < 0.105 && depth > 0.13;
+
+                // Bruised olive, damp brown-green and muted tissue highlights:
+                // deliberately flesh-like rather than bright moss or leaves.
+                let mut color = if depth > 0.76 {
+                    Self::blend([37, 48, 29], [91, 101, 48], pulse * 0.16 + grain * 0.25)
+                } else if depth > 0.48 {
+                    Self::blend([31, 43, 30], [80, 83, 45], fold_light * 0.42 + grain * 0.18)
+                } else if depth > 0.22 {
+                    Self::blend([20, 33, 27], [65, 66, 42], grain * 0.50)
                 } else {
-                    Self::blend([8, 24, 21], [25, 61, 31], grain * 0.55)
+                    Self::blend([13, 25, 22], [45, 47, 34], grain * 0.48)
                 };
-                let character = if depth > 0.77 && grain > 0.68 {
-                    'o'
-                } else if depth > 0.54 && grain > 0.56 {
+
+                if vein {
+                    color = Self::blend(color, [88, 57, 43], 0.34 + fold_light * 0.18);
+                } else if fold_light > 0.91 && depth > 0.32 {
+                    color = Self::blend(color, [126, 116, 72], 0.22);
+                }
+
+                let character = if vein && grain > 0.36 {
+                    if folds > 0.0 { '/' } else { '\\' }
+                } else if depth > 0.72 && grain > 0.70 {
                     'O'
-                } else if grain > 0.78 {
-                    '*'
-                } else if grain > 0.39 {
+                } else if depth > 0.48 && fold_light > 0.58 {
+                    '▒'
+                } else if depth > 0.28 {
                     '░'
+                } else if grain > 0.82 {
+                    ':'
                 } else {
                     '.'
                 };
@@ -291,73 +315,112 @@ impl Flood {
     fn draw_organic_tendrils(&self, frame: &mut Frame) {
         let w = self.width as f32;
         let h = self.height as f32;
-        let dark = [18, 54, 31];
-        let mid = [36, 91, 43];
-        let bright = [77, 139, 57];
+        let dark = [27, 45, 31];
+        let mid = [54, 72, 39];
+        let bright = [104, 103, 58];
+        let bruised = [69, 48, 38];
 
-        // Thick root systems climb both walls, branching into finer capillaries.
+        // Thick, uneven tissue ropes climb the walls. Parallel edge strands
+        // make them read as sinewy growth instead of simple vines.
         for side in [1.0_f32, -1.0] {
             let edge = if side > 0.0 { w * 0.025 } else { w * 0.975 };
             for strand in 0..5 {
                 let offset = strand as f32 * 0.018;
                 let mut previous = (edge, h * 0.96);
-                for step in 1..=26 {
-                    let t = step as f32 / 26.0;
-                    let x = edge
-                        + side
-                            * w
-                            * (offset + 0.115 * (t * std::f32::consts::PI).sin()
-                                + (t * 12.0 + strand as f32).sin() * 0.012);
-                    let y = h * (0.95 - t * (0.76 + strand as f32 * 0.012));
-                    let color = if step % 5 == 0 { bright } else { mid };
-                    let glyph = if step % 3 == 0 { '/' } else { '\\' };
-                    Self::line(frame, previous, (x, y), glyph, color);
-                    previous = (x, y);
+                let mut previous_ridge = (edge + side * 0.8, h * 0.96);
+                for step in 1..=28 {
+                    let t = step as f32 / 28.0;
+                    let sway = (t * 12.0 + strand as f32 * 1.7).sin() * 0.014;
+                    let x = edge + side * w * (
+                        offset + 0.12 * (t * std::f32::consts::PI).sin() + sway
+                    );
+                    let y = h * (0.95 - t * (0.77 + strand as f32 * 0.009));
+                    let point = (x, y);
+                    let ridge = (x + side * (0.8 + (t * 5.0).sin() * 0.45), y - 0.25);
+                    let color = if step % 7 == 0 { bright } else { mid };
+                    Self::line(frame, previous, point, if step % 3 == 0 { '▓' } else { '▒' }, color);
+                    Self::line(frame, previous_ridge, ridge, '/', dark);
+                    previous = point;
+                    previous_ridge = ridge;
                 }
 
-                // Short branches fork away from the main tendril at irregular intervals.
+                // Short, crooked capillaries branch away from the main cords.
                 for branch in 0..3 {
-                    let t = 0.22 + branch as f32 * 0.23 + offset * 2.0;
-                    let x = edge
-                        + side * w * (offset + 0.115 * (t * std::f32::consts::PI).sin());
-                    let y = h * (0.95 - t * 0.76);
+                    let t = 0.20 + branch as f32 * 0.24 + offset;
+                    let x = edge + side * w * (offset + 0.12 * (t * std::f32::consts::PI).sin());
+                    let y = h * (0.95 - t * 0.77);
                     let end = (
-                        x + side * w * (0.035 + branch as f32 * 0.009),
-                        y - h * (0.055 + (branch % 2) as f32 * 0.025),
+                        x + side * w * (0.028 + branch as f32 * 0.012),
+                        y - h * (0.045 + (branch % 2) as f32 * 0.026),
                     );
-                    Self::line(frame, (x, y), end, if branch % 2 == 0 { '/' } else { '\\' }, dark);
+                    Self::line(frame, (x, y), end, if branch % 2 == 0 { '/' } else { '\\' }, bruised);
                 }
             }
         }
 
-        // Sagging cords descend from the ceiling and twitch subtly in the draft.
-        for index in 0..7 {
-            let x = w * (0.12 + index as f32 * 0.125);
-            let length = h * (0.10 + (index % 3) as f32 * 0.075);
-            let sway = (self.time * 0.36 + index as f32 * 1.7).sin() * w * 0.012;
+        // Sagging cords descend from the ceiling, with swollen tips and slow sway.
+        for index in 0..8 {
+            let x = w * (0.09 + index as f32 * 0.118);
+            let length = h * (0.12 + (index % 3) as f32 * 0.065);
+            let sway = (self.time * 0.29 + index as f32 * 1.7).sin() * w * 0.014;
             let mut previous = (x, h * 0.13);
-            for step in 1..=10 {
-                let t = step as f32 / 10.0;
+            for step in 1..=12 {
+                let t = step as f32 / 12.0;
                 let point = (
-                    x + sway * t + (t * 8.0 + index as f32).sin() * w * 0.004,
+                    x + sway * t + (t * 7.0 + index as f32).sin() * w * 0.005,
                     h * 0.13 + length * t,
                 );
                 Self::line(
                     frame,
                     previous,
                     point,
-                    if step % 3 == 0 { ':' } else { '|' },
+                    if step % 4 == 0 { ':' } else { '|' },
                     if index % 3 == 0 { bright } else { dark },
                 );
                 previous = point;
             }
-            Self::put(
-                frame,
-                previous.0.round() as i32,
-                previous.1.round() as i32,
-                'o',
-                mid,
-            );
+            Self::put(frame, previous.0.round() as i32, previous.1.round() as i32, 'o', mid);
+        }
+    }
+
+    fn draw_membrane_sheets(&self, frame: &mut Frame) {
+        let w = self.width as f32;
+        let h = self.height as f32;
+
+        // Thin membranes sag between the larger wall colonies. Their layered,
+        // uneven edges and branching veins make the infestation feel continuous.
+        let sheets = [
+            (0.025_f32, 0.37_f32, 0.285_f32, 0.085_f32),
+            (0.68_f32, 0.985_f32, 0.48_f32, 0.072_f32),
+            (0.19_f32, 0.48_f32, 0.79_f32, 0.050_f32),
+        ];
+
+        for (index, (left, right, base_y, sag)) in sheets.iter().copied().enumerate() {
+            let mut previous = [(0.0_f32, 0.0_f32); 3];
+            for step in 0..=32 {
+                let t = step as f32 / 32.0;
+                let x = w * (left + (right - left) * t);
+                let wave = (t * 9.0 + self.time * 0.18 + index as f32 * 2.1).sin();
+                let droop = (t * std::f32::consts::PI).sin() * sag;
+                let y = h * (base_y + droop + wave * 0.010);
+                let points = [
+                    (x, y),
+                    (x, y + h * 0.018 + wave * 0.35),
+                    (x, y + h * 0.038 + wave * 0.50),
+                ];
+
+                if step > 0 {
+                    Self::line(frame, previous[0], points[0], '~', [89, 84, 55]);
+                    Self::line(frame, previous[1], points[1], '▒', [53, 65, 39]);
+                    Self::line(frame, previous[2], points[2], '.', [31, 47, 32]);
+                }
+                previous = points;
+
+                if step % 8 == 3 {
+                    let vein_end = (x + (w * 0.018), y + h * (0.07 + (index % 2) as f32 * 0.025));
+                    Self::line(frame, (x, y + h * 0.012), vein_end, if step % 2 == 0 { '/' } else { '\\'}, [76, 57, 41]);
+                }
+            }
         }
     }
 
@@ -366,56 +429,85 @@ impl Flood {
         let h = self.height as f32;
         let pulse = self.heartbeat();
 
-        self.draw_growth_cluster(frame, w * 0.13, h * 0.36, w * 0.105, h * 0.19, pulse, 4);
-        self.draw_growth_cluster(frame, w * 0.88, h * 0.72, w * 0.13, h * 0.17, pulse * 0.5, 12);
-        self.draw_growth_cluster(frame, w * 0.31, h * 0.16, w * 0.10, h * 0.075, pulse * 0.35, 23);
-        self.draw_growth_cluster(frame, w * 0.48, h * 0.88, w * 0.22, h * 0.10, pulse * 0.3, 31);
+        // Large, irregular colonies cling to the edges of the corridor.
+        self.draw_growth_cluster(frame, w * 0.115, h * 0.39, w * 0.105, h * 0.20, pulse * 0.25, 4);
+        self.draw_growth_cluster(frame, w * 0.905, h * 0.70, w * 0.12, h * 0.19, pulse * 0.22, 12);
+        self.draw_growth_cluster(frame, w * 0.31, h * 0.17, w * 0.115, h * 0.085, pulse * 0.18, 23);
+        self.draw_growth_cluster(frame, w * 0.49, h * 0.91, w * 0.24, h * 0.10, pulse * 0.16, 31);
+
+        // Smaller attached sacs form a lumpy transition between each colony
+        // and the exposed metal, with no clean circular repetition.
+        for index in 0..7 {
+            let side = if index % 2 == 0 { 1.0_f32 } else { -1.0 };
+            let x = if side > 0.0 { w * 0.10 } else { w * 0.90 };
+            let y = h * (0.22 + index as f32 * 0.082);
+            let size = 0.022 + (index % 3) as f32 * 0.008;
+            self.draw_growth_cluster(
+                frame,
+                x + side * w * size * 0.72,
+                y,
+                w * size,
+                h * (size * 1.28),
+                pulse * 0.12,
+                50 + index,
+            );
+        }
     }
 
     fn draw_heartbeat_node(&self, frame: &mut Frame) {
         let w = self.width as f32;
         let h = self.height as f32;
         let pulse = self.heartbeat();
-        let cx = w * 0.735;
-        let cy = h * 0.445;
-        let expansion = 1.0 + pulse * 0.10;
+        let cx = w * 0.765;
+        let cy = h * 0.435;
 
-        // A living wall sac expands on each double beat. It is intentionally
-        // abstract and alien rather than a literal anatomical heart.
-        self.draw_growth_cluster(
-            frame,
-            cx,
-            cy,
-            w * 0.105 * expansion,
-            h * 0.165 * expansion,
-            pulse,
-            77,
-        );
+        // A compact, embedded bio-sac. The quick vertical swell and slight
+        // horizontal squeeze happen together, followed by a soft release.
+        let expansion_x = 1.0 - pulse * 0.045;
+        let expansion_y = 1.0 + pulse * 0.11;
+        let rx = w * 0.048 * expansion_x;
+        let ry = h * 0.082 * expansion_y;
 
-        let rx = w * 0.072 * expansion;
-        let ry = h * 0.112 * expansion;
-        Self::ellipse(frame, cx, cy, rx, ry, 'o', [54, 114, 52]);
-        Self::ellipse(frame, cx, cy, rx * 0.72, ry * 0.72, 'O', [79, 143, 57]);
-        Self::ellipse(frame, cx, cy, rx * 0.43, ry * 0.43, '.', [112, 163, 72]);
+        self.draw_growth_cluster(frame, cx, cy, rx * 1.30, ry * 1.22, pulse * 0.30, 77);
+        Self::ellipse(frame, cx, cy, rx, ry, 'o', [69, 83, 45]);
+        Self::ellipse(frame, cx, cy, rx * 0.76, ry * 0.78, '▒', [91, 96, 51]);
+        Self::ellipse(frame, cx, cy, rx * 0.48, ry * 0.52, '.', [116, 111, 66]);
 
-        let core_color = Self::blend([32, 76, 39], [125, 185, 71], pulse);
-        Self::put(frame, cx.round() as i32, cy.round() as i32, '@', core_color);
-        Self::put(frame, (cx - 2.0).round() as i32, cy.round() as i32, 'o', [83, 145, 57]);
-        Self::put(frame, (cx + 2.0).round() as i32, cy.round() as i32, 'o', [83, 145, 57]);
+        // The centre is a small dark cleft with a sickly wet highlight, not
+        // a huge glowing orb. The highlight lags slightly behind the motion.
+        let delayed_glint = (pulse * 0.82 + self.heartbeat_at_offset(-0.045) * 0.18).clamp(0.0, 1.0);
+        let core = Self::blend([52, 48, 35], [142, 142, 77], delayed_glint);
+        Self::put(frame, cx.round() as i32, cy.round() as i32, 'o', core);
+        Self::put(frame, (cx - 1.0).round() as i32, (cy - 1.0).round() as i32, '.', [105, 93, 55]);
+        Self::put(frame, (cx + 1.0).round() as i32, (cy + 1.0).round() as i32, '.', [70, 76, 43]);
 
-        // Fine veins carry the pulse outward into the surrounding wall.
-        for index in 0..8 {
-            let angle = index as f32 / 8.0 * TAU;
-            let start = (cx + angle.cos() * rx * 0.82, cy + angle.sin() * ry * 0.82);
-            let end = (cx + angle.cos() * rx * 1.38, cy + angle.sin() * ry * 1.38);
+        // A few fine vessels run into the wall and carry a restrained echo of
+        // each beat. They taper away rather than forming a bright radial halo.
+        for index in 0..6 {
+            let angle = index as f32 / 6.0 * TAU + 0.18;
+            let start = (cx + angle.cos() * rx * 0.88, cy + angle.sin() * ry * 0.88);
+            let end = (
+                cx + angle.cos() * rx * (1.28 + pulse * 0.06),
+                cy + angle.sin() * ry * (1.27 + pulse * 0.08),
+            );
             Self::line(
                 frame,
                 start,
                 end,
-                if index % 2 == 0 { '/' } else { '\\' },
-                [36, 89, 42],
+                if index % 2 == 0 { '/' } else { '\\'},
+                if index % 2 == 0 { [83, 80, 47] } else { [57, 57, 38] },
             );
         }
+    }
+
+    fn heartbeat_at_offset(&self, offset: f32) -> f32 {
+        let shifted = (self.time + offset) / 2.65;
+        let phase = shifted.rem_euclid(1.0);
+        let first = Self::smoothstep(0.035, 0.085, phase)
+            * (1.0 - Self::smoothstep(0.12, 0.225, phase));
+        let second = Self::smoothstep(0.245, 0.295, phase)
+            * (1.0 - Self::smoothstep(0.34, 0.455, phase));
+        (first + second * 0.58).clamp(0.0, 1.0)
     }
 
     fn draw_floor_growth(&self, frame: &mut Frame) {
@@ -456,21 +548,25 @@ impl Flood {
     fn draw_slime_drips(&self, frame: &mut Frame) {
         let w = self.width as f32;
         let h = self.height as f32;
-        for index in 0..8 {
-            let x = w * (0.10 + index as f32 * 0.112);
-            let phase = self.time * (0.22 + index as f32 * 0.013) + index as f32 * 1.91;
-            let travel = phase.rem_euclid(h * 0.42);
-            let y = h * 0.15 + travel;
-            let length = 1 + (index % 3) as i32;
+        for index in 0..9 {
+            let x = w * (0.075 + index as f32 * 0.105);
+            let phase = self.time * (0.13 + index as f32 * 0.009) + index as f32 * 1.91;
+            let travel = phase.rem_euclid(h * 0.40);
+            let y = h * 0.14 + travel;
+            let length = 2 + (index % 3) as i32;
             for step in 0..length {
                 let drip_y = y.round() as i32 + step;
+                let color = if index % 3 == 0 { [111, 106, 65] } else { [70, 78, 46] };
                 Self::put(
                     frame,
-                    (x + (phase * 0.4).sin() * 0.8).round() as i32,
+                    (x + (phase * 0.31).sin() * 0.65).round() as i32,
                     drip_y,
                     if step == length - 1 { 'o' } else { '|' },
-                    if index % 3 == 0 { [91, 151, 59] } else { [46, 104, 45] },
+                    color,
                 );
+            }
+            if index % 3 == 1 {
+                Self::put(frame, (x + 1.0).round() as i32, (y + 1.0).round() as i32, '.', [119, 105, 65]);
             }
         }
     }
@@ -499,22 +595,25 @@ impl Flood {
     fn draw_crawler(&self, frame: &mut Frame, x: f32, y: f32, phase: f32, scale: f32) {
         let cx = x.round() as i32;
         let cy = y.round() as i32;
-        let bob = (phase * 8.0).sin().round() as i32;
-        let dark = [23, 58, 34];
-        let body = [76, 127, 55];
-        let shell = [119, 160, 69];
+        let gait = (phase * 13.0).sin();
+        let bob = (gait * 0.65).round() as i32;
+        let dark = [19, 39, 28];
+        let body = [65, 83, 42];
+        let shell = [112, 111, 60];
 
-        Self::put(frame, cx - 2, cy + bob, '<', dark);
+        // Tiny many-legged silhouettes: a plated body, tucked head and twitching legs.
+        Self::put(frame, cx - 2, cy + bob, if gait > 0.0 { '<' } else { '(' }, dark);
         Self::put(frame, cx - 1, cy + bob, '(', body);
         Self::put(frame, cx, cy + bob, if scale > 1.0 { 'O' } else { 'o' }, shell);
         Self::put(frame, cx + 1, cy + bob, ')', body);
-        Self::put(frame, cx + 2, cy + bob, '>', dark);
+        Self::put(frame, cx + 2, cy + bob, if gait > 0.0 { '>' } else { ')' }, dark);
 
-        let leg = if (phase * 11.0).sin() > 0.0 { '/' } else { '\\' };
-        Self::put(frame, cx - 1, cy + 1 + bob, leg, dark);
-        Self::put(frame, cx + 1, cy + 1 + bob, if leg == '/' { '\\' } else { '/' }, dark);
-        Self::put(frame, cx - 1, cy - 1 + bob, if leg == '/' { '\\' } else { '/' }, dark);
-        Self::put(frame, cx + 1, cy - 1 + bob, leg, dark);
+        let left_leg = if gait > 0.0 { '/' } else { '\\'};
+        let right_leg = if gait > 0.0 { '\\' } else { '/'};
+        Self::put(frame, cx - 1, cy + 1 + bob, left_leg, dark);
+        Self::put(frame, cx + 1, cy + 1 + bob, right_leg, dark);
+        Self::put(frame, cx - 1, cy - 1 + bob, right_leg, dark);
+        Self::put(frame, cx + 1, cy - 1 + bob, left_leg, dark);
     }
 
     fn draw_crawlers(&self, frame: &mut Frame) {
@@ -543,35 +642,38 @@ impl Flood {
         let h = self.height as f32;
         let pulse = self.heartbeat();
 
+        // Keep the heartbeat light close to the small sac; the surrounding
+        // colonies only catch a dim trace of its pulse.
         self.glows.push(Glow {
-            x: w * 0.735,
-            y: h * 0.445,
-            radius: (w * (0.085 + pulse * 0.035)).max(4.0),
-            color: [91, 177, 63],
-            intensity: 0.10 + pulse * 0.27,
+            x: w * 0.765,
+            y: h * 0.435,
+            radius: (w * (0.045 + pulse * 0.012)).max(2.5),
+            color: [132, 145, 70],
+            intensity: 0.035 + pulse * 0.15,
         });
         self.glows.push(Glow {
             x: w * 0.13,
-            y: h * 0.36,
-            radius: (w * 0.13).max(5.0),
-            color: [47, 126, 62],
-            intensity: 0.11,
+            y: h * 0.37,
+            radius: (w * 0.095).max(4.0),
+            color: [82, 112, 56],
+            intensity: 0.055,
         });
         self.glows.push(Glow {
-            x: w * 0.88,
-            y: h * 0.72,
-            radius: (w * 0.12).max(5.0),
-            color: [60, 137, 57],
-            intensity: 0.10,
+            x: w * 0.89,
+            y: h * 0.70,
+            radius: (w * 0.10).max(4.0),
+            color: [91, 111, 59],
+            intensity: 0.05,
         });
         self.glows.push(Glow {
             x: w * 0.49,
             y: h * 0.91,
-            radius: (w * 0.20).max(7.0),
-            color: [46, 109, 49],
-            intensity: 0.065,
+            radius: (w * 0.15).max(6.0),
+            color: [73, 91, 50],
+            intensity: 0.035,
         });
     }
+
 }
 
 impl Animation for Flood {
@@ -595,6 +697,7 @@ impl Animation for Flood {
 
         self.draw_backdrop(&mut frame);
         self.draw_organic_tendrils(&mut frame);
+        self.draw_membrane_sheets(&mut frame);
         self.draw_wall_colonies(&mut frame);
         self.draw_heartbeat_node(&mut frame);
         self.draw_floor_growth(&mut frame);

@@ -27,6 +27,7 @@ pub mod eclipse;
 pub mod cityfall;
 pub mod fallout;
 pub mod dead_channel;
+pub mod flood;
 
 use crate::engine::Animation;
 
@@ -61,6 +62,7 @@ pub enum AnimationKind {
     Cityfall,
     Fallout,
     DeadChannel,
+    Flood,
 }
 
 impl AnimationKind {
@@ -95,6 +97,7 @@ impl AnimationKind {
             Self::Cityfall => "CITYFALL",
             Self::Fallout => "Nuclear Fallout",
             Self::DeadChannel => "DEAD CHANNEL",
+            Self::Flood => "THE FLOOD",
         }
     }
 
@@ -129,6 +132,7 @@ impl AnimationKind {
             Self::Cityfall => "A quiet office above a clickable night skyline",
             Self::Fallout => "A dusty exclusion zone beneath faint radioactive haze",
             Self::DeadChannel => "An abandoned broadcast tower beneath a dying signal",
+            Self::Flood => "A derelict installation swallowed by a living alien infestation",
         }
     }
 
@@ -163,6 +167,7 @@ impl AnimationKind {
             Self::Cityfall => Box::new(cityfall::Cityfall::new()),
             Self::Fallout => Box::new(fallout::Fallout::new()),
             Self::DeadChannel => Box::new(dead_channel::DeadChannel::new()),
+            Self::Flood => Box::new(flood::Flood::new()),
         }
     }
 }

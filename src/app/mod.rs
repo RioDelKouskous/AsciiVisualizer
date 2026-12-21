@@ -990,7 +990,8 @@ impl eframe::App for Visualizer {
 
             if midnight_sequence_request
                 && self.selected == Some(AnimationKind::TrainStation)
-                && !self.interruption_record_unlocked
+                && (!self.interruption_record_unlocked
+                    || crate::settings::load().train_station_midnight_glitch_enabled)
             {
                 if let Some(audio) = &mut self.audio {
                     audio.stop_immediate();

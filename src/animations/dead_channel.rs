@@ -250,16 +250,16 @@ impl DeadChannel {
             }
         }
 
-        Self::line(frame, (left - 2, top), ((left + right) / 2, top - (h * 0.065) as i32), '/', [81, 88, 100]);
-        Self::line(frame, ((left + right) / 2, top - (h * 0.065) as i32), (right + 2, top), '\\', [81, 88, 100]);
-        Self::line(frame, (left, base), (right + 2, base), '-', [52, 61, 74]);
+        Self::line(frame, ((left - 2) as f32, top as f32), (((left + right) / 2) as f32, (top - (h * 0.065) as i32) as f32), '/', [81, 88, 100]);
+        Self::line(frame, (((left + right) / 2) as f32, (top - (h * 0.065) as i32) as f32), ((right + 2) as f32, top as f32), '\\', [81, 88, 100]);
+        Self::line(frame, (left as f32, base as f32), ((right + 2) as f32, base as f32), '-', [52, 61, 74]);
 
         // Dish, feeder cable and an exterior flood lamp.
         let dish_x = right - 3;
         let dish_y = top - 3;
-        Self::line(frame, (dish_x - 3, dish_y - 2), (dish_x + 2, dish_y + 1), '/', [121, 130, 144]);
-        Self::line(frame, (dish_x + 2, dish_y + 1), (dish_x - 1, dish_y + 2), '\\', [95, 106, 120]);
-        Self::line(frame, (dish_x, dish_y + 1), (dish_x - 1, dish_y + 6), '|', [79, 89, 103]);
+        Self::line(frame, ((dish_x - 3) as f32, (dish_y - 2) as f32), ((dish_x + 2) as f32, (dish_y + 1) as f32), '/', [121, 130, 144]);
+        Self::line(frame, ((dish_x + 2) as f32, (dish_y + 1) as f32), ((dish_x - 1) as f32, (dish_y + 2) as f32), '\\', [95, 106, 120]);
+        Self::line(frame, (dish_x as f32, (dish_y + 1) as f32), ((dish_x - 1) as f32, (dish_y + 6) as f32), '|', [79, 89, 103]);
         Self::put(frame, left + 2, top + 2, '*', [255, 58, 66]);
     }
 
@@ -295,7 +295,7 @@ impl DeadChannel {
         for i in 0..12 {
             let x = (w * (0.035 + i as f32 * 0.082)) as i32;
             let y = (h * (0.91 + Self::hash(i * 31, 8) * 0.035)) as i32;
-            let ch = ['.', ':', '/', '_'][i % 4];
+            let ch = ['.', ':', '/', '_'][(i as usize) % 4];
             Self::put(frame, x, y, ch, [66, 71, 81]);
         }
         Self::line(frame, (w * 0.44, h * 0.96), (w * 0.73, h * 0.92), '_', [51, 58, 70]);

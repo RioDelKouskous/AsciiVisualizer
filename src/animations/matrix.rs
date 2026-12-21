@@ -42,7 +42,7 @@ impl Matrix {
             speeds: Vec::new(),
             lengths: Vec::new(),
 
-            // The anomaly is a one-time discovery for each local NEXUS user.
+            // The anomaly is a one-time discovery by default; replays are optional in System Settings.
             secret_enabled: !settings.matrix_hack_unlocked || settings.matrix_red_digit_enabled,
             red_signal: None,
 

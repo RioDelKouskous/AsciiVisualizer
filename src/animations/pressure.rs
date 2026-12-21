@@ -393,7 +393,7 @@ impl Pressure {
         // Local model coordinates: Y is the crystal's upright length.
         // Rotate around that vertical axis so the broad face turns away and
         // back toward the viewer without making the shard nod or tumble.
-        let angle = self.time * 0.72;
+        let angle = -self.time * 0.72; // reverse spin direction
         let (sin_y, cos_y) = angle.sin_cos();
 
         let mut vertices: Vec<[f32; 3]> = Vec::with_capacity(14);

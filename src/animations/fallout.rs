@@ -96,7 +96,10 @@ impl Fallout {
         let w = self.width.max(1) as f32;
         let h = self.height as f32;
         let nx = x / w;
-        h * (0.79 + 0.045 * (nx * 9.0 + 0.6).sin() + 0.018 * (nx * 23.0).sin())
+        h * (0.785
+            + 0.030 * (nx * 7.0 + 0.4).sin()
+            + 0.018 * (nx * 15.0 + 1.7).sin()
+            + 0.008 * (nx * 31.0).sin())
     }
 
     fn create_dust(&mut self) {
@@ -116,31 +119,29 @@ impl Fallout {
 
     fn update_glows(&mut self) {
         self.glows.clear();
-        if self.width == 0 || self.height == 0 {
-            return;
-        }
+        if self.width == 0 || self.height == 0 { return; }
         let w = self.width as f32;
         let h = self.height as f32;
         self.glows.push(Glow {
-            x: w * (0.38 + (self.time * 0.07).sin() * 0.025),
-            y: h * 0.48,
-            radius: (w * 0.24).max(7.0),
-            color: [112, 220, 65],
-            intensity: 0.18,
+            x: w * (0.43 + (self.time * 0.045).sin() * 0.018),
+            y: h * 0.66,
+            radius: (w * 0.19).max(6.0),
+            color: [104, 132, 79],
+            intensity: 0.035,
         });
         self.glows.push(Glow {
-            x: w * 0.70,
-            y: h * 0.40,
-            radius: (w * 0.17).max(6.0),
-            color: [72, 174, 48],
-            intensity: 0.12,
+            x: w * 0.72,
+            y: h * 0.59,
+            radius: (w * 0.13).max(5.0),
+            color: [82, 111, 70],
+            intensity: 0.022,
         });
         self.glows.push(Glow {
             x: w * 0.19,
             y: h * 0.28,
             radius: (w * 0.10).max(4.0),
             color: [222, 155, 83],
-            intensity: 0.08,
+            intensity: 0.075,
         });
     }
 
@@ -180,45 +181,38 @@ impl Fallout {
     fn draw_toxic_fumes(&self, frame: &mut Frame) {
         let w = self.width as f32;
         let h = self.height as f32;
-        if w < 2.0 || h < 2.0 {
-            return;
-        }
+        if w < 2.0 || h < 2.0 { return; }
 
-        // Several warped vertical plumes overlap to form a broad, slowly rolling cloud.
+        // Thin, low-lying contamination haze: visible in motion, not as a green filter.
         for y in 0..self.height {
             let ny = y as f32 / h;
-            if !(0.12..0.77).contains(&ny) {
-                continue;
-            }
-            for x in 0..self.width {
+            if !(0.38..0.82).contains(&ny) { continue; }
+            let vertical = (1.0 - ((ny - 0.61) / 0.23).abs()).clamp(0.0, 1.0);
+            if vertical <= 0.0 { continue; }
+
+            for x in (0..self.width).step_by(2) {
                 let nx = x as f32 / w;
-                let wave_a = (ny * 10.0 + self.time * 0.27).sin() * 0.055;
-                let wave_b = (ny * 17.0 - self.time * 0.19).cos() * 0.026;
-                let ridge = 0.39 + wave_a + wave_b;
-                let ridge_2 = 0.70 - (ny * 7.5 + self.time * 0.16).sin() * 0.045;
-                let width_a = 0.105 + ny * 0.055;
-                let width_b = 0.085 + ny * 0.035;
-                let plume_a = (-((nx - ridge) / width_a).powi(2) * 1.35).exp();
-                let plume_b = (-((nx - ridge_2) / width_b).powi(2) * 1.5).exp() * 0.82;
-                let vertical = ((ny - 0.14) / 0.20).clamp(0.0, 1.0)
-                    * ((0.79 - ny) / 0.18).clamp(0.0, 1.0);
-                let turbulence = ((nx * 35.0 + ny * 18.0 - self.time * 0.75).sin()
-                    + (nx * 17.0 - ny * 27.0 + self.time * 0.48).cos() * 0.55)
-                    * 0.12;
-                let grain = (Self::hash(x as i32 / 2, y as i32 / 2) - 0.5) * 0.12;
-                let density = ((plume_a + plume_b) * vertical + turbulence + grain).clamp(0.0, 1.0);
-                if density > 0.17 {
-                    let glow = ((density - 0.17) / 0.83).clamp(0.0, 1.0);
-                    let color = Self::mix([47, 76, 43], [151, 218, 75], glow);
-                    let character = if density > 0.76 {
-                        if (x + y) % 4 == 0 { '@' } else { '#' }
-                    } else if density > 0.55 {
-                        if (x + y) % 3 == 0 { '*' } else { '+' }
-                    } else if density > 0.34 {
-                        if (x + y) % 2 == 0 { ':' } else { '~' }
-                    } else {
-                        '.'
-                    };
+                let drift = self.time * 0.012;
+                let center_a = 0.28 + (ny * 8.0 + self.time * 0.12).sin() * 0.035;
+                let center_b = 0.73 + (ny * 6.5 - self.time * 0.09).sin() * 0.045;
+                let width_a = 0.10 + ny * 0.045;
+                let width_b = 0.075 + ny * 0.035;
+                let cloud_a = (-((nx - center_a - drift) / width_a).powi(2) * 1.8).exp();
+                let cloud_b = (-((nx - center_b + drift * 0.65) / width_b).powi(2) * 2.0).exp();
+                let wisps = ((nx * 19.0 + ny * 13.0 - self.time * 0.16).sin()
+                    + (nx * 31.0 - ny * 21.0 + self.time * 0.11).cos()) * 0.5;
+                let grain = (Self::hash(x as i32 / 3, y as i32 / 2) - 0.5) * 0.16;
+                let density = ((cloud_a * 0.62 + cloud_b * 0.48)
+                    * vertical * (0.78 + wisps * 0.16) + grain).clamp(0.0, 0.72);
+
+                if density > 0.22 {
+                    let amount = ((density - 0.22) / 0.50).clamp(0.0, 1.0);
+                    let color = Self::mix([48, 57, 45], [91, 108, 72], amount * 0.72);
+                    let character = if density > 0.56 {
+                        if (x + y) % 7 == 0 { '~' } else { ':' }
+                    } else if density > 0.38 {
+                        if (x + y) % 5 == 0 { ':' } else { '.' }
+                    } else { '.' };
                     Self::put(frame, x as i32, y as i32, character, color);
                 }
             }
@@ -295,7 +289,7 @@ impl Fallout {
         for (x, height) in [(left + 17, 15), (right - 7, 22)] {
             Self::line(frame, (x as f32, (base - 1) as f32), (x as f32, (base - height) as f32), '|', edge);
             Self::line(frame, (x as f32 - 2.0, (base - height) as f32), (x as f32 + 2.0, (base - height) as f32), '-', edge);
-            Self::put(frame, x, base - height - 1, if (self.time * 1.1 + x as f32).sin() > 0.0 { '~' } else { '^' }, [121, 186, 73]);
+            Self::put(frame, x, base - height - 1, if (self.time * 1.1 + x as f32).sin() > 0.0 { '~' } else { '^' }, [105, 128, 78]);
         }
 
         // Dim window openings and a broken loading bay.
@@ -341,7 +335,7 @@ impl Fallout {
         let x = (w * 0.91) as i32;
         let y = (h * 0.65) as i32;
         let frame_color = [176, 150, 88];
-        let green = [177, 218, 84];
+        let green = [137, 166, 83];
         Self::line(frame, (x as f32, y as f32 + 5.0), (x as f32, h * 0.88), '|', [65, 60, 45]);
         Self::line(frame, (x as f32 - 6.0, y as f32 - 4.0), (x as f32 + 6.0, y as f32 - 4.0), '-', frame_color);
         Self::line(frame, (x as f32 - 6.0, y as f32 + 5.0), (x as f32 + 6.0, y as f32 + 5.0), '-', frame_color);
@@ -358,28 +352,72 @@ impl Fallout {
             let ridge = self.ridge_y(x as f32).round() as i32;
             for y in ridge.max(0)..self.height as i32 {
                 let depth = (y as f32 / h).clamp(0.0, 1.0);
-                let color = Self::mix([93, 73, 47], [35, 38, 31], ((depth - 0.78) * 5.0).clamp(0.0, 1.0));
+                let shade = ((depth - 0.72) / 0.28).clamp(0.0, 1.0);
+                let base = Self::mix([105, 82, 55], [47, 45, 37], shade);
                 let grit = Self::hash(x as i32, y);
                 let character = if y == ridge {
-                    if x % 9 == 0 { '^' } else { '_' }
-                } else if grit > 0.86 {
+                    if grit > 0.55 { '^' } else { '_' }
+                } else if grit > 0.965 {
                     ':'
-                } else if grit > 0.63 {
+                } else if grit > 0.84 {
                     '.'
-                } else {
-                    ' '
-                };
+                } else if grit > 0.76 && y > (h * 0.88) as i32 {
+                    ','
+                } else { ' ' };
                 if character != ' ' {
-                    Self::put(frame, x as i32, y, character, color);
+                    Self::put(frame, x as i32, y, character,
+                        if y == ridge { [111, 91, 63] } else { base });
                 }
             }
         }
 
-        // A cracked strip of old road disappears into the foreground dust.
-        let road_y = h * 0.93;
-        Self::line(frame, (w * 0.32, road_y), (w * 0.65, road_y - 1.0), '=', [91, 83, 64]);
-        Self::line(frame, (w * 0.43, road_y + 2.0), (w * 0.45, h), '/', [74, 68, 54]);
-        Self::line(frame, (w * 0.57, road_y + 1.0), (w * 0.54, h), '\\', [74, 68, 54]);
+        let road_y = h * 0.925;
+        Self::line(frame, (w * 0.24, road_y), (w * 0.39, road_y - 1.0), '=', [91, 82, 65]);
+        Self::line(frame, (w * 0.39, road_y - 1.0), (w * 0.53, road_y + 1.0), '_', [77, 70, 57]);
+        Self::line(frame, (w * 0.34, road_y + 2.0), (w * 0.31, h), '/', [67, 63, 52]);
+        Self::line(frame, (w * 0.58, road_y + 1.0), (w * 0.61, h), '\\', [67, 63, 52]);
+    }
+
+    fn draw_scrap_and_cracks(&self, frame: &mut Frame) {
+        let w = self.width as f32;
+        let h = self.height as f32;
+        if self.width < 18 || self.height < 12 { return; }
+
+        for index in 0..(self.width / 22).max(2) {
+            let seed = index as i32 * 73 + 19;
+            let x = Self::hash(seed, 7) * (w * 0.82) + w * 0.08;
+            let y = h * (0.90 + Self::hash(seed, 11) * 0.085);
+            let spread = 3.0 + Self::hash(seed, 17) * 5.0;
+            let end_x = (x + spread).min(w - 1.0);
+            let end_y = (y + 2.0 + Self::hash(seed, 23) * 4.0).min(h - 1.0);
+            Self::line(frame, (x, y), (x + spread * 0.35, y + 1.0), '.', [53, 49, 40]);
+            Self::line(frame, (x + spread * 0.35, y + 1.0), (end_x, end_y), '.', [53, 49, 40]);
+            if Self::hash(seed, 29) > 0.45 {
+                Self::line(frame, (x + spread * 0.35, y + 1.0), (x + spread * 0.12, y + 3.0), '.', [53, 49, 40]);
+            }
+        }
+
+        for x in (5..self.width.saturating_sub(5)).step_by(11) {
+            let hash = Self::hash(x as i32, 83);
+            let y = (self.ridge_y(x as f32) + h * (0.105 + hash * 0.075)).round() as i32;
+            if hash > 0.34 {
+                Self::put(frame, x as i32, y, if hash > 0.78 { 'v' } else { '.' }, [91, 77, 58]);
+            }
+        }
+
+        let fence_y = (h * 0.84) as i32;
+        for (x, top) in [((w * 0.38) as i32, (h * 0.76) as i32),
+                         ((w * 0.47) as i32, (h * 0.78) as i32),
+                         ((w * 0.55) as i32, (h * 0.80) as i32)] {
+            Self::line(frame, (x as f32, fence_y as f32), (x as f32, top as f32), '|', [77, 69, 54]);
+        }
+        Self::line(frame, (w * 0.38, h * 0.78), (w * 0.55, h * 0.82), '-', [76, 67, 52]);
+
+        let scrap_x = (w * 0.76) as i32;
+        let scrap_y = (h * 0.91) as i32;
+        Self::line(frame, (scrap_x as f32, scrap_y as f32), (scrap_x as f32 + 7.0, scrap_y as f32 - 2.0), '/', [83, 78, 64]);
+        Self::line(frame, (scrap_x as f32 + 7.0, scrap_y as f32 - 2.0), (scrap_x as f32 + 12.0, scrap_y as f32 + 1.0), '\\', [83, 78, 64]);
+        Self::put(frame, scrap_x + 5, scrap_y - 3, '.', [119, 95, 67]);
     }
 
     fn draw_dust(&mut self, frame: &mut Frame, delta: f32) {
@@ -431,6 +469,7 @@ impl Animation for Fallout {
         self.draw_factory(&mut frame);
         self.draw_dead_tree(&mut frame);
         self.draw_ground(&mut frame);
+        self.draw_scrap_and_cracks(&mut frame);
         self.draw_warning_sign(&mut frame);
         self.draw_dust(&mut frame, delta.max(0.0));
         self.update_glows();

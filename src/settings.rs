@@ -28,6 +28,9 @@ pub struct Settings {
     pub redeemed_codes: BTreeSet<String>,
     pub boosted_spawns_enabled: bool,
     pub starfall_secret_message_enabled: bool,
+    pub matrix_red_digit_enabled: bool,
+    pub singularity_black_hole_enabled: bool,
+    pub train_station_midnight_glitch_enabled: bool,
     pub matrix_hack_unlocked: bool,
     pub matrix_hack_seen: bool,
     pub archive_origin_knowledge_unlocked: bool,
@@ -51,6 +54,11 @@ impl Default for Settings {
             redeemed_codes: BTreeSet::new(),
             boosted_spawns_enabled: false,
             starfall_secret_message_enabled: false,
+            // Matrix's red digit remains a one-time discovery unless re-enabled.
+            matrix_red_digit_enabled: false,
+            // Preserve the existing Singularity and Train Station interactions by default.
+            singularity_black_hole_enabled: true,
+            train_station_midnight_glitch_enabled: true,
             matrix_hack_unlocked: false,
             matrix_hack_seen: false,
             archive_origin_knowledge_unlocked: false,
@@ -179,6 +187,21 @@ fn parse_contents(contents: &str) -> Settings {
                     starfall_setting_seen = true;
                 }
             }
+            "matrix_red_digit_enabled" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.matrix_red_digit_enabled = enabled;
+                }
+            }
+            "singularity_black_hole_enabled" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.singularity_black_hole_enabled = enabled;
+                }
+            }
+            "train_station_midnight_glitch_enabled" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.train_station_midnight_glitch_enabled = enabled;
+                }
+            }
             "matrix_hack_unlocked" => {
                 if let Some(enabled) = parse_bool(value) {
                     settings.matrix_hack_unlocked = enabled;
@@ -268,6 +291,9 @@ fn looks_like_nexus_settings(contents: &str) -> bool {
                 | "discord_rpc_enabled"
                 | "boosted_spawns_enabled"
                 | "starfall_secret_message_enabled"
+                | "matrix_red_digit_enabled"
+                | "singularity_black_hole_enabled"
+                | "train_station_midnight_glitch_enabled"
                 | "matrix_hack_unlocked"
                 | "matrix_hack_seen"
                 | "archive_origin_knowledge_unlocked"
@@ -373,7 +399,7 @@ pub fn save(settings: Settings) {
     }
 
     let mut contents = format!(
-        "volume={:.4}\nui_scale={:.3}\nsfx_enabled={}\ndefault_muffled={}\nalways_on_top={}\nborderless={}\ndiscord_rpc_enabled={}\nboosted_spawns_enabled={}\nstarfall_secret_message_enabled={}\nmatrix_hack_unlocked={}\nmatrix_hack_seen={}\narchive_origin_knowledge_unlocked={}\narchive_cityfall_record_unlocked={}\narchive_hollow_record_unlocked={}\narchive_interruption_record_unlocked={}\narchive_singularity_record_unlocked={}\n",
+        "volume={:.4}\nui_scale={:.3}\nsfx_enabled={}\ndefault_muffled={}\nalways_on_top={}\nborderless={}\ndiscord_rpc_enabled={}\nboosted_spawns_enabled={}\nstarfall_secret_message_enabled={}\nmatrix_red_digit_enabled={}\nsingularity_black_hole_enabled={}\ntrain_station_midnight_glitch_enabled={}\nmatrix_hack_unlocked={}\nmatrix_hack_seen={}\narchive_origin_knowledge_unlocked={}\narchive_cityfall_record_unlocked={}\narchive_hollow_record_unlocked={}\narchive_interruption_record_unlocked={}\narchive_singularity_record_unlocked={}\n",
         settings.volume.clamp(0.0, 1.0),
         settings.ui_scale.clamp(0.70, 1.15),
         settings.sfx_enabled,
@@ -383,6 +409,9 @@ pub fn save(settings: Settings) {
         settings.discord_rpc_enabled,
         settings.boosted_spawns_enabled && settings.has_redeemed_code(KEY_MODE_CODE),
         settings.starfall_secret_message_enabled && settings.has_redeemed_code(KEY_MODE_CODE),
+        settings.matrix_red_digit_enabled && settings.matrix_hack_unlocked,
+        settings.singularity_black_hole_enabled && settings.archive_singularity_record_unlocked,
+        settings.train_station_midnight_glitch_enabled && settings.archive_interruption_record_unlocked,
         settings.matrix_hack_unlocked,
         settings.matrix_hack_seen && settings.matrix_hack_unlocked,
         settings.archive_origin_knowledge_unlocked,
@@ -502,6 +531,24 @@ pub fn set_starfall_secret_message_enabled(enabled: bool) {
     let mut settings = load();
     settings.starfall_secret_message_enabled =
         enabled && settings.has_redeemed_code(KEY_MODE_CODE);
+    save(settings);
+}
+
+pub fn set_matrix_red_digit_enabled(enabled: bool) {
+    let mut settings = load();
+    settings.matrix_red_digit_enabled = enabled && settings.matrix_hack_unlocked;
+    save(settings);
+}
+
+pub fn set_singularity_black_hole_enabled(enabled: bool) {
+    let mut settings = load();
+    settings.singularity_black_hole_enabled = enabled && settings.archive_singularity_record_unlocked;
+    save(settings);
+}
+
+pub fn set_train_station_midnight_glitch_enabled(enabled: bool) {
+    let mut settings = load();
+    settings.train_station_midnight_glitch_enabled = enabled && settings.archive_interruption_record_unlocked;
     save(settings);
 }
 

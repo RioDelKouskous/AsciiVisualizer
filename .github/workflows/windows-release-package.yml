@@ -30,6 +30,30 @@ jobs:
         with:
           targets: x86_64-pc-windows-msvc
 
+      - name: Validate release and application versions
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $toml = Get-Content -LiteralPath 'Cargo.toml' -Raw
+          $packageMatch = [regex]::Match($toml, '(?m)^version\\s*=\\s*"([^"]+)"')
+          $tagMatch = [regex]::Match($env:RELEASE_TAG, '(\\d+\\.\\d+(?:\\.\\d+)?)')
+
+          if (!$packageMatch.Success -or !$tagMatch.Success) {
+            throw 'Could not determine the Cargo package version or release tag version.'
+          }
+
+          $packageVersion = $packageMatch.Groups[1].Value
+          $releaseVersion = $tagMatch.Groups[1].Value
+          if (($releaseVersion.Split('.')).Length -eq 2) {
+            $releaseVersion += '.0'
+          }
+
+          if ($packageVersion -ne $releaseVersion) {
+            throw "Cargo.toml is version $packageVersion, but release tag $env:RELEASE_TAG represents $releaseVersion. Update the package version before publishing."
+          }
+
       - name: Build NEXUS
         run: cargo build --release --target x86_64-pc-windows-msvc
 

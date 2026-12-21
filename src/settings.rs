@@ -1,3 +1,11 @@
+#[cfg(target_os = "android")]
+static ANDROID_USER_DATA_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+#[cfg(target_os = "android")]
+pub fn set_android_user_data_dir(path: PathBuf) {
+    let _ = ANDROID_USER_DATA_DIR.set(path.join("NEXUS"));
+}
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
@@ -82,6 +90,10 @@ impl Settings {
 /// On Windows this is under AppData, never the current directory or the
 /// executable folder. On Linux/macOS it uses the standard user config path.
 pub fn user_data_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "android")]
+    if let Some(path) = ANDROID_USER_DATA_DIR.get() {
+        return Some(path.clone());
+    }
     fn absolute_env_path(name: &str) -> Option<PathBuf> {
         let path = PathBuf::from(std::env::var_os(name)?);
         path.is_absolute().then_some(path)

@@ -1647,6 +1647,10 @@ fn show_vault_page(ctx: &egui::Context, screen: egui::Rect, _time: f32) -> bool 
         data.get_temp::<f64>(egui::Id::new("nexus_vault_failure_started"))
             .unwrap_or(-10.0)
     });
+    let mut end_alarm_started_at = ctx.data(|data| {
+        data.get_temp::<f64>(egui::Id::new("nexus_vault_end_alarm_started"))
+            .unwrap_or(-10.0)
+    });
 
     let success_elapsed = (now - success_started_at).max(0.0) as f32;
     let failure_elapsed = (now - failure_started_at).max(0.0) as f32;
@@ -1820,7 +1824,7 @@ fn show_vault_page(ctx: &egui::Context, screen: egui::Rect, _time: f32) -> bool 
                                     .font(egui::FontId::monospace(13.0))
                                     .horizontal_align(egui::Align::Center)
                                     .hint_text("TYPE THE RECOVERED KEY")
-                                    .char_limit(64)
+                                    .char_limit(160)
                                     .frame(false),
                             )
                         }).inner;
@@ -1869,6 +1873,22 @@ fn show_vault_page(ctx: &egui::Context, screen: egui::Rect, _time: f32) -> bool 
                                     feedback_success = true;
                                     success_started_at = now;
                                     failure_started_at = -10.0;
+                                    code.clear();
+                                }
+                                crate::settings::VaultRedeemResult::EndSequenceUnlocked => {
+                                    feedback = "THE BUTTON HAS APPEARED IN CITYFALL.".to_owned();
+                                    feedback_success = true;
+                                    success_started_at = now;
+                                    failure_started_at = -10.0;
+                                    end_alarm_started_at = now;
+                                    code.clear();
+                                }
+                                crate::settings::VaultRedeemResult::EndSequenceAlreadyUnlocked => {
+                                    feedback = "THE BUTTON IS STILL WAITING IN CITYFALL.".to_owned();
+                                    feedback_success = true;
+                                    success_started_at = now;
+                                    failure_started_at = -10.0;
+                                    end_alarm_started_at = now;
                                     code.clear();
                                 }
                                 crate::settings::VaultRedeemResult::Invalid => {
@@ -1979,7 +1999,38 @@ fn show_vault_page(ctx: &egui::Context, screen: egui::Rect, _time: f32) -> bool 
         data.insert_temp(egui::Id::new("nexus_vault_feedback_until"), feedback_until);
         data.insert_temp(egui::Id::new("nexus_vault_success_started"), success_started_at);
         data.insert_temp(egui::Id::new("nexus_vault_failure_started"), failure_started_at);
+        data.insert_temp(egui::Id::new("nexus_vault_end_alarm_started"), end_alarm_started_at);
     });
+
+    let alarm_elapsed = (now - end_alarm_started_at).max(0.0) as f32;
+    if alarm_elapsed < 3.25 {
+        let pulse = (alarm_elapsed * 8.2).sin().abs();
+        let alarm = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Tooltip,
+            egui::Id::new("nexus_vault_end_alarm_overlay"),
+        ));
+        alarm.rect_filled(
+            screen,
+            0.0,
+            egui::Color32::from_rgba_unmultiplied(150, 8, 24, (18.0 + pulse * 34.0) as u8),
+        );
+        if pulse > 0.56 {
+            alarm.rect_filled(
+                screen,
+                0.0,
+                egui::Color32::from_rgba_unmultiplied(225, 15, 35, (pulse * 38.0) as u8),
+            );
+        }
+        let title_alpha = ((1.0 - (alarm_elapsed / 3.25)).clamp(0.0, 1.0) * 230.0) as u8;
+        alarm.text(
+            screen.center(),
+            egui::Align2::CENTER_CENTER,
+            "THE BUTTON HAS APPEARED",
+            egui::FontId::monospace(if screen.width() < 500.0 { 11.0 } else { 15.0 }),
+            egui::Color32::from_rgba_unmultiplied(255, 207, 211, title_alpha),
+        );
+        ctx.request_repaint_after(std::time::Duration::from_millis(16));
+    }
 
     if success_active || failure_active || now < feedback_until {
         ctx.request_repaint_after(std::time::Duration::from_millis(16));

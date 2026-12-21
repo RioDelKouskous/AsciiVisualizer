@@ -151,7 +151,7 @@ impl Flood {
 
     fn create_particles(&mut self) {
         self.spores.clear();
-        for index in 0..34 {
+        for index in 0..88 {
             let seed = Self::hash(index * 17 + 3, 91);
             let seed_b = Self::hash(index * 29 + 11, 37);
             self.spores.push(Spore {
@@ -165,7 +165,7 @@ impl Flood {
         }
 
         self.crawlers.clear();
-        for index in 0..13 {
+        for index in 0..21 {
             let seed = Self::hash(index * 23 + 5, 151);
             self.crawlers.push(Crawler {
                 path: (index % 5) as u8,
@@ -424,6 +424,198 @@ impl Flood {
         }
     }
 
+    fn draw_ceiling_growth(&self, frame: &mut Frame) {
+        let w = self.width as f32;
+        let h = self.height as f32;
+        let pulse = self.heartbeat();
+
+        // The ceiling is no longer bare metal: broad sheets of tissue overlap
+        // above the doorway, forming a low, uneven canopy.
+        let ceiling_colonies = [
+            (0.12_f32, 0.145_f32, 0.105_f32, 0.11_f32),
+            (0.31, 0.155, 0.12, 0.095),
+            (0.53, 0.115, 0.13, 0.10),
+            (0.76, 0.16, 0.12, 0.11),
+            (0.94, 0.20, 0.10, 0.12),
+        ];
+        for (index, (x, y, rx, ry)) in ceiling_colonies.into_iter().enumerate() {
+            self.draw_growth_cluster(
+                frame,
+                w * x,
+                h * y,
+                w * rx,
+                h * ry,
+                pulse * 0.10,
+                180 + index as i32 * 13,
+            );
+        }
+
+        // Thin cords web the gaps between the larger ceiling masses.
+        for index in 0..9 {
+            let t = index as f32 / 8.0;
+            let x = w * (0.035 + t * 0.93);
+            let sag = h * (0.075 + (index % 3) as f32 * 0.022);
+            let sway = (self.time * 0.23 + index as f32 * 1.4).sin() * w * 0.012;
+            let start = (x - w * 0.055, h * 0.105);
+            let middle = (x + sway, h * 0.105 + sag);
+            let end = (x + w * 0.045 + sway, h * 0.105);
+            Self::line(frame, start, middle, '~', [54, 68, 42]);
+            Self::line(frame, middle, end, '▒', [40, 54, 35]);
+            if index % 2 == 0 {
+                Self::put(frame, middle.0.round() as i32, middle.1.round() as i32, 'o', [99, 98, 56]);
+            }
+        }
+    }
+
+    fn draw_hanging_sacs(&self, frame: &mut Frame) {
+        let w = self.width as f32;
+        let h = self.height as f32;
+        let pulse = self.heartbeat();
+
+        // Immature growths hang at different depths from the ceiling and walls.
+        let sacs = [
+            (0.235_f32, 0.315_f32, 0.030_f32, 0.062_f32),
+            (0.405, 0.265, 0.023, 0.050),
+            (0.585, 0.335, 0.026, 0.057),
+            (0.925, 0.405, 0.031, 0.066),
+            (0.055, 0.565, 0.026, 0.058),
+            (0.865, 0.205, 0.022, 0.047),
+        ];
+
+        for (index, (x, y, rx, ry)) in sacs.into_iter().enumerate() {
+            let cx = w * x;
+            let cy = h * y;
+            let sway = (self.time * 0.29 + index as f32 * 1.8).sin() * w * 0.004;
+            let top = (cx + sway, h * 0.13);
+            let neck = (cx + sway * 0.6, cy - h * ry * 0.68);
+            Self::line(frame, top, neck, '|', [55, 69, 40]);
+            Self::line(frame, (top.0 - 1.0, top.1), (neck.0 - 1.0, neck.1), ':', [86, 82, 48]);
+
+            let local_pulse = (pulse * (0.65 + (index % 3) as f32 * 0.12)).clamp(0.0, 1.0);
+            self.draw_growth_cluster(
+                frame,
+                cx + sway,
+                cy,
+                w * rx * (1.0 + local_pulse * 0.04),
+                h * ry * (1.0 + local_pulse * 0.07),
+                local_pulse * 0.25,
+                240 + index as i32 * 7,
+            );
+            Self::ellipse(
+                frame,
+                cx + sway,
+                cy,
+                w * rx * 0.72,
+                h * ry * 0.72,
+                'o',
+                [75, 79, 45],
+            );
+            Self::put(
+                frame,
+                (cx + sway).round() as i32,
+                (cy + h * ry * 0.18).round() as i32,
+                if index % 2 == 0 { '·' } else { 'o' },
+                [115, 108, 62],
+            );
+        }
+    }
+
+    fn draw_crossing_tendrils(&self, frame: &mut Frame) {
+        let w = self.width as f32;
+        let h = self.height as f32;
+        let sway = (self.time * 0.19).sin() * w * 0.012;
+
+        // Rooted cords reach out from the side walls and cross the passage.
+        // They are deliberately uneven, leaving only broken glimpses of the
+        // doorway beyond them.
+        let tendrils = [
+            ((0.015_f32, 0.30_f32), (0.40_f32, 0.415_f32), (0.55_f32, 0.51_f32)),
+            ((0.985, 0.24), (0.73, 0.32), (0.58, 0.39)),
+            ((0.015, 0.66), (0.28, 0.57), (0.43, 0.53)),
+            ((0.985, 0.59), (0.79, 0.55), (0.65, 0.62)),
+            ((0.22, 0.99), (0.34, 0.82), (0.48, 0.72)),
+            ((0.80, 0.99), (0.72, 0.82), (0.61, 0.73)),
+        ];
+
+        for (index, (start, bend, end)) in tendrils.into_iter().enumerate() {
+            let p0 = (w * start.0, h * start.1);
+            let p1 = (w * bend.0 + sway * (index as f32 * 0.15), h * bend.1);
+            let p2 = (w * end.0 + sway * 0.5, h * end.1);
+            let color = if index % 2 == 0 { [58, 73, 41] } else { [75, 69, 43] };
+            Self::line(frame, p0, p1, if index % 2 == 0 { '▒' } else { '~' }, color);
+            Self::line(frame, p1, p2, if index % 2 == 0 { '\\' } else { '/' }, [38, 55, 35]);
+
+            // Fine offshoots give the cords a branching, root-like silhouette.
+            let branch_a = (p1.0 + w * 0.045, p1.1 - h * 0.075);
+            let branch_b = (p1.0 - w * 0.025, p1.1 + h * 0.055);
+            Self::line(frame, p1, branch_a, '/', [68, 70, 42]);
+            Self::line(frame, p1, branch_b, '\\', [45, 59, 36]);
+        }
+    }
+
+    fn draw_foreground_overgrowth(&self, frame: &mut Frame) {
+        let w = self.width as f32;
+        let h = self.height as f32;
+        let pulse = self.heartbeat();
+
+        // Large close-up lobes intrude from the bottom corners, creating a
+        // sense that the viewer is already standing inside the colony.
+        let foreground = [
+            (0.035_f32, 0.965_f32, 0.105_f32, 0.105_f32),
+            (0.20, 0.985, 0.105, 0.075),
+            (0.48, 0.975, 0.16, 0.095),
+            (0.79, 0.985, 0.12, 0.085),
+            (0.97, 0.95, 0.11, 0.13),
+        ];
+        for (index, (x, y, rx, ry)) in foreground.into_iter().enumerate() {
+            self.draw_growth_cluster(
+                frame,
+                w * x,
+                h * y,
+                w * rx,
+                h * ry,
+                pulse * 0.18,
+                310 + index as i32 * 19,
+            );
+        }
+
+        // A tangled network of low, wet-looking cords runs between the mats.
+        for index in 0..12 {
+            let x = w * (0.015 + index as f32 * 0.082);
+            let y = h * (0.905 + (index % 3) as f32 * 0.022);
+            let bend = (
+                x + w * (0.025 + (index % 2) as f32 * 0.018),
+                y - h * (0.025 + (index % 4) as f32 * 0.009),
+            );
+            let end = (bend.0 + w * 0.045, bend.1 + h * 0.012);
+            Self::line(frame, (x, y), bend, '~', [64, 77, 43]);
+            Self::line(frame, bend, end, if index % 2 == 0 { ':' } else { '.' }, [91, 87, 50]);
+        }
+    }
+
+    fn draw_airborne_haze(&self, frame: &mut Frame) {
+        let w = self.width as f32;
+        let h = self.height as f32;
+
+        // Suspended organic dust drifts in loose, overlapping banks. The
+        // darkness stays readable, but the open centre no longer feels sterile.
+        for band in 0..7 {
+            let center_y = h * (0.29 + band as f32 * 0.062)
+                + (self.time * (0.10 + band as f32 * 0.013) + band as f32).sin() * h * 0.018;
+            let drift = self.time * (0.55 + band as f32 * 0.09) + band as f32 * 8.3;
+            for step in 0..(self.width * 3 / 4) {
+                let x = (drift * 7.0 + step as f32 * 1.37).rem_euclid(w);
+                let noise = Self::hash01((x * 3.0) as i32 + band * 31, band * 19 + step as i32);
+                if noise > 0.72 {
+                    let y = center_y + (noise - 0.72) * h * 0.25;
+                    let glyph = if noise > 0.93 { ':' } else { '.' };
+                    let color = if noise > 0.93 { [60, 71, 43] } else { [33, 48, 34] };
+                    Self::put(frame, x.round() as i32, y.round() as i32, glyph, color);
+                }
+            }
+        }
+    }
+
     fn draw_wall_colonies(&self, frame: &mut Frame) {
         let w = self.width as f32;
         let h = self.height as f32;
@@ -623,11 +815,14 @@ impl Flood {
             let phase = self.time * crawler.speed + crawler.phase;
             let travel = 0.5 + 0.5 * phase.sin();
             let (x, y) = match crawler.path {
-                0 => (w * (0.10 + travel * 0.78), h * 0.805),
-                1 => (w * (0.16 + travel * 0.68), h * 0.925),
-                2 => (w * 0.105, h * (0.29 + travel * 0.43)),
-                3 => (w * 0.895, h * (0.25 + travel * 0.48)),
-                _ => (w * (0.19 + travel * 0.62), h * 0.175),
+                0 => (w * (0.06 + travel * 0.86), h * 0.805),
+                1 => (w * (0.08 + travel * 0.83), h * 0.925),
+                2 => (w * 0.105, h * (0.22 + travel * 0.61)),
+                3 => (w * 0.895, h * (0.18 + travel * 0.66)),
+                4 => (w * (0.08 + travel * 0.84), h * 0.175),
+                5 => (w * (0.18 + travel * 0.63), h * (0.36 + (phase * 2.0).sin() * 0.08)),
+                6 => (w * (0.79 - travel * 0.62), h * (0.62 + (phase * 1.7).sin() * 0.05)),
+                _ => (w * (0.30 + travel * 0.38), h * (0.48 + (phase * 1.3).sin() * 0.07)),
             };
             self.draw_crawler(frame, x, y, phase, crawler.scale);
         }
@@ -696,13 +891,18 @@ impl Animation for Flood {
         }
 
         self.draw_backdrop(&mut frame);
+        self.draw_ceiling_growth(&mut frame);
         self.draw_organic_tendrils(&mut frame);
         self.draw_membrane_sheets(&mut frame);
         self.draw_wall_colonies(&mut frame);
+        self.draw_hanging_sacs(&mut frame);
+        self.draw_crossing_tendrils(&mut frame);
         self.draw_heartbeat_node(&mut frame);
         self.draw_floor_growth(&mut frame);
+        self.draw_foreground_overgrowth(&mut frame);
         self.draw_slime_drips(&mut frame);
         self.draw_spores(&mut frame);
+        self.draw_airborne_haze(&mut frame);
         self.draw_crawlers(&mut frame);
         self.update_glows();
         frame

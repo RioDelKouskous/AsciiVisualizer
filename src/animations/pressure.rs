@@ -424,12 +424,20 @@ impl Pressure {
         let mut depths = Vec::with_capacity(vertices.len());
 
         for [x, y, z] in vertices {
+            // Rotate the crystal around the screen-horizontal X axis.
+            // X remains fixed; the vertical Y and depth Z coordinates orbit
+            // each other. A Y-axis rotation would leave its vertical silhouette
+            // unchanged and turn the shard around its own upright length.
             let rotated_y = y * cos_x - z * sin_x;
-            let depth = y * sin_x + z * cos_x;
-            // A restrained perspective term keeps the front facets readable.
-            let perspective = 1.0 / (1.0 + depth * 0.075);
-            projected.push((cx + x * gem_width * perspective, cy + rotated_y * gem_height * perspective));
-            depths.push(depth);
+            let rotated_z = y * sin_x + z * cos_x;
+
+            // Perspective uses the transformed Z depth, not the original axis.
+            let perspective = 1.0 / (1.0 + rotated_z * 0.075);
+            projected.push((
+                cx + x * gem_width * perspective,
+                cy + rotated_y * gem_height * perspective,
+            ));
+            depths.push(rotated_z);
         }
 
         // Faces are painter-sorted back to front so the turning crystal has

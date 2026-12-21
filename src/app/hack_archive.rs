@@ -679,9 +679,9 @@ const SINGULARITY_DOSSIER_SECTIONS: [(&str, [&str; 3]); 6] = [
     (
         "06  /  THE REMAINING TRACE",
         [
-            "A final marker survived the compression, embedded among the recovered records.",
-            "It does not point outward to another environment. It points back into the archive itself.",
-            "The next location remains unresolved until the fragments are read together.",
+            "The vault key was “TheEndHasArrived”.",
+            "The Matrix corrupted its language, not its meaning.",
+            "What remains is written in binary.",
         ],
     ),
 ];

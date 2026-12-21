@@ -37,9 +37,9 @@ impl Cloudspire {
                 // High, distant cloud shelf. It begins just below the tower's crown,
                 // so the building appears to emerge from the cloud sea.
                 CloudBand {
-                    base: 0.515,
-                    amplitude: 0.050,
-                    thickness: 0.205,
+                    base: 0.625,
+                    amplitude: 0.038,
+                    thickness: 0.155,
                     speed: 0.016,
                     phase: 0.7,
                     drift: 0.48,
@@ -48,9 +48,9 @@ impl Cloudspire {
                 },
                 // Middle layer moves independently and adds depth around the shaft.
                 CloudBand {
-                    base: 0.625,
-                    amplitude: 0.058,
-                    thickness: 0.255,
+                    base: 0.735,
+                    amplitude: 0.044,
+                    thickness: 0.190,
                     speed: 0.027,
                     phase: 2.4,
                     drift: -0.78,
@@ -59,9 +59,9 @@ impl Cloudspire {
                 },
                 // Near cloud deck: broad, dense and softly illuminated.
                 CloudBand {
-                    base: 0.735,
-                    amplitude: 0.047,
-                    thickness: 0.300,
+                    base: 0.835,
+                    amplitude: 0.040,
+                    thickness: 0.235,
                     speed: 0.038,
                     phase: 4.1,
                     drift: 1.02,
@@ -70,9 +70,9 @@ impl Cloudspire {
                 },
                 // Foreground vapor fills the bottom edge and gives a strong sense of height.
                 CloudBand {
-                    base: 0.845,
-                    amplitude: 0.036,
-                    thickness: 0.330,
+                    base: 0.925,
+                    amplitude: 0.032,
+                    thickness: 0.285,
                     speed: 0.050,
                     phase: 5.3,
                     drift: -1.16,
@@ -250,8 +250,8 @@ impl Cloudspire {
             let xf = x as f32;
             let wave = (xf * 0.052 + self.time * 0.15).sin() * 2.0
                 + (xf * 0.021 - self.time * 0.10).sin() * 2.6;
-            let ridge = h * 0.525 + wave;
-            let max_y = (h * 0.84).min(h) as i32;
+            let ridge = h * 0.625 + wave;
+            let max_y = (h * 0.94).min(h) as i32;
             for y in ridge.floor() as i32..max_y {
                 let depth = (y as f32 - ridge) / (h * 0.285).max(1.0);
                 if depth < 0.0 {
@@ -280,12 +280,12 @@ impl Cloudspire {
 
         // Separate cloud crowns add dimensionality around the tower's silhouette.
         let clouds = [
-            (0.04, 0.585, 0.19, 0.115, 0.2),
-            (0.20, 0.555, 0.17, 0.100, 1.7),
-            (0.37, 0.605, 0.15, 0.090, 2.8),
-            (0.68, 0.590, 0.17, 0.100, 3.4),
-            (0.84, 0.555, 0.18, 0.110, 2.3),
-            (0.99, 0.605, 0.17, 0.105, 0.9),
+            (0.04, 0.655, 0.19, 0.105, 0.2),
+            (0.20, 0.635, 0.17, 0.095, 1.7),
+            (0.37, 0.675, 0.15, 0.090, 2.8),
+            (0.68, 0.665, 0.17, 0.100, 3.4),
+            (0.84, 0.635, 0.18, 0.105, 2.3),
+            (0.99, 0.675, 0.17, 0.100, 0.9),
         ];
         for (x, y, rx, ry, phase) in clouds {
             self.draw_cloud_blob(
@@ -588,10 +588,10 @@ impl Cloudspire {
         // inner edges nearly meet around the lower shaft, framing the crown
         // while making the building feel embedded in the cloud sea.
         let side_banks = [
-            (0.115, 0.525, 0.275, 0.155, 0.0),
-            (0.885, 0.545, 0.275, 0.165, 1.8),
-            (0.205, 0.675, 0.315, 0.175, 2.5),
-            (0.795, 0.685, 0.315, 0.180, 4.2),
+            (0.075, 0.665, 0.255, 0.135, 0.0),
+            (0.925, 0.675, 0.255, 0.140, 1.8),
+            (0.155, 0.785, 0.295, 0.155, 2.5),
+            (0.845, 0.795, 0.295, 0.160, 4.2),
         ];
         for (x, y, rx, ry, phase) in side_banks {
             let drift_x = (self.time * 0.16 + phase).sin() * w * 0.012;
@@ -625,7 +625,7 @@ impl Cloudspire {
 
         // A broad foreground swell closes the bottom of the view like a sea of vapor.
         let foreground_x = w * 0.50 + (self.time * 0.09).sin() * w * 0.014;
-        let foreground_y = h * 0.885 + (self.time * 0.11).cos() * h * 0.012;
+        let foreground_y = h * 0.925 + (self.time * 0.11).cos() * h * 0.010;
         self.draw_cloud_blob(
             frame,
             foreground_x,
@@ -642,15 +642,15 @@ impl Cloudspire {
         let h = self.height as f32;
         // Individual near-field puffs sweep across the front of the building.
         let puffs = [
-            (0.015, 0.555, 0.19, 0.115, 0.0),
-            (0.20, 0.605, 0.18, 0.115, 1.4),
-            (0.39, 0.665, 0.16, 0.105, 2.6),
-            (0.62, 0.650, 0.17, 0.110, 3.2),
-            (0.82, 0.600, 0.19, 0.120, 3.9),
-            (0.99, 0.565, 0.20, 0.120, 5.0),
-            (0.12, 0.795, 0.22, 0.145, 5.8),
-            (0.48, 0.835, 0.23, 0.155, 1.1),
-            (0.88, 0.785, 0.23, 0.150, 2.1),
+            (0.015, 0.635, 0.18, 0.105, 0.0),
+            (0.20, 0.675, 0.17, 0.105, 1.4),
+            (0.39, 0.735, 0.15, 0.100, 2.6),
+            (0.62, 0.720, 0.16, 0.105, 3.2),
+            (0.82, 0.670, 0.18, 0.110, 3.9),
+            (0.99, 0.645, 0.19, 0.110, 5.0),
+            (0.12, 0.835, 0.21, 0.135, 5.8),
+            (0.48, 0.875, 0.22, 0.140, 1.1),
+            (0.88, 0.825, 0.21, 0.140, 2.1),
         ];
         for (x, y, rx, ry, phase) in puffs {
             let drift = (self.time * 0.19 + phase).sin() * w * 0.012;
@@ -669,7 +669,7 @@ impl Cloudspire {
         for strand in 0..7 {
             let start = (self.time * (0.55 + strand as f32 * 0.10) + strand as f32 * 0.31)
                 .rem_euclid(w + w * 0.22);
-            let y = h * (0.485 + strand as f32 * 0.030)
+            let y = h * (0.555 + strand as f32 * 0.030)
                 + (self.time * 0.32 + strand as f32).sin() * 1.3;
             for step in 0..(w * 0.20).max(4.0) as usize {
                 let x = start + step as f32 - w * 0.10;
@@ -709,8 +709,8 @@ impl Cloudspire {
         });
         self.glows.push(Glow {
             x: w * 0.50,
-            y: h * 0.68,
-            radius: (w * 0.36).max(14.0),
+            y: h * 0.79,
+            radius: (w * 0.33).max(14.0),
             color: [177, 220, 239],
             intensity: 0.115,
         });

@@ -37,8 +37,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $toml = Get-Content -LiteralPath 'Cargo.toml' -Raw
-          $packageMatch = [regex]::Match($toml, '(?m)^version\\s*=\\s*"([^"]+)"')
-          $tagMatch = [regex]::Match($env:RELEASE_TAG, '(\\d+\\.\\d+(?:\\.\\d+)?)')
+          $packageMatch = [regex]::Match($toml, '(?m)^version\s*=\s*"([^"]+)"')
+          $tagMatch = [regex]::Match($env:RELEASE_TAG, '(\d+\\.\d+(?:\\.\d+)?)')
 
           if (!$packageMatch.Success -or !$tagMatch.Success) {
             throw 'Could not determine the Cargo package version or release tag version.'

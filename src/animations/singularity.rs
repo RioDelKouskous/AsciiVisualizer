@@ -20,6 +20,7 @@ pub struct Singularity {
     anomaly_angle: f32,
 
     // The trigger is deliberately limited to a small area at the exact centre.
+    interaction_enabled: bool,
     center_hold_qualifying: bool,
     center_hold_time: f32,
     collapse_active: bool,
@@ -35,6 +36,7 @@ impl Singularity {
 
     pub fn new(width: usize, height: usize) -> Self {
         let mut rng = rand::rng();
+        let settings = crate::settings::load();
         let mut singularity = Self {
             width,
             height,
@@ -42,6 +44,8 @@ impl Singularity {
             stars: Vec::new(),
             glows: Vec::new(),
             anomaly_angle: rng.random_range(0.0_f32..std::f32::consts::TAU),
+            interaction_enabled: !settings.archive_singularity_record_unlocked
+                || settings.singularity_black_hole_enabled,
             center_hold_qualifying: false,
             center_hold_time: 0.0,
             collapse_active: false,
@@ -413,6 +417,10 @@ impl Default for Singularity {
 impl Animation for Singularity {
     fn handle_interaction(&mut self, input: Interaction) {
         self.center_hold_qualifying = false;
+        if !self.interaction_enabled {
+            self.center_hold_time = 0.0;
+            return;
+        }
         if self.collapse_active || self.exit_request_sent || !input.primary_down {
             return;
         }

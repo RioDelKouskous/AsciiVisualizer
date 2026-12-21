@@ -30,6 +30,15 @@ pub enum MenuAction {
     Launch(AnimationKind),
     Open2048,
     OpenHackArchive,
+    StartEndSequence,
+}
+
+#[derive(Clone, Copy)]
+enum AnimationCardAction {
+    Launch(AnimationKind),
+    OpenEndPrompt,
+    CancelEndPrompt,
+    ConfirmEndSequence,
 }
 
 pub fn show(
@@ -79,11 +88,44 @@ pub fn show(
         data.get_temp::<bool>(egui::Id::new("nexus_vault_open"))
             .unwrap_or(false)
     });
+    let mut end_prompt_open = ctx.data(|data| {
+        data.get_temp::<bool>(egui::Id::new("nexus_end_prompt_open"))
+            .unwrap_or(false)
+    });
+    let mut end_prompt_closing_at = ctx.data(|data| {
+        data.get_temp::<f64>(egui::Id::new("nexus_end_prompt_closing_at"))
+            .unwrap_or(-10.0)
+    });
+    let mut end_prompt_confirmed_at = ctx.data(|data| {
+        data.get_temp::<f64>(egui::Id::new("nexus_end_prompt_confirmed_at"))
+            .unwrap_or(-10.0)
+    });
+    let end_button_unlocked = crate::settings::load().end_button_available();
     let mut filter_anchor: Option<egui::Rect> = None;
 
     let mut requested_page: Option<(usize, f32)> = None;
     let mut query_changed = false;
     let mut selected = None;
+
+    let closing_elapsed = (time as f64 - end_prompt_closing_at).max(0.0) as f32;
+    let confirmed_elapsed = (time as f64 - end_prompt_confirmed_at).max(0.0) as f32;
+    if end_prompt_open && end_prompt_closing_at >= 0.0 && closing_elapsed >= 0.26 {
+        end_prompt_open = false;
+        end_prompt_closing_at = -10.0;
+    }
+    let end_prompt_opacity = if end_prompt_closing_at >= 0.0 {
+        (1.0 - closing_elapsed / 0.26).clamp(0.0, 1.0)
+    } else if end_prompt_confirmed_at >= 0.0 {
+        (1.0 - confirmed_elapsed / 0.30).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    if end_prompt_open && end_prompt_confirmed_at >= 0.0 && confirmed_elapsed >= 0.30 {
+        selected = Some(MenuAction::StartEndSequence);
+        end_prompt_open = false;
+        end_prompt_confirmed_at = -10.0;
+        end_prompt_closing_at = -10.0;
+    }
 
     let screen = ui.max_rect();
     #[cfg(target_os = "android")]
@@ -490,7 +532,7 @@ pub fn show(
                         for slot in 0..page_size {
                             if let Some(kind) = visible_kinds.get(slot) {
                                 let index = start + slot;
-                                if let Some(result) = animation_card(
+                                if let Some(action) = animation_card(
                                     ui,
                                     *kind,
                                     index,
@@ -501,8 +543,27 @@ pub fn show(
                                     card_offset,
                                     !page_is_animating,
                                     audio.as_deref_mut(),
+                                    end_button_unlocked,
+                                    end_prompt_open,
+                                    end_prompt_opacity,
+                                    end_prompt_closing_at < 0.0 && end_prompt_confirmed_at < 0.0,
                                 ) {
-                                    selected = Some(MenuAction::Launch(result));
+                                    match action {
+                                        AnimationCardAction::Launch(result) => {
+                                            selected = Some(MenuAction::Launch(result));
+                                        }
+                                        AnimationCardAction::OpenEndPrompt => {
+                                            end_prompt_open = true;
+                                            end_prompt_closing_at = -10.0;
+                                            end_prompt_confirmed_at = -10.0;
+                                        }
+                                        AnimationCardAction::CancelEndPrompt => {
+                                            end_prompt_closing_at = time as f64;
+                                        }
+                                        AnimationCardAction::ConfirmEndSequence => {
+                                            end_prompt_confirmed_at = time as f64;
+                                        }
+                                    }
                                 }
                             } else {
                                 let (empty_rect, _) = ui.allocate_exact_size(
@@ -1419,6 +1480,9 @@ pub fn show(
         data.insert_temp(egui::Id::new("nexus_library_filter_open"), filter_open);
         data.insert_temp(egui::Id::new("nexus_library_filter_search"), filter_search);
         data.insert_temp(egui::Id::new("nexus_vault_open"), vault_open);
+        data.insert_temp(egui::Id::new("nexus_end_prompt_open"), end_prompt_open);
+        data.insert_temp(egui::Id::new("nexus_end_prompt_closing_at"), end_prompt_closing_at);
+        data.insert_temp(egui::Id::new("nexus_end_prompt_confirmed_at"), end_prompt_confirmed_at);
     });
 
     show_matrix_access_denied_popup(&ctx, screen, time);
@@ -3151,7 +3215,11 @@ fn animation_card(
     horizontal_offset: f32,
     interactive: bool,
     mut audio: Option<&mut AudioEngine>,
-) -> Option<AnimationKind> {
+    end_button_unlocked: bool,
+    end_prompt_open: bool,
+    end_prompt_opacity: f32,
+    end_prompt_interactive: bool,
+) -> Option<AnimationCardAction> {
     let size = egui::vec2(width, height);
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
     let compact = height < CARD_HEIGHT;
@@ -3159,6 +3227,11 @@ fn animation_card(
     let ctx = ui.ctx().clone();
     let opacity = opacity.clamp(0.0, 1.0);
     let palette = palette_for(kind);
+    let end_feature_visible = kind == AnimationKind::Cityfall && end_button_unlocked;
+    let end_button_rect = egui::Rect::from_center_size(
+        egui::pos2(rect.right() - 52.0, rect.top() + 82.0 + (time * 2.4).sin() * 1.7),
+        egui::vec2(78.0, 25.0),
+    );
 
     // Keep the muffled hit target distinct from the card's launch targets.
     let control_rect = egui::Rect::from_min_size(
@@ -3168,16 +3241,17 @@ fn animation_card(
         ),
         egui::vec2(101.0, if compact { 18.0 } else { 20.0 }),
     );
+    let top_launch_right = if end_feature_visible { end_button_rect.left() - 4.0 } else { rect.right() };
     let top_launch_rect = egui::Rect::from_min_max(
         rect.min,
-        egui::pos2(rect.right(), control_rect.top() - 3.0),
+        egui::pos2(top_launch_right, control_rect.top() - 3.0),
     );
     let lower_left_launch_rect = egui::Rect::from_min_max(
         egui::pos2(rect.left(), control_rect.top() - 3.0),
         egui::pos2(control_rect.left() - 3.0, rect.bottom()),
     );
 
-    let launch_sense = if interactive { egui::Sense::click() } else { egui::Sense::hover() };
+    let launch_sense = if interactive && !end_prompt_open { egui::Sense::click() } else { egui::Sense::hover() };
     let top_response = ui.interact(
         top_launch_rect,
         egui::Id::new(("nexus_card_launch_top_v4", index)),

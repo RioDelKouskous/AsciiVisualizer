@@ -60,7 +60,7 @@ impl Aurora {
         let scaled = position.clamp(0.0, 1.0) * (stops.len() - 1) as f32;
         let index = (scaled.floor() as usize).min(stops.len() - 2);
         let base = Self::mix(stops[index], stops[index + 1], scaled - index as f32);
-        let brightness = (0.22 + intensity.clamp(0.0, 1.0) * 0.78).clamp(0.0, 1.0);
+        let brightness = (0.12 + intensity.clamp(0.0, 1.0) * 0.62).clamp(0.0, 0.82);
         [
             (base[0] * brightness).clamp(0.0, 255.0) as u8,
             (base[1] * brightness).clamp(0.0, 255.0) as u8,
@@ -157,7 +157,7 @@ impl Animation for Aurora {
                 (h * 0.125).max(2.0),
                 (h * 0.145).max(2.0),
             ];
-            let strengths = [0.78_f32, 0.70, 0.62, 0.56];
+            let strengths = [0.64_f32, 0.48, 0.34, 0.22];
 
             let fold_a = (xf * 0.31 + self.time * 0.52 + slow_wave * 1.7).sin();
             let fold_b = (xf * 0.57 - self.time * 0.37 + middle_wave * 1.3).sin();
@@ -181,7 +181,7 @@ impl Animation for Aurora {
                     energy += bright_core * strengths[layer] * 0.16;
                 }
 
-                energy = (energy * 0.64).clamp(0.0, 1.0);
+                energy = (energy * 0.48).clamp(0.0, 0.78);
                 if energy < 0.045 {
                     continue;
                 }

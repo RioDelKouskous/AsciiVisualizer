@@ -36,6 +36,7 @@ pub struct AudioEngine {
     interruption_music_track: TrackHandle,
     cinematic_song: Option<StreamingSoundHandle<kira::sound::FromFileError>>,
     cinematic_static_song: Option<StaticSoundHandle>,
+    end_sequence_song: Option<StreamingSoundHandle<kira::sound::FromFileError>>,
     glitch_sound: Option<StaticSoundData>,
     glassbreak_sound: Option<StaticSoundData>,
     thunder_sounds: Vec<StaticSoundData>,
@@ -123,6 +124,7 @@ impl AudioEngine {
             interruption_music_track,
             cinematic_song: None,
             cinematic_static_song: None,
+            end_sequence_song: None,
             glitch_sound: None,
             glassbreak_sound,
             thunder_sounds,
@@ -314,6 +316,66 @@ impl AudioEngine {
         }
     }
 
+    /// Plays the red button's short click effect on the unfiltered impact bus.
+    pub fn play_end_button_click(&mut self) {
+        if !self.sfx_enabled {
+            return;
+        }
+        let path = Path::new("assets/sfx/click.mp3");
+        match StaticSoundData::from_file(path) {
+            Ok(sound) => {
+                if let Err(error) = self.impact_track.play(sound) {
+                    eprintln!("Could not play end-button click {}: {error}", path.display());
+                }
+            }
+            Err(error) => eprintln!("Could not load end-button click {}: {error}", path.display()),
+        }
+    }
+
+    /// Starts Static.mp3 and end.mp3 together for the end sequence.
+    /// The boosted finale is deliberately capped below full-scale output.
+    pub fn play_end_sequence_loops(&mut self, boosted: bool) {
+        self.stop_cinematic_immediate();
+
+        let playback_rate = if boosted { 2.0 } else { 1.0 };
+        let gain_scale = if boosted { 1.12 } else { 1.0 };
+        let static_gain = if self.sfx_enabled {
+            (self.volume * 0.92 * gain_scale).min(0.82)
+        } else {
+            0.0
+        };
+        let end_gain = (self.volume * gain_scale).min(0.82);
+
+        self.cinematic_track
+            .set_volume(to_decibels(static_gain), Tween::default());
+        self.interruption_music_track
+            .set_volume(to_decibels(end_gain), Tween::default());
+
+        let static_path = Path::new("assets/sfx/Static.mp3");
+        match StreamingSoundData::from_file(static_path) {
+            Ok(sound) => {
+                let looped = sound.loop_region(..).playback_rate(playback_rate);
+                match self.cinematic_track.play(looped) {
+                    Ok(handle) => self.cinematic_song = Some(handle),
+                    Err(error) => eprintln!("Could not start end-sequence static {}: {error}", static_path.display()),
+                }
+            }
+            Err(error) => eprintln!("Could not load end-sequence static {}: {error}", static_path.display()),
+        }
+
+        let end_path = Path::new("assets/sfx/end.mp3");
+        match StreamingSoundData::from_file(end_path) {
+            Ok(sound) => {
+                let looped = sound.loop_region(..).playback_rate(playback_rate);
+                match self.interruption_music_track.play(looped) {
+                    Ok(handle) => self.end_sequence_song = Some(handle),
+                    Err(error) => eprintln!("Could not start end-sequence music {}: {error}", end_path.display()),
+                }
+            }
+            Err(error) => eprintln!("Could not load end-sequence music {}: {error}", end_path.display()),
+        }
+    }
+
     /// Starts Glitch.mp3 and returns its decoded duration in seconds.
     /// A fallback duration keeps the narrative sequence moving if the asset is missing.
     pub fn play_interruption_glitch(&mut self) -> f32 {
@@ -465,6 +527,9 @@ impl AudioEngine {
             sound.stop(Tween { duration: Duration::ZERO, ..Default::default() });
         }
         if let Some(mut sound) = self.cinematic_static_song.take() {
+            sound.stop(Tween { duration: Duration::ZERO, ..Default::default() });
+        }
+        if let Some(mut sound) = self.end_sequence_song.take() {
             sound.stop(Tween { duration: Duration::ZERO, ..Default::default() });
         }
     }

@@ -225,16 +225,24 @@ impl EndSequence {
             }
             Phase::Choice => {
                 painter.rect_filled(screen, 0.0, egui::Color32::from_rgb(1, 2, 4));
-                draw_vhs_details(&painter, screen, time as f32, 0.82);
+                let choice_fade = (elapsed / 0.85).clamp(0.0, 1.0);
+                draw_vhs_details(&painter, screen, time as f32, 0.45 + choice_fade * 0.37);
                 let panel = egui::Rect::from_center_size(
                     screen.center(),
                     egui::vec2((screen.width() * 0.72).clamp(310.0, 660.0), 180.0),
                 );
-                painter.rect_filled(panel, 5.0, egui::Color32::from_rgba_unmultiplied(9, 12, 17, 246));
+                painter.rect_filled(
+                    panel,
+                    5.0,
+                    egui::Color32::from_rgba_unmultiplied(9, 12, 17, (246.0 * choice_fade) as u8),
+                );
                 painter.rect_stroke(
                     panel,
                     5.0,
-                    egui::Stroke::new(1.0, egui::Color32::from_rgb(102, 35, 44)),
+                    egui::Stroke::new(
+                        1.0,
+                        egui::Color32::from_rgba_unmultiplied(102, 35, 44, (230.0 * choice_fade) as u8),
+                    ),
                     egui::StrokeKind::Inside,
                 );
                 painter.text(
@@ -242,7 +250,7 @@ impl EndSequence {
                     egui::Align2::CENTER_CENTER,
                     "DO YOU WANT TO CONTINUE AFTER HEARING EVERYTHING?",
                     egui::FontId::monospace(if panel.width() < 390.0 { 8.0 } else { 10.0 }),
-                    egui::Color32::from_rgb(218, 222, 220),
+                    egui::Color32::from_rgba_unmultiplied(218, 222, 220, (245.0 * choice_fade) as u8),
                 );
                 let button_width = ((panel.width() - 54.0) * 0.5).clamp(104.0, 230.0);
                 let no_rect = egui::Rect::from_center_size(
@@ -253,10 +261,15 @@ impl EndSequence {
                     egui::pos2(panel.center().x + button_width * 0.5 + 8.0, panel.bottom() - 48.0),
                     egui::vec2(button_width, 36.0),
                 );
-                let no_response = ui.interact(no_rect, egui::Id::new("nexus_end_choice_no"), egui::Sense::click());
-                let yes_response = ui.interact(yes_rect, egui::Id::new("nexus_end_choice_yes"), egui::Sense::click());
-                paint_choice_button(&painter, no_rect, "NO", no_response.hovered(), false);
-                paint_choice_button(&painter, yes_rect, "YES", yes_response.hovered(), true);
+                let choice_sense = if choice_fade >= 0.94 {
+                    egui::Sense::click()
+                } else {
+                    egui::Sense::hover()
+                };
+                let no_response = ui.interact(no_rect, egui::Id::new("nexus_end_choice_no"), choice_sense);
+                let yes_response = ui.interact(yes_rect, egui::Id::new("nexus_end_choice_yes"), choice_sense);
+                paint_choice_button(&painter, no_rect, "NO", no_response.hovered(), false, choice_fade);
+                paint_choice_button(&painter, yes_rect, "YES", yes_response.hovered(), true, choice_fade);
 
                 if no_response.clicked() {
                     self.enter(Phase::RestoreCrash, time);
@@ -416,25 +429,37 @@ fn paint_choice_button(
     label: &str,
     hovered: bool,
     primary: bool,
+    opacity: f32,
 ) {
+    let opacity = opacity.clamp(0.0, 1.0);
     let fill = if primary {
-        egui::Color32::from_rgb(if hovered { 103 } else { 62 }, 20, 28)
+        if hovered { [103, 20, 28] } else { [62, 20, 28] }
+    } else if hovered {
+        [36, 27, 31]
     } else {
-        egui::Color32::from_rgb(if hovered { 36 } else { 21 }, 27, 31)
+        [21, 27, 31]
     };
-    let stroke = if primary {
-        egui::Color32::from_rgb(207, 72, 83)
-    } else {
-        egui::Color32::from_rgb(94, 105, 112)
-    };
-    painter.rect_filled(rect, 3.0, fill);
-    painter.rect_stroke(rect, 3.0, egui::Stroke::new(0.9, stroke), egui::StrokeKind::Inside);
+    let stroke = if primary { [207, 72, 83] } else { [94, 105, 112] };
+    painter.rect_filled(
+        rect,
+        3.0,
+        egui::Color32::from_rgba_unmultiplied(fill[0], fill[1], fill[2], (236.0 * opacity) as u8),
+    );
+    painter.rect_stroke(
+        rect,
+        3.0,
+        egui::Stroke::new(
+            0.9,
+            egui::Color32::from_rgba_unmultiplied(stroke[0], stroke[1], stroke[2], (240.0 * opacity) as u8),
+        ),
+        egui::StrokeKind::Inside,
+    );
     painter.text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
         label,
         egui::FontId::monospace(9.0),
-        egui::Color32::from_rgb(224, 225, 220),
+        egui::Color32::from_rgba_unmultiplied(224, 225, 220, (245.0 * opacity) as u8),
     );
 }
 

@@ -502,7 +502,7 @@ pub fn redeem_vault_code(code: &str) -> VaultRedeemResult {
     VaultRedeemResult::Redeemed
 }
 
-/// Persist the Matrix anomaly discovery for this user only.
+/// Persist that the final archive sequence has been completed.
 pub fn complete_end_sequence() {
     let mut settings = load();
     if !settings.end_sequence_completed {

@@ -100,7 +100,12 @@ pub fn show(
         data.get_temp::<f64>(egui::Id::new("nexus_end_prompt_confirmed_at"))
             .unwrap_or(-10.0)
     });
-    let end_button_unlocked = crate::settings::load().end_button_available();
+    let end_button_unlocked = ctx
+        .data(|data| data.get_temp::<bool>(egui::Id::new("nexus_end_button_unlocked")))
+        .unwrap_or_else(|| crate::settings::load().end_button_available());
+    ctx.data_mut(|data| {
+        data.insert_temp(egui::Id::new("nexus_end_button_unlocked"), end_button_unlocked);
+    });
     let mut filter_anchor: Option<egui::Rect> = None;
 
     let mut requested_page: Option<(usize, f32)> = None;
@@ -1881,6 +1886,9 @@ fn show_vault_page(ctx: &egui::Context, screen: egui::Rect, _time: f32) -> bool 
                                     success_started_at = now;
                                     failure_started_at = -10.0;
                                     end_alarm_started_at = now;
+                                    ctx.data_mut(|data| {
+                                        data.insert_temp(egui::Id::new("nexus_end_button_unlocked"), true);
+                                    });
                                     code.clear();
                                 }
                                 crate::settings::VaultRedeemResult::EndSequenceAlreadyUnlocked => {
@@ -1889,6 +1897,10 @@ fn show_vault_page(ctx: &egui::Context, screen: egui::Rect, _time: f32) -> bool 
                                     success_started_at = now;
                                     failure_started_at = -10.0;
                                     end_alarm_started_at = now;
+                                    let button_available = crate::settings::load().end_button_available();
+                                    ctx.data_mut(|data| {
+                                        data.insert_temp(egui::Id::new("nexus_end_button_unlocked"), button_available);
+                                    });
                                     code.clear();
                                 }
                                 crate::settings::VaultRedeemResult::Invalid => {

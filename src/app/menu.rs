@@ -146,6 +146,7 @@ pub fn show(
                 AnimationKind::Eclipse,
                 AnimationKind::Cityfall,
                 AnimationKind::Fallout,
+                AnimationKind::DeadChannel,
             ];
             if super::game_2048::origin_is_unlocked() {
                 kinds.push(AnimationKind::Origin);
@@ -2466,6 +2467,7 @@ fn environment_key(kind: AnimationKind) -> &'static str {
         AnimationKind::Eclipse => "eclipse",
         AnimationKind::Cityfall => "cityfall",
         AnimationKind::Fallout => "fallout",
+        AnimationKind::DeadChannel => "dead_channel",
     }
 }
 
@@ -2498,7 +2500,8 @@ fn palette_for(kind: AnimationKind) -> CardPalette {
         AnimationKind::Origin => CardPalette { start: [76, 80, 112], middle: [190, 166, 112], end: [255, 244, 205] },
         AnimationKind::Eclipse => CardPalette { start: [48, 3, 7], middle: [170, 18, 24], end: [255, 116, 48] },
         AnimationKind::Cityfall => CardPalette { start: [14, 29, 48], middle: [67, 117, 153], end: [255, 190, 122] },
-        AnimationKind::Fallout => CardPalette { start: [46, 53, 34], middle: [119, 167, 61], end: [202, 235, 119] },
+        AnimationKind::Fallout => CardPalette { start: [53, 52, 39], middle: [105, 111, 77], end: [170, 159, 111] },
+        AnimationKind::DeadChannel => CardPalette { start: [24, 31, 44], middle: [91, 76, 83], end: [195, 91, 94] },
     }
 }
 
@@ -3018,8 +3021,20 @@ fn paint_environment_icon(
             icon_polyline(painter, center, &[(5.0, -4.0), (8.0, -1.0), (10.0, -3.0)], scale, bold);
             icon_dot(painter, center, -5.0, -10.0, 0.8, scale, accent);
         }
+        AnimationKind::DeadChannel => {
+            // A broadcast mast with faint radio arcs and a red beacon.
+            icon_polyline(painter, center, &[(-13.0, 12.0), (13.0, 12.0)], scale, thin);
+            icon_polyline(painter, center, &[(-5.0, 12.0), (0.0, -13.0), (5.0, 12.0)], scale, stroke);
+            icon_polyline(painter, center, &[(-3.0, 2.0), (3.0, 2.0)], scale, thin);
+            icon_polyline(painter, center, &[(-4.0, 7.0), (4.0, 7.0)], scale, thin);
+            icon_dot(painter, center, 0.0, -14.0, 1.7, scale, egui::Color32::from_rgb(220, 75, 81));
+            for side in [-1.0_f32, 1.0_f32] {
+                icon_polyline(painter, center, &[(side * 5.0, -10.0), (side * 9.0, -7.0), (side * 11.0, -2.0)], scale, thin);
+            }
+            icon_polyline(painter, center, &[(-13.0, 9.0), (-9.0, 7.0), (-6.0, 9.0)], scale, thin);
+        }
         AnimationKind::Fallout => {
-            // Radioactive warning mark above a rolling toxic horizon.
+            // Radioactive warning mark above a muted, dusty horizon.
             icon_polyline(painter, center, &[(-12.0, 9.0), (12.0, 9.0)], scale, thin);
             icon_polyline(painter, center, &[(-12.0, 5.0), (-7.0, 2.0), (-2.0, 5.0), (3.0, 1.0), (8.0, 4.0), (12.0, 1.0)], scale, stroke);
             icon_circle(painter, center, 0.0, -4.0, 8.5, scale, bold);

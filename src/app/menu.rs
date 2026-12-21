@@ -959,14 +959,29 @@ pub fn show(
         } else {
             318.0_f32
         };
-        let has_key_reward = crate::settings::load().has_redeemed_code("8192KEY");
-        let popup_height = if cfg!(target_os = "android") {
+        let settings_snapshot = crate::settings::load();
+        let has_key_reward = settings_snapshot.has_redeemed_code("8192KEY");
+        let secret_event_count = [
+            settings_snapshot.matrix_hack_unlocked,
+            settings_snapshot.archive_singularity_record_unlocked,
+            settings_snapshot.archive_interruption_record_unlocked,
+        ]
+        .into_iter()
+        .filter(|unlocked| *unlocked)
+        .count();
+        let secret_event_height = if secret_event_count > 0 {
+            18.0_f32 + secret_event_count as f32 * 57.0
+        } else {
+            0.0_f32
+        };
+        let base_popup_height = if cfg!(target_os = "android") {
             if has_key_reward { 500.0_f32 } else { 322.0_f32 }
         } else if has_key_reward {
             420.0_f32
         } else {
             246.0_f32
         };
+        let popup_height = base_popup_height + secret_event_height;
         let popup_x = (screen.right() - popup_width - 12.0).max(screen.left() + 12.0);
         let popup_y = (screen.bottom() - popup_height - 12.0).max(screen.top() + 12.0);
         egui::Area::new(egui::Id::new("nexus_system_settings_panel"))
@@ -1015,7 +1030,7 @@ pub fn show(
                             );
                         });
 
-                        let mut saved_settings = crate::settings::load();
+                        let mut saved_settings = settings_snapshot.clone();
                         #[cfg(target_os = "android")]
                         {
                             ui.add_space(6.0);
@@ -1103,6 +1118,64 @@ pub fn show(
                                 crate::settings::set_starfall_secret_message_enabled(
                                     !saved_settings.starfall_secret_message_enabled,
                                 );
+                            }
+                        }
+
+                        let has_discovered_secret_event = saved_settings.matrix_hack_unlocked
+                            || saved_settings.archive_singularity_record_unlocked
+                            || saved_settings.archive_interruption_record_unlocked;
+                        if has_discovered_secret_event {
+                            ui.add_space(10.0);
+                            ui.label(
+                                egui::RichText::new("SECRET EVENT CONTROLS")
+                                    .size(7.0)
+                                    .strong()
+                                    .color(egui::Color32::from_rgb(116, 190, 213)),
+                            );
+                            ui.add_space(4.0);
+
+                            if saved_settings.matrix_hack_unlocked {
+                                if setting_toggle_row(
+                                    ui,
+                                    "nexus_matrix_red_digit_toggle_hover",
+                                    "SHOW RED DIGIT IN MATRIX",
+                                    "ALLOW THE RED SIGNAL TO REAPPEAR",
+                                    saved_settings.matrix_red_digit_enabled,
+                                ) {
+                                    crate::settings::set_matrix_red_digit_enabled(
+                                        !saved_settings.matrix_red_digit_enabled,
+                                    );
+                                }
+                            }
+
+                            if saved_settings.archive_singularity_record_unlocked {
+                                ui.add_space(6.0);
+                                if setting_toggle_row(
+                                    ui,
+                                    "nexus_singularity_black_hole_toggle_hover",
+                                    "INTERACTIVE BLACK HOLE",
+                                    "ALLOW THE EVENT HORIZON TO RESPOND TO A HOLD",
+                                    saved_settings.singularity_black_hole_enabled,
+                                ) {
+                                    crate::settings::set_singularity_black_hole_enabled(
+                                        !saved_settings.singularity_black_hole_enabled,
+                                    );
+                                }
+                            }
+
+                            if saved_settings.archive_interruption_record_unlocked {
+                                ui.add_space(6.0);
+                                if setting_toggle_row(
+                                    ui,
+                                    "nexus_train_station_midnight_glitch_toggle_hover",
+                                    "TRAIN STATION MIDNIGHT GLITCH",
+                                    "ALLOW PLATFORM 3 TO START THE INTERRUPTION",
+                                    saved_settings.train_station_midnight_glitch_enabled,
+                                ) {
+                                    crate::settings::set_train_station_midnight_glitch_enabled(
+                                        !saved_settings.train_station_midnight_glitch_enabled,
+                                    );
+                                }
                             }
                         }
 

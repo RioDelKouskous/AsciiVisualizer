@@ -40,8 +40,8 @@ impl Flood {
             width: 80,
             height: 40,
             time: 0.0,
-            spores: Vec::with_capacity(36),
-            crawlers: Vec::with_capacity(10),
+            spores: Vec::with_capacity(96),
+            crawlers: Vec::with_capacity(24),
             glows: Vec::with_capacity(6),
         };
         scene.create_particles();
@@ -168,7 +168,7 @@ impl Flood {
         for index in 0..21 {
             let seed = Self::hash(index * 23 + 5, 151);
             self.crawlers.push(Crawler {
-                path: (index % 5) as u8,
+                path: (index % 8) as u8,
                 phase: (seed % 1000) as f32 * 0.006,
                 speed: 0.34 + (seed % 100) as f32 * 0.004,
                 scale: if index % 4 == 0 { 1.15 } else { 1.0 },

@@ -470,6 +470,75 @@ impl Metropolis {
         }
     }
 
+    fn draw_distant_skyline(&self, frame: &mut Frame) {
+        let w = self.width as f32;
+        let h = self.height as f32;
+        let towers: [(f32, f32, f32); 8] = [
+            (0.045, 0.12, 0.034), (0.16, 0.19, 0.030), (0.29, 0.145, 0.040),
+            (0.43, 0.22, 0.032), (0.59, 0.16, 0.036), (0.72, 0.205, 0.030),
+            (0.86, 0.135, 0.040), (0.965, 0.18, 0.032),
+        ];
+        for (index, (center, height, width)) in towers.into_iter().enumerate() {
+            let cx = (w * center).round() as i32;
+            let tower_w = (w * width).round().max(2.0) as i32;
+            let top = (h * (0.48 - height)).round() as i32;
+            let base = (h * 0.49).round() as i32;
+            let left = cx - tower_w / 2;
+            let right = left + tower_w - 1;
+            let shade = 0.78 + (index as f32 % 3.0) * 0.08;
+            let wall = Self::scale_color([31, 40, 53], shade);
+            for y in top..base {
+                let inset = if y < top + 2 && index % 2 == 0 { 1 } else { 0 };
+                for x in (left + inset)..=(right - inset).max(left + inset) {
+                    let edge = x == left + inset || x == right - inset;
+                    Self::put(frame, x, y, if edge { '|' } else if y == top { '=' } else { '#' }, wall);
+                }
+            }
+            if index % 2 == 0 {
+                Self::line(frame, (cx as f32, (top - 4) as f32), (cx as f32, top as f32), '|', [45, 56, 71]);
+                Self::put(frame, cx, top - 5, '.', [73, 83, 97]);
+            }
+            for row in (top + 3..base).step_by(4) {
+                if index % 3 == 0 { Self::put(frame, cx, row, '.', [57, 72, 82]); }
+            }
+        }
+    }
+
+    fn apply_distant_haze(&self, frame: &mut Frame) {
+        let h = self.height as f32;
+        let start_y = (h * 0.34) as usize;
+        let end_y = (h * 0.68).min(h) as usize;
+        for y in start_y..end_y {
+            let ny = y as f32 / h.max(1.0);
+            let band = (1.0 - ((ny - 0.515) / 0.19).abs()).clamp(0.0, 1.0);
+            if band <= 0.0 { continue; }
+            for x in 0..self.width {
+                let flow = 0.5 + 0.5 * (x as f32 * 0.026 + ny * 9.0 - self.time * 0.075).sin();
+                let alpha = band * (0.07 + flow * 0.075);
+                if let Some(cell) = frame[y][x].as_mut() {
+                    let haze = [86.0, 101.0, 119.0];
+                    cell.color = [
+                        (cell.color[0] as f32 * (1.0 - alpha) + haze[0] * alpha) as u8,
+                        (cell.color[1] as f32 * (1.0 - alpha) + haze[1] * alpha) as u8,
+                        (cell.color[2] as f32 * (1.0 - alpha) + haze[2] * alpha) as u8,
+                    ];
+                }
+            }
+        }
+        // Fill only empty gaps in a second pass so the haze never erases buildings.
+        for y in start_y..end_y {
+            let ny = y as f32 / h.max(1.0);
+            let band = (1.0 - ((ny - 0.515) / 0.19).abs()).clamp(0.0, 1.0);
+            if band < 0.45 { continue; }
+            for x in (0..self.width).step_by(2) {
+                let flow = 0.5 + 0.5 * (x as f32 * 0.026 + ny * 9.0 - self.time * 0.075).sin();
+                if flow > 0.84 && frame[y][x].is_none() {
+                    Self::put(frame, x as i32, y as i32, '~', [48, 60, 75]);
+                }
+            }
+        }
+    }
+
     fn draw_aircraft(&self, frame: &mut Frame) {
         for aircraft in &self.aircraft {
             let x = if aircraft.direction > 0.0 {
@@ -814,9 +883,11 @@ impl Animation for Metropolis {
 
         self.draw_sky(&mut frame);
         self.draw_mountains(&mut frame);
+        self.draw_distant_skyline(&mut frame);
         self.draw_aircraft(&mut frame);
         self.draw_lights(&mut frame);
         self.draw_buildings(&mut frame);
+        self.apply_distant_haze(&mut frame);
         self.draw_roads(&mut frame);
         self.draw_traffic(&mut frame);
         self.draw_hill(&mut frame);

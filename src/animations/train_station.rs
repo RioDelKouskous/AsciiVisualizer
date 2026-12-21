@@ -22,6 +22,7 @@ pub struct TrainStation {
     midnight_blink_visible: bool,
 
     // The midnight display can trigger the one-time interruption sequence.
+    midnight_glitch_enabled: bool,
     midnight_sequence_started: bool,
     midnight_sequence_requested: bool,
 
@@ -52,6 +53,7 @@ pub struct TrainStation {
 impl TrainStation {
     pub fn new() -> Self {
         let mut rng = rand::rng();
+        let settings = crate::settings::load();
 
         // Stagger the first arrivals so the station has time to breathe.
         let next_far_train_in = rng.random_range(5.5..9.0);
@@ -90,6 +92,8 @@ impl TrainStation {
             random_clock_minutes,
             midnight_blink_timer,
             midnight_blink_visible: true,
+            midnight_glitch_enabled: !settings.archive_interruption_record_unlocked
+                || settings.train_station_midnight_glitch_enabled,
             midnight_sequence_started: false,
             midnight_sequence_requested: false,
             announcement_elapsed,
@@ -515,7 +519,10 @@ impl Default for TrainStation {
 
 impl Animation for TrainStation {
     fn handle_interaction(&mut self, input: Interaction) {
-        if self.midnight_sequence_started || !input.primary_pressed {
+        if !self.midnight_glitch_enabled
+            || self.midnight_sequence_started
+            || !input.primary_pressed
+        {
             return;
         }
 

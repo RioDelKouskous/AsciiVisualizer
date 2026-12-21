@@ -133,7 +133,7 @@ impl DeadChannel {
 
         // A few low, half-collapsed structures replace the repetitive skyline.
         for (i, fraction) in [0.075_f32, 0.285, 0.885].iter().enumerate() {
-            let left = (w * fraction) as i32;
+            let left = (w * *fraction) as i32;
             let width = (w * (0.038 + i as f32 * 0.006)).max(4.0) as i32;
             let height = (h * (0.045 + i as f32 * 0.012)).max(2.0) as i32;
             let base = (h * (0.685 + i as f32 * 0.008)) as i32;
@@ -171,7 +171,7 @@ impl DeadChannel {
 
         // Sparse dead trees break the horizon without competing with the mast.
         for (i, fraction) in [0.205_f32, 0.405, 0.835].iter().enumerate() {
-            let x = (w * fraction) as i32;
+            let x = (w * *fraction) as i32;
             let base = (h * (0.695 + i as f32 * 0.006)) as i32;
             let height = (h * (0.075 + (i % 2) as f32 * 0.025)).max(3.0) as i32;
             Self::line(

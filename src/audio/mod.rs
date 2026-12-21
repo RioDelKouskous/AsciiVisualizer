@@ -339,11 +339,9 @@ impl AudioEngine {
 
         let playback_rate = if boosted { 2.0 } else { 1.0 };
         let gain_scale = if boosted { 1.12 } else { 1.0 };
-        let static_gain = if self.sfx_enabled {
-            (self.volume * 0.92 * gain_scale).min(0.82)
-        } else {
-            0.0
-        };
+        // The static layer is part of the cinematic soundtrack, so it remains
+        // audible even when ordinary environmental SFX are muted.
+        let static_gain = (self.volume * 0.92 * gain_scale).min(0.82);
         let end_gain = (self.volume * gain_scale).min(0.82);
 
         self.cinematic_track

@@ -288,7 +288,7 @@ impl DeadChannel {
             frame,
             cx.round() as i32,
             (top - 7.0) as i32,
-            if level > 0.58 { '@' } else { '*' },
+            if level > 0.58 { '@' } else if level > 0.18 { '*' } else { '.' },
             beacon_color,
         );
         Self::put(frame, (cx - 1.0) as i32, (top - 5.0) as i32, '.', [123, 116, 100]);
@@ -487,14 +487,14 @@ impl DeadChannel {
             y: h * 0.095,
             radius: (w * (0.12 + beacon * 0.025)).max(5.0),
             color: [190, 148, 97],
-            intensity: 0.10 + beacon * 0.12,
+            intensity: beacon * 0.22,
         });
         self.glows.push(Glow {
             x: w * 0.70,
             y: h * 0.095,
             radius: (h * 0.045).max(2.0),
             color: [218, 183, 132],
-            intensity: 0.07 + beacon * 0.12,
+            intensity: beacon * 0.19,
         });
         self.glows.push(Glow {
             x: w * 0.57,

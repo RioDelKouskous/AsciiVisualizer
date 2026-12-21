@@ -34,6 +34,7 @@ pub struct Matrix {
 
 impl Matrix {
     pub fn new(width: usize, height: usize) -> Self {
+        let settings = crate::settings::load();
         let mut this = Self {
             width: 0,
             height: 0,
@@ -42,7 +43,7 @@ impl Matrix {
             lengths: Vec::new(),
 
             // The anomaly is a one-time discovery for each local NEXUS user.
-            secret_enabled: !crate::settings::load().matrix_hack_unlocked,
+            secret_enabled: !settings.matrix_hack_unlocked || settings.matrix_red_digit_enabled,
             red_signal: None,
 
             last_frame: Vec::new(),

@@ -479,9 +479,4 @@ impl Animation for Fallout {
     fn glows(&self) -> &[Glow] {
         &self.glows
     }
-
-    fn music_path_override(&self) -> Option<&'static str> {
-        // The slow, ominous Eclipse soundtrack fits the abandoned wasteland.
-        Some("assets/music/eclipse/eclipse.ogg")
-    }
 }

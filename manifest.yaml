@@ -1,4 +1,12 @@
+icon: "assets/pictures/android-icon.png"
 android:
   manifest:
+    application:
+      label: "NEXUS"
     sdk:
       min_sdk_version: 26
+      target_sdk_version: 33
+  assets:
+    - assets/music
+    - assets/sfx
+    - assets/pictures

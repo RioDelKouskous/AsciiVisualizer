@@ -18,6 +18,7 @@ const LEGACY_KEY_MODE_CODE: &str = "8192_IS_THE_KEY";
 #[derive(Clone, Debug)]
 pub struct Settings {
     pub volume: f32,
+    pub ui_scale: f32,
     pub sfx_enabled: bool,
     pub default_muffled: bool,
     pub muffled_environments: BTreeMap<String, bool>,
@@ -40,6 +41,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             volume: 0.65,
+            ui_scale: if cfg!(target_os = "android") { 0.82 } else { 1.0 },
             sfx_enabled: true,
             default_muffled: true,
             muffled_environments: BTreeMap::new(),
@@ -127,6 +129,13 @@ fn parse_contents(contents: &str) -> Settings {
         let value = value.trim();
 
         match key {
+            "ui_scale" => {
+                if let Ok(scale) = value.parse::<f32>() {
+                    if scale.is_finite() {
+                        settings.ui_scale = scale.clamp(0.70, 1.15);
+                    }
+                }
+            }
             "volume" => {
                 if let Ok(volume) = value.parse::<f32>() {
                     if volume.is_finite() {
@@ -250,6 +259,7 @@ fn looks_like_nexus_settings(contents: &str) -> bool {
         matches!(
             key,
             "volume"
+                | "ui_scale"
                 | "sfx_enabled"
                 | "muffled"
                 | "default_muffled"
@@ -363,8 +373,9 @@ pub fn save(settings: Settings) {
     }
 
     let mut contents = format!(
-        "volume={:.4}\nsfx_enabled={}\ndefault_muffled={}\nalways_on_top={}\nborderless={}\ndiscord_rpc_enabled={}\nboosted_spawns_enabled={}\nstarfall_secret_message_enabled={}\nmatrix_hack_unlocked={}\nmatrix_hack_seen={}\narchive_origin_knowledge_unlocked={}\narchive_cityfall_record_unlocked={}\narchive_hollow_record_unlocked={}\narchive_interruption_record_unlocked={}\narchive_singularity_record_unlocked={}\n",
+        "volume={:.4}\nui_scale={:.3}\nsfx_enabled={}\ndefault_muffled={}\nalways_on_top={}\nborderless={}\ndiscord_rpc_enabled={}\nboosted_spawns_enabled={}\nstarfall_secret_message_enabled={}\nmatrix_hack_unlocked={}\nmatrix_hack_seen={}\narchive_origin_knowledge_unlocked={}\narchive_cityfall_record_unlocked={}\narchive_hollow_record_unlocked={}\narchive_interruption_record_unlocked={}\narchive_singularity_record_unlocked={}\n",
         settings.volume.clamp(0.0, 1.0),
+        settings.ui_scale.clamp(0.70, 1.15),
         settings.sfx_enabled,
         settings.default_muffled,
         settings.always_on_top,

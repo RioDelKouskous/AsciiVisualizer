@@ -25,6 +25,7 @@ pub mod balatro;
 pub mod origin;
 pub mod eclipse;
 pub mod cityfall;
+pub mod fallout;
 
 use crate::engine::Animation;
 
@@ -57,6 +58,7 @@ pub enum AnimationKind {
     Origin,
     Eclipse,
     Cityfall,
+    Fallout,
 }
 
 impl AnimationKind {
@@ -89,6 +91,7 @@ impl AnimationKind {
             Self::Origin => "THE ORIGIN",
             Self::Eclipse => "Eclipse",
             Self::Cityfall => "CITYFALL",
+            Self::Fallout => "Nuclear Fallout",
         }
     }
 
@@ -121,6 +124,7 @@ impl AnimationKind {
             Self::Origin => "A hidden celestial world beyond the final frontier",
             Self::Eclipse => "A dead sun over a crimson wasteland",
             Self::Cityfall => "A quiet office above a clickable night skyline",
+            Self::Fallout => "A toxic desert beneath rolling radioactive-green fumes",
         }
     }
 
@@ -153,6 +157,7 @@ impl AnimationKind {
             Self::Origin => Box::new(origin::Origin::new()),
             Self::Eclipse => Box::new(eclipse::Eclipse::new()),
             Self::Cityfall => Box::new(cityfall::Cityfall::new()),
+            Self::Fallout => Box::new(fallout::Fallout::new()),
         }
     }
 }

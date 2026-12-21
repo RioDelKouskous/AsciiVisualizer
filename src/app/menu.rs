@@ -147,6 +147,7 @@ pub fn show(
                 AnimationKind::Cityfall,
                 AnimationKind::Fallout,
                 AnimationKind::DeadChannel,
+                AnimationKind::Flood,
             ];
             if super::game_2048::origin_is_unlocked() {
                 kinds.push(AnimationKind::Origin);
@@ -2468,6 +2469,7 @@ fn environment_key(kind: AnimationKind) -> &'static str {
         AnimationKind::Cityfall => "cityfall",
         AnimationKind::Fallout => "fallout",
         AnimationKind::DeadChannel => "dead_channel",
+        AnimationKind::Flood => "flood",
     }
 }
 
@@ -2502,6 +2504,7 @@ fn palette_for(kind: AnimationKind) -> CardPalette {
         AnimationKind::Cityfall => CardPalette { start: [14, 29, 48], middle: [67, 117, 153], end: [255, 190, 122] },
         AnimationKind::Fallout => CardPalette { start: [53, 52, 39], middle: [105, 111, 77], end: [170, 159, 111] },
         AnimationKind::DeadChannel => CardPalette { start: [24, 31, 44], middle: [91, 76, 83], end: [195, 91, 94] },
+        AnimationKind::Flood => CardPalette { start: [9, 29, 22], middle: [56, 117, 48], end: [156, 207, 93] },
     }
 }
 
@@ -3032,6 +3035,19 @@ fn paint_environment_icon(
                 icon_polyline(painter, center, &[(side * 5.0, -10.0), (side * 9.0, -7.0), (side * 11.0, -2.0)], scale, thin);
             }
             icon_polyline(painter, center, &[(-13.0, 9.0), (-9.0, 7.0), (-6.0, 9.0)], scale, thin);
+        }
+        AnimationKind::Flood => {
+            // A pulsing colony node threaded through branching tendrils.
+            let toxic = egui::Color32::from_rgb(124, 188, 75);
+            icon_circle(painter, center, 0.0, -1.0, 8.5, scale, thin);
+            icon_circle(painter, center, 0.0, -1.0, 4.0, scale, bold);
+            icon_dot(painter, center, 0.0, -1.0, 1.7, scale, toxic);
+            icon_polyline(painter, center, &[(-12.0, 12.0), (-8.0, 6.0), (-5.0, 4.0)], scale, stroke);
+            icon_polyline(painter, center, &[(12.0, 12.0), (8.0, 6.0), (5.0, 4.0)], scale, stroke);
+            icon_polyline(painter, center, &[(-8.0, -12.0), (-5.0, -7.0), (-4.0, -5.0)], scale, thin);
+            icon_polyline(painter, center, &[(8.0, -12.0), (5.0, -7.0), (4.0, -5.0)], scale, thin);
+            icon_dot(painter, center, -10.0, -2.0, 1.0, scale, toxic);
+            icon_dot(painter, center, 10.0, 5.0, 1.0, scale, toxic);
         }
         AnimationKind::Fallout => {
             // Radioactive warning mark above a muted, dusty horizon.

@@ -1,6 +1,6 @@
 [package]
 name = "ascii_visualizer"
-version = "0.1.0"
+version = "1.1.1"
 edition = "2024"
 
 [lib]
@@ -23,6 +23,12 @@ eframe = { version = "0.33", default-features = false, features = ["default_font
 android_logger = "0.15"
 log = "0.4"
 winit = "0.30"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+ureq = { version = "2.12", default-features = false, features = ["tls"] }
+serde_json = "1"
+sha2 = "0.10"
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
 
 [build-dependencies]
 winres = "0.1"

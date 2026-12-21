@@ -145,6 +145,7 @@ pub fn show(
                 AnimationKind::Balatro,
                 AnimationKind::Eclipse,
                 AnimationKind::Cityfall,
+                AnimationKind::Fallout,
             ];
             if super::game_2048::origin_is_unlocked() {
                 kinds.push(AnimationKind::Origin);
@@ -2464,6 +2465,7 @@ fn environment_key(kind: AnimationKind) -> &'static str {
         AnimationKind::Origin => "origin",
         AnimationKind::Eclipse => "eclipse",
         AnimationKind::Cityfall => "cityfall",
+        AnimationKind::Fallout => "fallout",
     }
 }
 
@@ -2496,6 +2498,7 @@ fn palette_for(kind: AnimationKind) -> CardPalette {
         AnimationKind::Origin => CardPalette { start: [76, 80, 112], middle: [190, 166, 112], end: [255, 244, 205] },
         AnimationKind::Eclipse => CardPalette { start: [48, 3, 7], middle: [170, 18, 24], end: [255, 116, 48] },
         AnimationKind::Cityfall => CardPalette { start: [14, 29, 48], middle: [67, 117, 153], end: [255, 190, 122] },
+        AnimationKind::Fallout => CardPalette { start: [46, 53, 34], middle: [119, 167, 61], end: [202, 235, 119] },
     }
 }
 
@@ -3014,6 +3017,21 @@ fn paint_environment_icon(
             icon_dot(painter, center, burst.x, burst.y, 1.2 + pulse * 0.45, scale, main);
             icon_polyline(painter, center, &[(5.0, -4.0), (8.0, -1.0), (10.0, -3.0)], scale, bold);
             icon_dot(painter, center, -5.0, -10.0, 0.8, scale, accent);
+        }
+        AnimationKind::Fallout => {
+            // Radioactive warning mark above a rolling toxic horizon.
+            icon_polyline(painter, center, &[(-12.0, 9.0), (12.0, 9.0)], scale, thin);
+            icon_polyline(painter, center, &[(-12.0, 5.0), (-7.0, 2.0), (-2.0, 5.0), (3.0, 1.0), (8.0, 4.0), (12.0, 1.0)], scale, stroke);
+            icon_circle(painter, center, 0.0, -4.0, 8.5, scale, bold);
+            icon_circle(painter, center, 0.0, -4.0, 2.0, scale, thin);
+            for arm in 0..3 {
+                let angle = arm as f32 * std::f32::consts::TAU / 3.0 - std::f32::consts::FRAC_PI_2 + time * 0.035;
+                let a = icon_point(center, angle.cos() * 3.0, -4.0 + angle.sin() * 3.0, scale);
+                let b = icon_point(center, angle.cos() * 7.0, -4.0 + angle.sin() * 7.0, scale);
+                painter.line_segment([a, b], if arm == 0 { bold } else { stroke });
+            }
+            icon_dot(painter, center, -9.0, -11.0 + pulse * 1.2, 1.0, scale, accent);
+            icon_dot(painter, center, 9.0, -12.0 - pulse * 0.8, 1.0, scale, main);
         }
     }
 }

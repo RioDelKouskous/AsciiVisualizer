@@ -4,6 +4,9 @@ pub mod engine;
 pub mod audio;
 pub mod settings;
 
+#[cfg(target_os = "windows")]
+pub mod updater;
+
 #[cfg(target_os = "android")]
 mod android_asset_index {
     include!(concat!(env!("OUT_DIR"), "/android_assets.rs"));

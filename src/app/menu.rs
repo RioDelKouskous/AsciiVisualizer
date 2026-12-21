@@ -3263,6 +3263,52 @@ fn animation_card(
         launch_sense,
     );
 
+    let mut card_action = None;
+    let end_button_response = if end_feature_visible && !end_prompt_open {
+        let response = ui.interact(
+            end_button_rect,
+            egui::Id::new(("nexus_cityfall_end_button", index)),
+            if interactive { egui::Sense::click() } else { egui::Sense::hover() },
+        );
+        if response.clicked() {
+            card_action = Some(AnimationCardAction::OpenEndPrompt);
+        }
+        Some(response)
+    } else {
+        None
+    };
+
+    let prompt_panel = egui::Rect::from_min_size(
+        egui::pos2(rect.right() - 194.0, rect.top() + 38.0),
+        egui::vec2(186.0, 91.0),
+    );
+    let (prompt_no_response, prompt_yes_response) = if end_feature_visible && end_prompt_open {
+        let button_size = egui::vec2(73.0, 23.0);
+        let no_rect = egui::Rect::from_min_size(
+            egui::pos2(prompt_panel.left() + 10.0, prompt_panel.bottom() - 32.0),
+            button_size,
+        );
+        let yes_rect = egui::Rect::from_min_size(
+            egui::pos2(prompt_panel.right() - button_size.x - 10.0, prompt_panel.bottom() - 32.0),
+            button_size,
+        );
+        let sense = if interactive && end_prompt_interactive {
+            egui::Sense::click()
+        } else {
+            egui::Sense::hover()
+        };
+        let no_response = ui.interact(no_rect, egui::Id::new("nexus_cityfall_end_no"), sense);
+        let yes_response = ui.interact(yes_rect, egui::Id::new("nexus_cityfall_end_yes"), sense);
+        if no_response.clicked() {
+            card_action = Some(AnimationCardAction::CancelEndPrompt);
+        } else if yes_response.clicked() {
+            card_action = Some(AnimationCardAction::ConfirmEndSequence);
+        }
+        (Some((no_rect, no_response)), Some((yes_rect, yes_response)))
+    } else {
+        (None, None)
+    };
+
     let key = environment_key(kind);
     let muffled = audio
         .as_deref()
@@ -3277,8 +3323,12 @@ fn animation_card(
 
     // Hover follows the actual interactive regions (not the passive card
     // allocation), avoiding the overlapping-hit-test issue in the previous UI.
+    let end_button_hovered = end_button_response.as_ref().is_some_and(|response| response.hovered());
+    let prompt_hovered = prompt_no_response.as_ref().is_some_and(|(_, response)| response.hovered())
+        || prompt_yes_response.as_ref().is_some_and(|(_, response)| response.hovered());
     let hovered = interactive
-        && (top_response.hovered() || lower_response.hovered() || control_response.hovered());
+        && (top_response.hovered() || lower_response.hovered() || control_response.hovered()
+            || end_button_hovered || prompt_hovered);
     let hover = ctx.animate_value_with_time(
         egui::Id::new(("nexus_card_hover_v4", index)),
         if hovered { 1.0 } else { 0.0 },
@@ -3288,6 +3338,11 @@ fn animation_card(
         egui::Id::new(("nexus_card_pressed_v4", index)),
         if top_response.is_pointer_button_down_on() || lower_response.is_pointer_button_down_on() { 1.0 } else { 0.0 },
         0.055,
+    );
+    let end_button_hover = ctx.animate_value_with_time(
+        egui::Id::new("nexus_cityfall_end_button_hover"),
+        if end_button_hovered { 1.0 } else { 0.0 },
+        0.10,
     );
     if hovered {
         ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -3486,6 +3541,78 @@ fn animation_card(
         ),
     );
 
+    // The red button is a separate hit target, not part of Cityfall's launch area.
+    if end_feature_visible && !end_prompt_open {
+        let button = end_button_rect.translate(egui::vec2(horizontal_offset, 0.0));
+        painter.rect_filled(
+            button.expand(4.0 + end_button_hover * 3.0),
+            7.0,
+            egui::Color32::from_rgba_unmultiplied(235, 27, 45, (25.0 + end_button_hover * 28.0) as u8),
+        );
+        painter.rect_filled(button, 5.0, egui::Color32::from_rgb(44, 9, 15));
+        painter.rect_stroke(
+            button,
+            5.0,
+            egui::Stroke::new(1.0 + end_button_hover * 0.7, egui::Color32::from_rgb(208, 54, 68)),
+            egui::StrokeKind::Inside,
+        );
+        let cap = button.shrink2(egui::vec2(4.0, 4.0));
+        painter.rect_filled(
+            cap.translate(egui::vec2(0.0, (time * 2.4).sin() * 0.7)),
+            4.0,
+            egui::Color32::from_rgb(150 + (end_button_hover * 35.0) as u8, 24, 34),
+        );
+        painter.text(
+            cap.center(),
+            egui::Align2::CENTER_CENTER,
+            "PRESS",
+            egui::FontId::monospace(7.5),
+            egui::Color32::from_rgb(255, 213, 214),
+        );
+    }
+
+    if end_feature_visible && end_prompt_open {
+        let prompt_alpha = (245.0 * end_prompt_opacity.clamp(0.0, 1.0)) as u8;
+        let panel = prompt_panel.translate(egui::vec2(horizontal_offset, 0.0));
+        painter.rect_filled(
+            panel.expand(3.0),
+            7.0,
+            egui::Color32::from_rgba_unmultiplied(179, 24, 40, (19.0 * end_prompt_opacity) as u8),
+        );
+        painter.rect_filled(
+            panel,
+            6.0,
+            egui::Color32::from_rgba_unmultiplied(8, 8, 13, prompt_alpha),
+        );
+        painter.rect_stroke(
+            panel,
+            6.0,
+            egui::Stroke::new(0.9, egui::Color32::from_rgba_unmultiplied(187, 48, 61, prompt_alpha)),
+            egui::StrokeKind::Inside,
+        );
+        painter.text(
+            egui::pos2(panel.center().x, panel.top() + 21.0),
+            egui::Align2::CENTER_CENTER,
+            "ARE YOU SURE?",
+            egui::FontId::monospace(8.0),
+            fade_color(egui::Color32::from_rgb(236, 222, 222), end_prompt_opacity),
+        );
+        if let Some((no_rect, response)) = &prompt_no_response {
+            let draw_rect = no_rect.translate(egui::vec2(horizontal_offset, 0.0));
+            painter.rect_filled(draw_rect, 3.0, egui::Color32::from_rgba_unmultiplied(31, 35, 40, prompt_alpha));
+            painter.rect_stroke(draw_rect, 3.0, egui::Stroke::new(0.8, egui::Color32::from_rgba_unmultiplied(100, 112, 121, prompt_alpha)), egui::StrokeKind::Inside);
+            painter.text(draw_rect.center(), egui::Align2::CENTER_CENTER, "NO", egui::FontId::monospace(7.0), fade_color(TEXT, end_prompt_opacity));
+            if response.hovered() { ctx.set_cursor_icon(egui::CursorIcon::PointingHand); }
+        }
+        if let Some((yes_rect, response)) = &prompt_yes_response {
+            let draw_rect = yes_rect.translate(egui::vec2(horizontal_offset, 0.0));
+            painter.rect_filled(draw_rect, 3.0, egui::Color32::from_rgba_unmultiplied(92, 17, 29, prompt_alpha));
+            painter.rect_stroke(draw_rect, 3.0, egui::Stroke::new(0.8, egui::Color32::from_rgba_unmultiplied(210, 68, 80, prompt_alpha)), egui::StrokeKind::Inside);
+            painter.text(draw_rect.center(), egui::Align2::CENTER_CENTER, "YES", egui::FontId::monospace(7.0), fade_color(TEXT, end_prompt_opacity));
+            if response.hovered() { ctx.set_cursor_icon(egui::CursorIcon::PointingHand); }
+        }
+    }
+
     // Independent MUFFLED switch.
     let control_hover = ctx.animate_value_with_time(
         egui::Id::new(("nexus_environment_muffled_hover_v4", index)),
@@ -3528,12 +3655,18 @@ fn animation_card(
         }
     }
 
-    if hovered || (hover > 0.001 && hover < 0.999) || pressed > 0.001 || (control_hover > 0.001 && control_hover < 0.999) {
+    if hovered || (hover > 0.001 && hover < 0.999) || pressed > 0.001
+        || (control_hover > 0.001 && control_hover < 0.999)
+        || (end_button_hover > 0.001 && end_button_hover < 0.999)
+        || (end_feature_visible && (end_prompt_open || end_button_unlocked))
+    {
         ctx.request_repaint();
     }
 
-    if interactive && (top_response.clicked() || lower_response.clicked()) {
-        Some(kind)
+    if card_action.is_some() {
+        card_action
+    } else if interactive && !end_prompt_open && (top_response.clicked() || lower_response.clicked()) {
+        Some(AnimationCardAction::Launch(kind))
     } else {
         None
     }

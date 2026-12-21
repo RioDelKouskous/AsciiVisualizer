@@ -1,0 +1,4 @@
+android:
+  manifest:
+    sdk:
+      min_sdk_version: 26

@@ -80,7 +80,7 @@ pub struct Visualizer {
 impl Visualizer {
     pub fn new() -> Self {
         let saved_settings = crate::settings::load();
-        let discord_rpc_enabled = saved_settings.discord_rpc_enabled;
+        let discord_rpc_enabled = !cfg!(target_os = "android") && saved_settings.discord_rpc_enabled;
         let discord_rpc = DiscordPresence::new(discord_rpc_enabled);
         discord_rpc.set_activity(
             "Browsing the NEXUS library",
@@ -463,9 +463,10 @@ fn show_interruption_screen(
 }
 
 impl eframe::App for Visualizer {
-    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // Emergency toggle: Ctrl+Shift+B always switches borderless mode,
         // even if the custom title controls are difficult to reach.
+        #[cfg(not(target_os = "android"))]
         if ctx.input(|input| {
             input.modifiers.ctrl
                 && input.modifiers.shift
@@ -475,13 +476,17 @@ impl eframe::App for Visualizer {
             crate::settings::set_borderless(self.borderless);
         }
 
-        self.borderless_window.sync(
-            ctx,
-            frame,
-            self.borderless,
-            self.borderless && !self.fullscreen,
-        );
+        #[cfg(not(target_os = "android"))]
+        {
+            self.borderless_window.sync(
+                ctx,
+                _frame,
+                self.borderless,
+                self.borderless && !self.fullscreen,
+            );
+        }
 
+        #[cfg(not(target_os = "android"))]
         if !self.window_level_initialized {
             let level = if self.always_on_top {
                 egui::WindowLevel::AlwaysOnTop
@@ -497,7 +502,10 @@ impl eframe::App for Visualizer {
             .map(|animation| animation.blocks_escape())
             .unwrap_or(false);
 
-        if !animation_blocks_escape && ctx.input(|i| i.key_pressed(egui::Key::F11)) {
+        if !cfg!(target_os = "android")
+            && !animation_blocks_escape
+            && ctx.input(|i| i.key_pressed(egui::Key::F11))
+        {
             self.fullscreen = !self.fullscreen;
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
         }
@@ -589,8 +597,12 @@ impl eframe::App for Visualizer {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(egui::Color32::from_rgb(5, 8, 14)))
             .show(ctx, |ui| {
+                #[cfg(target_os = "android")]
+                ui.add_space(32.0);
+
                 if self.borderless && !self.fullscreen && self.screen != Screen::Interruption
                     && !animation_blocks_escape
+                    && !cfg!(target_os = "android")
                 {
                     borderless::show_titlebar(ui, ctx);
                 }
@@ -632,12 +644,15 @@ impl eframe::App for Visualizer {
                         }
 
                         if self.always_on_top != previous_pin_state {
-                            let level = if self.always_on_top {
-                                egui::WindowLevel::AlwaysOnTop
-                            } else {
-                                egui::WindowLevel::Normal
-                            };
-                            ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(level));
+                            #[cfg(not(target_os = "android"))]
+                            {
+                                let level = if self.always_on_top {
+                                    egui::WindowLevel::AlwaysOnTop
+                                } else {
+                                    egui::WindowLevel::Normal
+                                };
+                                ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(level));
+                            }
                             crate::settings::set_always_on_top(self.always_on_top);
                         }
 
@@ -646,10 +661,18 @@ impl eframe::App for Visualizer {
                         }
 
                         if self.discord_rpc_enabled != previous_discord_rpc_state {
-                            crate::settings::set_discord_rpc_enabled(self.discord_rpc_enabled);
-                            self.discord_rpc.set_enabled(self.discord_rpc_enabled);
-                            if self.discord_rpc_enabled {
-                                self.update_discord_presence();
+                            #[cfg(not(target_os = "android"))]
+                            {
+                                crate::settings::set_discord_rpc_enabled(self.discord_rpc_enabled);
+                                self.discord_rpc.set_enabled(self.discord_rpc_enabled);
+                                if self.discord_rpc_enabled {
+                                    self.update_discord_presence();
+                                }
+                            }
+                            #[cfg(target_os = "android")]
+                            {
+                                self.discord_rpc_enabled = false;
+                                crate::settings::set_discord_rpc_enabled(false);
                             }
                         }
                     }
@@ -711,6 +734,7 @@ impl eframe::App for Visualizer {
         // occupy only a few points along the outer border.
         if self.borderless && !self.fullscreen && self.screen != Screen::Interruption
             && !animation_blocks_escape
+            && !cfg!(target_os = "android")
         {
             borderless::show_resize_handles(ctx);
         }

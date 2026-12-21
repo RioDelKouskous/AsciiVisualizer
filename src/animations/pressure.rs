@@ -337,8 +337,8 @@ impl Pressure {
             Self::draw_line(frame, p, q, SOFT_WHITE, 0);
         }
 
-        // Suspended crystal. Its mesh is projected from 3D and rotates around
-        // the horizontal X axis, so its silhouette narrows and its facets change.
+        // Suspended crystal. It spins around its own upright centreline,
+        // like a faceted shard turning in place rather than tumbling forward.
         self.draw_crystal(frame, cx, cy, rx, ry);
 
         // Tiny white registration marks at the four diagonal quadrants.
@@ -390,11 +390,11 @@ impl Pressure {
     }
 
     fn draw_crystal(&self, frame: &mut Frame, cx: f32, cy: f32, rx: f32, ry: f32) {
-        // Local model coordinates: X is horizontal, Y is the crystal's length,
-        // and Z is depth. Rotating around X is a genuine 3D rotation, not a
-        // 2D turn of the glyphs.
-        let angle = self.time * 0.92;
-        let (sin_x, cos_x) = angle.sin_cos();
+        // Local model coordinates: Y is the crystal's upright length.
+        // Rotate around that vertical axis so the broad face turns away and
+        // back toward the viewer without making the shard nod or tumble.
+        let angle = self.time * 0.72;
+        let (sin_y, cos_y) = angle.sin_cos();
 
         let mut vertices: Vec<[f32; 3]> = Vec::with_capacity(14);
         vertices.push([0.0, -1.0, 0.0]); // top tip
@@ -424,18 +424,16 @@ impl Pressure {
         let mut depths = Vec::with_capacity(vertices.len());
 
         for [x, y, z] in vertices {
-            // Rotate the crystal around the screen-horizontal X axis.
-            // X remains fixed; the vertical Y and depth Z coordinates orbit
-            // each other. A Y-axis rotation would leave its vertical silhouette
-            // unchanged and turn the shard around its own upright length.
-            let rotated_y = y * cos_x - z * sin_x;
-            let rotated_z = y * sin_x + z * cos_x;
+            // Y-axis rotation: the vertical coordinate stays fixed while
+            // horizontal position and depth orbit around the shard's long axis.
+            let rotated_x = x * cos_y + z * sin_y;
+            let rotated_z = -x * sin_y + z * cos_y;
 
-            // Perspective uses the transformed Z depth, not the original axis.
+            // Perspective uses the transformed depth to reveal each facet.
             let perspective = 1.0 / (1.0 + rotated_z * 0.075);
             projected.push((
-                cx + x * gem_width * perspective,
-                cy + rotated_y * gem_height * perspective,
+                cx + rotated_x * gem_width * perspective,
+                cy + y * gem_height * perspective,
             ));
             depths.push(rotated_z);
         }
@@ -467,8 +465,8 @@ impl Pressure {
         }
 
         // A bright moving glint follows the most forward-facing facet.
-        let glint_x = cx + (sin_x * 0.55) * gem_width * 0.30;
-        let glint_y = cy - gem_height * (0.50 + 0.12 * cos_x);
+        let glint_x = cx + sin_y * gem_width * 0.20;
+        let glint_y = cy - gem_height * 0.58;
         Self::put(frame, glint_x.round() as i32, glint_y.round() as i32, '✧', WHITE);
         Self::put(frame, cx.round() as i32, cy.round() as i32, '◆', WHITE);
     }

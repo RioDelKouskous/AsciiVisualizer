@@ -11,6 +11,9 @@ Discord : rioskai_ if you want new environments.
 2. Download **Source code (zip)** from that release.
 3. Extract the ZIP and launch `NEXUS.exe`.
 
+**MOBILE:**
+- Download the .apk file on the mobile release on your phone. (Might not be optimized)
+
 **Older pre-release:**
 - The `v.1.0` pre-release is an older snapshot and includes outdated content. Do not use it to get the latest version.
 

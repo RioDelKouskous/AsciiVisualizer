@@ -271,8 +271,8 @@ impl Visualizer {
                         install_requested = true;
                     }
                 } else {
-                    ui.label("This release does not have the Windows package attached yet.");
-                    ui.hyperlink_to("Open the GitHub release", info.release_url.as_str());
+                    ui.label("Automatic installation is not available for this release yet.");
+                    ui.label("The Windows update package has not been published. Please check again later.");
                 }
                 if let Some(error) = &update_error {
                     ui.add_space(6.0);

@@ -1,5 +1,6 @@
 pub mod borderless;
 pub mod discord_rpc;
+pub mod end_sequence;
 pub mod game_2048;
 pub mod hack_archive;
 pub mod menu;
@@ -28,6 +29,7 @@ enum Screen {
     Game2048,
     HackArchive,
     Interruption,
+    EndSequence,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -71,6 +73,7 @@ pub struct Visualizer {
     interruption_elapsed: f32,
     interruption_glitch_duration: f32,
     interruption_message_index: usize,
+    end_sequence: end_sequence::EndSequence,
 
     transition: f32,
     transition_active: bool,
@@ -148,6 +151,7 @@ impl Visualizer {
             interruption_elapsed: 0.0,
             interruption_glitch_duration: 0.0,
             interruption_message_index: 0,
+            end_sequence: end_sequence::EndSequence::default(),
 
             transition: 0.0,
             transition_active: false,
@@ -319,6 +323,10 @@ impl Visualizer {
             Screen::Interruption => self.discord_rpc.set_activity(
                 "Receiving an unknown transmission",
                 "Signal source unavailable",
+            ),
+            Screen::EndSequence => self.discord_rpc.set_activity(
+                "The archive has reached its final state",
+                "Observer authorization accepted",
             ),
         }
     }
@@ -660,10 +668,11 @@ impl eframe::App for Visualizer {
             self.window_level_initialized = true;
         }
 
-        let animation_blocks_escape = self.animation
-            .as_ref()
-            .map(|animation| animation.blocks_escape())
-            .unwrap_or(false);
+        let animation_blocks_escape = self.screen == Screen::EndSequence
+            || self.animation
+                .as_ref()
+                .map(|animation| animation.blocks_escape())
+                .unwrap_or(false);
 
         if !cfg!(target_os = "android")
             && !animation_blocks_escape
@@ -763,7 +772,7 @@ impl eframe::App for Visualizer {
                 #[cfg(target_os = "android")]
                 ui.add_space(24.0);
 
-                if self.borderless && !self.fullscreen && self.screen != Screen::Interruption
+                if self.borderless && !self.fullscreen && self.screen != Screen::Interruption && self.screen != Screen::EndSequence
                     && !animation_blocks_escape
                     && !cfg!(target_os = "android")
                 {
@@ -799,6 +808,15 @@ impl eframe::App for Visualizer {
                                 menu::MenuAction::Launch(kind) => self.launch(kind),
                                 menu::MenuAction::Open2048 => {
                                     self.start_transition(Screen::Game2048);
+                                }
+                                menu::MenuAction::StartEndSequence => {
+                                    self.end_sequence.start(ctx.input(|input| input.time));
+                                    if let Some(audio) = &mut self.audio {
+                                        audio.stop();
+                                        audio.stop_cinematic_immediate();
+                                    }
+                                    self.screen = Screen::EndSequence;
+                                    self.update_discord_presence();
                                 }
                                 menu::MenuAction::OpenHackArchive => {
                                     self.matrix_hack_seen = true;
@@ -882,6 +900,23 @@ impl eframe::App for Visualizer {
                             self.interruption_elapsed,
                         );
                     }
+                    Screen::EndSequence => {
+                        match self.end_sequence.show(
+                            ui,
+                            ctx,
+                            ctx.input(|input| input.time),
+                            self.audio.as_mut(),
+                        ) {
+                            end_sequence::Outcome::Running => {}
+                            end_sequence::Outcome::Restore => {
+                                self.screen = Screen::Menu;
+                                self.update_discord_presence();
+                            }
+                            end_sequence::Outcome::Exit => {
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            }
+                        }
+                    }
                     Screen::Game2048 => {
                         let exiting_to_menu = self.transition_active
                             && self.pending_screen == Some(Screen::Menu);
@@ -902,7 +937,7 @@ impl eframe::App for Visualizer {
 
         // The transparent edge/corner handles sit above the app content but
         // occupy only a few points along the outer border.
-        if self.borderless && !self.fullscreen && self.screen != Screen::Interruption
+        if self.borderless && !self.fullscreen && self.screen != Screen::Interruption && self.screen != Screen::EndSequence
             && !animation_blocks_escape
             && !cfg!(target_os = "android")
         {

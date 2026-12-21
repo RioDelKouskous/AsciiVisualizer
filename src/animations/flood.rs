@@ -475,7 +475,7 @@ impl Flood {
 
         // The centre is a small dark cleft with a sickly wet highlight, not
         // a huge glowing orb. The highlight lags slightly behind the motion.
-        let delayed_glint = (pulse * 0.82 + self.heartbeat_at_offset(0.045) * 0.18).clamp(0.0, 1.0);
+        let delayed_glint = (pulse * 0.82 + self.heartbeat_at_offset(-0.045) * 0.18).clamp(0.0, 1.0);
         let core = Self::blend([52, 48, 35], [142, 142, 77], delayed_glint);
         Self::put(frame, cx.round() as i32, cy.round() as i32, 'o', core);
         Self::put(frame, (cx - 1.0).round() as i32, (cy - 1.0).round() as i32, '.', [105, 93, 55]);

@@ -948,164 +948,147 @@ fn draw_download_image_glitches(
     time: f32,
     images: &[GlitchImage],
 ) {
-    for (index, image) in images.iter().enumerate() {
-        let index_seed = index as f32 + 11.0;
-        let period = 7.5 + seed_noise(index_seed * 3.17) * 4.0;
-        let offset = seed_noise(index_seed * 7.91 + 2.0) * period;
-        let cycle_time = (time + offset).rem_euclid(period);
-        let hold_time = 1.45 + seed_noise(index_seed * 5.37) * 0.55;
+    if images.is_empty() {
+        return;
+    }
 
-        // Each frame appears rarely, then hangs around as a damaged recording.
-        if cycle_time > hold_time {
-            continue;
-        }
+    // One shared timeline for the entire effect. The previous per-image
+    // timers allowed several photos to overlap and overwhelm the dialogue.
+    // Now a single small frame appears roughly once every 18–24 seconds.
+    const CYCLE_SECONDS: f32 = 21.0;
+    let cycle = (time / CYCLE_SECONDS).floor().max(0.0) as usize;
+    let cycle_time = time.rem_euclid(CYCLE_SECONDS);
+    let cycle_seed = cycle as f32 * 19.73 + 8.41;
+    let appearance_at = 1.5 + seed_noise(cycle_seed) * 3.5;
+    let hold_time = 1.05 + seed_noise(cycle_seed * 2.17) * 0.35;
+    let elapsed_since_appearance = cycle_time - appearance_at;
 
-        // Quantize motion to a low refresh cadence so the recovered image
-        // visibly stutters instead of behaving like a clean, modern overlay.
-        let frame_tick = (time * 5.5).floor();
-        let frame_seed = frame_tick + index_seed * 29.71 + 6.0;
-        let pulse = seed_noise(frame_seed * 1.71 + 4.0);
-        let dropout_phase = (time * 5.5 + offset + index_seed * 0.73).fract();
-        if dropout_phase < 0.15 + pulse * 0.16 {
-            continue;
-        }
+    // Never draw multiple images at once. A brief dropout makes the one
+    // selected frame stutter without increasing the number of appearances.
+    if elapsed_since_appearance < 0.0 || elapsed_since_appearance > hold_time {
+        return;
+    }
 
-        let max_dimension = screen.width().min(screen.height())
-            * (0.085 + seed_noise(index_seed * 2.13) * 0.075);
-        let aspect = image.aspect_ratio.clamp(0.48, 2.08);
-        let (width, height) = if aspect >= 1.0 {
-            (max_dimension, max_dimension / aspect)
+    let image_index = (cycle.wrapping_mul(17).wrapping_add(3)) % images.len();
+    let image = &images[image_index];
+    let frame_tick = (time * 4.0).floor();
+    let frame_seed = frame_tick + cycle_seed * 3.19;
+    let pulse = seed_noise(frame_seed * 1.71 + 4.0);
+    let dropout_phase = (time * 4.0 + cycle_seed).fract();
+    if dropout_phase < 0.22 + pulse * 0.18 {
+        return;
+    }
+
+    // Keep the frame deliberately small: about 7–10% of the screen's
+    // shorter dimension, never a large floating photo panel.
+    let max_dimension = screen.width().min(screen.height())
+        * (0.075 + seed_noise(cycle_seed * 2.13) * 0.035);
+    let aspect = image.aspect_ratio.clamp(0.48, 2.08);
+    let (width, height) = if aspect >= 1.0 {
+        (max_dimension, max_dimension / aspect)
+    } else {
+        (max_dimension * aspect, max_dimension)
+    };
+    let max_x = (screen.width() - width - 18.0).max(0.0);
+    let max_y = (screen.height() - height - 46.0).max(0.0);
+    let jitter = egui::vec2(
+        (seed_noise(frame_seed * 3.17 + 1.0) - 0.5) * 5.0,
+        (seed_noise(frame_seed * 4.31 + 9.0) - 0.5) * 4.0,
+    );
+    let x = screen.left() + 9.0
+        + seed_noise(cycle_seed * 8.31 + 1.0) * max_x
+        + jitter.x;
+    let y = screen.top() + 18.0
+        + seed_noise(cycle_seed * 4.31 + 9.0) * max_y
+        + jitter.y;
+    let rect = egui::Rect::from_min_size(
+        egui::pos2(x, y),
+        egui::vec2(width.max(34.0), height.max(34.0)),
+    ).intersect(screen);
+    if rect.width() < 8.0 || rect.height() < 8.0 {
+        return;
+    }
+
+    let alpha = (150.0 + pulse * 70.0) as u8;
+    let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+
+    // Slight chromatic misregistration, restrained so the image stays small.
+    painter.image(
+        image.texture.id(),
+        rect.translate(egui::vec2(-2.0, 0.5)),
+        uv,
+        egui::Color32::from_rgba_unmultiplied(255, 38, 61, 43),
+    );
+    painter.image(
+        image.texture.id(),
+        rect.translate(egui::vec2(2.0, -0.5)),
+        uv,
+        egui::Color32::from_rgba_unmultiplied(48, 210, 235, 39),
+    );
+    painter.image(
+        image.texture.id(),
+        rect,
+        uv,
+        egui::Color32::from_white_alpha(alpha),
+    );
+
+    // A few aggressive, short tracking tears. The rest of the screen remains
+    // clear, so the VHS treatment doesn't turn into visual clutter.
+    for slice in 0..5 {
+        let slice_seed = frame_seed * 8.17 + slice as f32 * 3.7;
+        let band_top = rect.top() + seed_noise(slice_seed) * rect.height();
+        let band_height = rect.height() * (0.07 + seed_noise(slice_seed * 1.3) * 0.10);
+        let band_bottom = (band_top + band_height).min(rect.bottom());
+        let clip = egui::Rect::from_min_max(
+            egui::pos2(rect.left(), band_top),
+            egui::pos2(rect.right(), band_bottom),
+        );
+        let horizontal_shift = (seed_noise(slice_seed * 2.1) - 0.5) * rect.width() * 0.38;
+        let shifted_rect = rect.translate(egui::vec2(horizontal_shift, 0.0));
+        let tint = if slice % 2 == 0 {
+            egui::Color32::from_rgba_unmultiplied(255, 43, 69, 205)
         } else {
-            (max_dimension * aspect, max_dimension)
+            egui::Color32::from_rgba_unmultiplied(60, 222, 245, 180)
         };
-        let jitter = egui::vec2(
-            (seed_noise(frame_seed * 3.17 + 1.0) - 0.5) * 15.0,
-            (seed_noise(frame_seed * 4.31 + 9.0) - 0.5) * 9.0,
-        );
-        let max_x = (screen.width() - width - 18.0).max(0.0);
-        let max_y = (screen.height() - height - 46.0).max(0.0);
-        let x = screen.left() + 9.0
-            + seed_noise(index_seed * 8.31 + 1.0) * max_x
-            + jitter.x;
-        let y = screen.top() + 18.0
-            + seed_noise(index_seed * 4.31 + 9.0) * max_y
-            + jitter.y;
-        let rect = egui::Rect::from_min_size(
-            egui::pos2(x, y),
-            egui::vec2(width.max(38.0), height.max(38.0)),
-        ).intersect(screen);
-        if rect.width() < 8.0 || rect.height() < 8.0 {
-            continue;
-        }
+        painter.with_clip_rect(clip).image(image.texture.id(), shifted_rect, uv, tint);
+    }
 
-        let alpha = (164.0 + pulse * 82.0) as u8;
-        let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-
-        // Chromatic ghosts are deliberately misregistered from the main frame.
-        painter.image(
-            image.texture.id(),
-            rect.translate(egui::vec2(-3.0, 1.0)),
-            uv,
-            egui::Color32::from_rgba_unmultiplied(255, 38, 61, 58),
-        );
-        painter.image(
-            image.texture.id(),
-            rect.translate(egui::vec2(3.0, -1.0)),
-            uv,
-            egui::Color32::from_rgba_unmultiplied(48, 210, 235, 52),
-        );
-        painter.image(
-            image.texture.id(),
-            rect,
-            uv,
-            egui::Color32::from_white_alpha(alpha),
-        );
-
-        // Eight displaced horizontal bands create the characteristic VHS tear.
-        for slice in 0..8 {
-            let slice_seed = frame_seed * 8.17 + slice as f32 * 3.7;
-            let band_top = rect.top() + seed_noise(slice_seed) * rect.height();
-            let band_height = rect.height() * (0.055 + seed_noise(slice_seed * 1.3) * 0.12);
-            let band_bottom = (band_top + band_height).min(rect.bottom());
-            let clip = egui::Rect::from_min_max(
-                egui::pos2(rect.left(), band_top),
-                egui::pos2(rect.right(), band_bottom),
-            );
-            let horizontal_shift = (seed_noise(slice_seed * 2.1) - 0.5) * rect.width() * 0.46;
-            let vertical_shift = (seed_noise(slice_seed * 3.3) - 0.5) * 5.0;
-            let shifted_rect = rect.translate(egui::vec2(horizontal_shift, vertical_shift));
-            let tint = if slice % 3 == 0 {
-                egui::Color32::from_rgba_unmultiplied(255, 43, 69, 225)
-            } else if slice % 3 == 1 {
-                egui::Color32::from_rgba_unmultiplied(60, 222, 245, 205)
-            } else {
-                egui::Color32::from_white_alpha(205)
-            };
-            painter.with_clip_rect(clip).image(
-                image.texture.id(),
-                shifted_rect,
-                uv,
-                tint,
-            );
-        }
-
-        // Scanlines and noisy horizontal dropouts are clipped to the photo.
-        let image_painter = painter.with_clip_rect(rect);
-        for line in (0..rect.height() as usize).step_by(3) {
-            let scan_y = rect.top() + line as f32;
-            image_painter.rect_filled(
-                egui::Rect::from_min_size(
-                    egui::pos2(rect.left(), scan_y),
-                    egui::vec2(rect.width(), 1.0),
-                ),
-                0.0,
-                egui::Color32::from_black_alpha(56),
-            );
-        }
-        for tear in 0..5 {
-            let tear_seed = frame_seed * 4.13 + tear as f32 * 5.91;
-            let tear_y = rect.top() + seed_noise(tear_seed) * rect.height();
-            let tear_width = rect.width() * (0.22 + seed_noise(tear_seed * 1.7) * 0.78);
-            let tear_x = rect.left() + seed_noise(tear_seed * 2.3) * (rect.width() - tear_width).max(0.0);
-            let tear_rect = egui::Rect::from_min_size(
-                egui::pos2(tear_x, tear_y),
-                egui::vec2(tear_width, 1.0 + seed_noise(tear_seed * 3.1) * 4.0),
-            );
-            image_painter.rect_filled(
-                tear_rect,
-                0.0,
-                if tear % 2 == 0 {
-                    egui::Color32::from_rgba_unmultiplied(237, 49, 72, 185)
-                } else {
-                    egui::Color32::from_rgba_unmultiplied(42, 206, 232, 165)
-                },
-            );
-        }
-
-        let tracking_y = rect.top() + (time * 1.8 + offset).fract() * rect.height();
+    let image_painter = painter.with_clip_rect(rect);
+    for line in (0..rect.height() as usize).step_by(4) {
+        let scan_y = rect.top() + line as f32;
         image_painter.rect_filled(
             egui::Rect::from_min_size(
-                egui::pos2(rect.left(), tracking_y),
-                egui::vec2(rect.width(), 2.0),
+                egui::pos2(rect.left(), scan_y),
+                egui::vec2(rect.width(), 1.0),
             ),
             0.0,
-            egui::Color32::from_white_alpha(105),
-        );
-        painter.rect_stroke(
-            rect,
-            1.0,
-            egui::Stroke::new(
-                1.1_f32,
-                egui::Color32::from_rgba_unmultiplied(220, 65, 82, alpha),
-            ),
-            egui::StrokeKind::Inside,
-        );
-        painter.text(
-            egui::pos2(rect.center().x, rect.bottom() + 8.0),
-            egui::Align2::CENTER_CENTER,
-            format!("RECOVERED FRAME // {:02}", index + 1),
-            egui::FontId::monospace(5.4),
-            egui::Color32::from_rgb(151, 129, 137),
+            egui::Color32::from_black_alpha(48),
         );
     }
+
+    let tracking_y = rect.top() + (elapsed_since_appearance * 2.0).fract() * rect.height();
+    image_painter.rect_filled(
+        egui::Rect::from_min_size(
+            egui::pos2(rect.left(), tracking_y),
+            egui::vec2(rect.width(), 2.0),
+        ),
+        0.0,
+        egui::Color32::from_white_alpha(96),
+    );
+    painter.rect_stroke(
+        rect,
+        1.0,
+        egui::Stroke::new(
+            1.0_f32,
+            egui::Color32::from_rgba_unmultiplied(220, 65, 82, alpha),
+        ),
+        egui::StrokeKind::Inside,
+    );
+    painter.text(
+        egui::pos2(rect.center().x, rect.bottom() + 7.0),
+        egui::Align2::CENTER_CENTER,
+        format!("RECOVERED FRAME // {:02}", image_index + 1),
+        egui::FontId::monospace(5.2),
+        egui::Color32::from_rgb(151, 129, 137),
+    );
 }

@@ -344,12 +344,55 @@ impl NexusOs {
         let painter = ui.painter_at(screen);
         painter.rect_filled(screen, 0.0, WINDOW_BLACK);
 
+        // Leave a generous black surround so the operating system feels like
+        // a luminous CRT floating in a dark room, rather than a stretched app.
         let scale = (screen.width() / 1024.0)
             .min(screen.height() / 768.0)
-            .clamp(0.45, 3.0);
+            .clamp(0.45, 3.0)
+            * 0.84;
         let canvas_size = egui::vec2(1024.0 * scale, 768.0 * scale);
         let canvas = egui::Rect::from_center_size(screen.center(), canvas_size);
-        painter.rect_filled(canvas, 0.0, DESKTOP_BLUE);
+        let bezel = canvas.expand(24.0 * scale);
+
+        // Wide, layered blue phosphor bloom around the physical monitor.
+        for (spread, thickness, alpha) in [
+            (23.0, 34.0, 15),
+            (15.0, 25.0, 21),
+            (8.0, 15.0, 31),
+        ] {
+            painter.rect_stroke(
+                bezel.expand(spread * scale),
+                42.0 * scale,
+                egui::Stroke::new(
+                    thickness * scale,
+                    egui::Color32::from_rgba_unmultiplied(57, 132, 255, alpha),
+                ),
+                egui::StrokeKind::Inside,
+            );
+        }
+
+        // Matte charcoal casing with a thin metallic inner rim.
+        painter.rect_filled(
+            bezel,
+            34.0 * scale,
+            egui::Color32::from_rgb(7, 10, 18),
+        );
+        painter.rect_stroke(
+            bezel,
+            34.0 * scale,
+            egui::Stroke::new(2.2 * scale, egui::Color32::from_rgb(47, 59, 78)),
+            egui::StrokeKind::Inside,
+        );
+        painter.rect_stroke(
+            canvas.expand(2.0 * scale),
+            24.0 * scale,
+            egui::Stroke::new(
+                3.0 * scale,
+                egui::Color32::from_rgba_unmultiplied(115, 184, 255, 110),
+            ),
+            egui::StrokeKind::Inside,
+        );
+        painter.rect_filled(canvas, 20.0 * scale, DESKTOP_BLUE);
 
         // A faint system watermark is visible only in the open desktop space.
         painter.text(
@@ -1427,89 +1470,140 @@ impl NexusOs {
 /// a framebuffer/shader dependency so nexusOS stays inexpensive to render.
 fn draw_crt_overlay(painter: &egui::Painter, screen: egui::Rect, scale: f32, elapsed: f32) {
     let painter = painter.with_clip_rect(screen);
+    let center = screen.center();
+    let half_width = (screen.width() * 0.5).max(1.0);
+    let half_height = (screen.height() * 0.5).max(1.0);
 
-    // Low-frequency phosphor bloom around the glass/bezel. Multiple faint
-    // rounded strokes create a soft halo without washing out the desktop.
+    // Glass edge: a bright inner rim with a softer blue halo.
     for (inset, width, alpha) in [
-        (1.0, 13.0, 5),
-        (4.0, 8.0, 7),
-        (7.0, 4.0, 8),
+        (1.0, 7.0, 75),
+        (4.0, 5.0, 35),
+        (8.0, 3.0, 19),
     ] {
-        let glass = screen.shrink(inset * scale);
         painter.rect_stroke(
-            glass,
-            24.0 * scale,
+            screen.shrink(inset * scale),
+            25.0 * scale,
             egui::Stroke::new(
                 width * scale,
-                egui::Color32::from_rgba_unmultiplied(105, 165, 255, alpha),
+                egui::Color32::from_rgba_unmultiplied(112, 183, 255, alpha),
             ),
             egui::StrokeKind::Inside,
         );
     }
 
-    // Fine horizontal scanlines. The opacity is intentionally low so small
-    // Notepad text remains legible at the normal desktop viewing scale.
-    let scan_step = (3.0 * scale).max(1.0);
-    let mut y = screen.top() + scan_step;
+    // Moving scanlines. Their slight barrel bow makes the centre of the tube
+    // feel closer/larger while the corners recede into the curved glass.
+    let scan_step = (4.2 * scale).max(3.0);
+    let scan_offset = (elapsed * 17.0 * scale).rem_euclid(scan_step);
+    let mut y = screen.top() + scan_offset;
     while y < screen.bottom() {
-        painter.line_segment(
-            [egui::pos2(screen.left(), y), egui::pos2(screen.right(), y)],
+        let vertical = ((y - center.y) / half_height).clamp(-1.0, 1.0);
+        let mut points = Vec::with_capacity(17);
+        for segment in 0..=16 {
+            let t = segment as f32 / 16.0;
+            let x = screen.left() + t * screen.width();
+            let horizontal = t * 2.0 - 1.0;
+            let bow = vertical * 17.0 * scale * (1.0 - horizontal * horizontal);
+            points.push(egui::pos2(x, y + bow));
+        }
+        painter.line(
+            points,
             egui::Stroke::new(
-                (0.65 * scale).max(0.45),
-                egui::Color32::from_black_alpha(17),
+                (0.9 * scale).max(0.65),
+                egui::Color32::from_black_alpha(47),
             ),
         );
         y += scan_step;
     }
 
-    // Very subtle RGB phosphor grille. It is spaced in logical pixels so it
-    // remains a texture rather than distinct coloured bars on high-DPI screens.
-    let grille_step = (4.0 * scale).max(2.0);
-    let grille_width = (0.55 * scale).clamp(0.35, 1.25);
-    let phosphors = [
-        egui::Color32::from_rgba_unmultiplied(255, 92, 92, 4),
-        egui::Color32::from_rgba_unmultiplied(100, 255, 145, 4),
-        egui::Color32::from_rgba_unmultiplied(105, 150, 255, 5),
-    ];
-    let mut x = screen.left();
-    let mut phosphor = 0usize;
+    // A slowly travelling bright raster band gives the picture a living,
+    // analogue refresh cycle instead of a static overlay.
+    let roll_y = screen.top() + (elapsed * 0.19).fract() * screen.height();
+    for offset in -7..=7 {
+        let band_y = roll_y + offset as f32 * 2.2 * scale;
+        if band_y < screen.top() || band_y > screen.bottom() {
+            continue;
+        }
+        let strength = 1.0 - (offset as f32 / 8.0).abs();
+        let alpha = (4.0 + strength * 17.0) as u8;
+        let mut points = Vec::with_capacity(17);
+        for segment in 0..=16 {
+            let t = segment as f32 / 16.0;
+            let horizontal = t * 2.0 - 1.0;
+            let vertical = ((band_y - center.y) / half_height).clamp(-1.0, 1.0);
+            let bow = vertical * 17.0 * scale * (1.0 - horizontal * horizontal);
+            points.push(egui::pos2(
+                screen.left() + t * screen.width(),
+                band_y + bow,
+            ));
+        }
+        painter.line(
+            points,
+            egui::Stroke::new(
+                1.15 * scale,
+                egui::Color32::from_rgba_unmultiplied(154, 207, 255, alpha),
+            ),
+        );
+    }
+
+    // Curved vertical grille lines complete the convex/fisheye glass illusion.
+    // The lines bend outward around the centre and compress toward the edges.
+    let vertical_step = (46.0 * scale).max(24.0);
+    let mut x = screen.left() + vertical_step * 0.5;
     while x < screen.right() {
+        let horizontal = ((x - center.x) / half_width).clamp(-1.0, 1.0);
+        let mut points = Vec::with_capacity(13);
+        for segment in 0..=12 {
+            let t = segment as f32 / 12.0;
+            let y = screen.top() + t * screen.height();
+            let vertical = t * 2.0 - 1.0;
+            let bow = horizontal * 25.0 * scale * (1.0 - vertical * vertical);
+            points.push(egui::pos2(x + bow, y));
+        }
+        painter.line(
+            points,
+            egui::Stroke::new(
+                (0.65 * scale).max(0.45),
+                egui::Color32::from_rgba_unmultiplied(90, 150, 220, 12),
+            ),
+        );
+        x += vertical_step;
+    }
+
+    // RGB phosphor grille: stronger than the previous pass, but still fine
+    // enough to read as phosphor rather than obvious coloured striping.
+    let grille_step = (5.0 * scale).max(2.5);
+    let grille_width = (0.8 * scale).clamp(0.45, 1.5);
+    let phosphors = [
+        egui::Color32::from_rgba_unmultiplied(255, 92, 92, 8),
+        egui::Color32::from_rgba_unmultiplied(100, 255, 145, 8),
+        egui::Color32::from_rgba_unmultiplied(105, 150, 255, 10),
+    ];
+    let mut phosphor_x = screen.left();
+    let mut phosphor = 0usize;
+    while phosphor_x < screen.right() {
         painter.rect_filled(
             egui::Rect::from_min_size(
-                egui::pos2(x, screen.top()),
+                egui::pos2(phosphor_x, screen.top()),
                 egui::vec2(grille_width, screen.height()),
             ),
             0.0,
             phosphors[phosphor],
         );
         phosphor = (phosphor + 1) % phosphors.len();
-        x += grille_step / 3.0;
+        phosphor_x += grille_step / 3.0;
     }
 
-    // A very slow, low-opacity vertical brightness wave gives the glass a
-    // little life. It never flashes or changes enough to distract from text.
-    let wave_height = 22.0 * scale;
-    let wave_y = screen.top()
-        + ((elapsed * 17.0).sin() * 0.5 + 0.5)
-            * (screen.height() - wave_height).max(0.0);
-    painter.rect_filled(
-        egui::Rect::from_min_size(
-            egui::pos2(screen.left(), wave_y),
-            egui::vec2(screen.width(), wave_height),
-        ),
-        0.0,
-        egui::Color32::from_rgba_unmultiplied(150, 190, 255, 3),
-    );
-
-    // Gentle corner falloff suggests the rounded face of a CRT tube.
-    let corner_radius = 72.0 * scale;
+    // Darken the corners in nested curves. This makes the flat UI feel like
+    // it sits beneath a rounded glass face with a subtle barrel profile.
+    let corner_radius = 156.0 * scale;
     for corner in [
         screen.left_top(),
         screen.right_top(),
         screen.left_bottom(),
         screen.right_bottom(),
     ] {
-        for (radius, alpha) in [(1.0, 4), (0.72, 5), (0.44, 7)] {
+        for (radius, alpha) in [(1.0, 7), (0.70, 9), (0.42, 12)] {
             painter.circle_filled(
                 corner,
                 corner_radius * radius,
@@ -1518,9 +1612,27 @@ fn draw_crt_overlay(painter: &egui::Painter, screen: egui::Rect, scale: f32, ela
         }
     }
 
-    // Tiny analogue brightness drift. Keep it below visible flicker territory.
-    let flicker = (elapsed * 41.0).sin().abs();
-    let dim_alpha = (1.0 + flicker * 1.5) as u8;
+    // A faint glass reflection across the upper half of the screen.
+    let reflection_y = screen.top() + screen.height() * 0.12;
+    let reflection_points = (0..=20)
+        .map(|index| {
+            let t = index as f32 / 20.0;
+            let x = screen.left() + screen.width() * (0.08 + t * 0.84);
+            let y = reflection_y + (t - 0.5).powi(2) * 32.0 * scale;
+            egui::pos2(x, y)
+        })
+        .collect::<Vec<_>>();
+    painter.line(
+        reflection_points,
+        egui::Stroke::new(
+            2.0 * scale,
+            egui::Color32::from_rgba_unmultiplied(168, 211, 255, 17),
+        ),
+    );
+
+    // A tiny analogue brightness drift; visible as life, never as a strobe.
+    let flicker = (elapsed * 31.0).sin().abs();
+    let dim_alpha = (3.0 + flicker * 2.2) as u8;
     painter.rect_filled(
         screen,
         0.0,

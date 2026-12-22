@@ -1,7 +1,5 @@
 use crate::audio::AudioEngine;
 use eframe::egui;
-use rand::seq::SliceRandom;
-use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -23,24 +21,11 @@ pub enum Outcome {
     Exit,
 }
 
-struct GlitchImage {
-    texture: egui::TextureHandle,
-    aspect_ratio: f32,
-}
-
-struct DecodedGlitchImage {
-    width: usize,
-    height: usize,
-    rgba: Vec<u8>,
-}
-
 pub struct EndSequence {
     phase: Phase,
     phase_started_at: f64,
     message_index: usize,
     local_username: String,
-    image_load_receiver: Option<Receiver<Vec<DecodedGlitchImage>>>,
-    glitch_images: Vec<GlitchImage>,
 }
 
 impl Default for EndSequence {
@@ -50,57 +35,16 @@ impl Default for EndSequence {
             phase_started_at: 0.0,
             message_index: 0,
             local_username: detect_local_username(),
-            image_load_receiver: None,
-            glitch_images: Vec::new(),
         }
     }
 }
 
 impl EndSequence {
     pub fn start(&mut self, time: f64) {
-        let settings = crate::settings::load();
         self.phase = Phase::Drop;
         self.phase_started_at = time;
         self.message_index = 0;
         self.local_username = detect_local_username();
-        self.glitch_images.clear();
-        self.image_load_receiver = settings.downloads_glitch_images_enabled.then(|| {
-            begin_download_image_load(settings.downloads_glitch_images_count as usize)
-        });
-    }
-
-    pub fn clear_glitch_images(&mut self) {
-        self.glitch_images.clear();
-        self.image_load_receiver = None;
-    }
-
-    fn receive_glitch_images(&mut self, ctx: &egui::Context) {
-        match self.image_load_receiver.as_ref().map(|receiver| receiver.try_recv()) {
-            Some(Ok(images)) => {
-                self.image_load_receiver = None;
-                self.glitch_images.clear();
-                for (index, decoded) in images.into_iter().enumerate() {
-                    let aspect_ratio = decoded.width as f32 / decoded.height.max(1) as f32;
-                    let color_image = egui::ColorImage::from_rgba_unmultiplied(
-                        [decoded.width, decoded.height],
-                        &decoded.rgba,
-                    );
-                    let texture = ctx.load_texture(
-                        format!("nexus-download-glitch-{index}"),
-                        color_image,
-                        egui::TextureOptions::LINEAR,
-                    );
-                    self.glitch_images.push(GlitchImage { texture, aspect_ratio });
-                }
-            }
-            Some(Err(TryRecvError::Disconnected)) => {
-                self.image_load_receiver = None;
-            }
-            Some(Err(TryRecvError::Empty)) => {
-                ctx.request_repaint_after(Duration::from_millis(90));
-            }
-            None => {}
-        }
     }
 
     fn enter(&mut self, phase: Phase, time: f64) {
@@ -115,7 +59,6 @@ impl EndSequence {
         time: f64,
         mut audio: Option<&mut AudioEngine>,
     ) -> Outcome {
-        self.receive_glitch_images(ctx);
         let screen = ui.max_rect();
         let painter = ui.painter_at(screen);
         let elapsed = (time - self.phase_started_at).max(0.0) as f32;
@@ -152,11 +95,7 @@ impl EndSequence {
             Phase::Dialogue => {
                 painter.rect_filled(screen, 0.0, egui::Color32::from_rgb(2, 3, 5));
                 draw_vhs_details(&painter, screen, time as f32, 1.0);
-                if self.glitch_images.is_empty() {
-                    draw_unknown_profile(&painter, screen, time as f32, &self.local_username);
-                } else {
-                    draw_download_image_glitches(&painter, screen, time as f32, &self.glitch_images);
-                }
+                draw_rare_signal_glitches(&painter, screen, time as f32);
 
                 let greeting = format!(
                     "Hello, {}.\nI wondered when you would find this signal.",
@@ -239,6 +178,7 @@ impl EndSequence {
                 painter.rect_filled(screen, 0.0, egui::Color32::from_rgb(1, 2, 4));
                 let choice_fade = (elapsed / 0.85).clamp(0.0, 1.0);
                 draw_vhs_details(&painter, screen, time as f32, 0.45 + choice_fade * 0.37);
+                draw_rare_signal_glitches(&painter, screen, time as f32);
                 let panel = egui::Rect::from_center_size(
                     screen.center(),
                     egui::vec2((screen.width() * 0.72).clamp(310.0, 660.0), 180.0),
@@ -690,90 +630,42 @@ fn draw_vhs_details(painter: &egui::Painter, screen: egui::Rect, time: f32, stre
     );
 }
 
-fn draw_unknown_profile(
-    painter: &egui::Painter,
-    screen: egui::Rect,
-    time: f32,
-    username: &str,
-) {
-    // The local account name is available without Discord authentication.
-    // The portrait remains an abstract cache silhouette rather than pretending
-    // that NEXUS has obtained a private Discord avatar.
-    let tick = (time * 1.35).floor();
-    let phase = (time * 1.35).fract();
-    let seed = tick + 17.0;
-    let hash = |value: f32| {
-        let raw = (value.sin() * 43_758.547).fract();
-        if raw < 0.0 { raw + 1.0 } else { raw }
-    };
-    let pulse = hash(seed * 1.71 + 4.0);
-    let visible = phase < (0.10 + pulse * 0.10) || (pulse > 0.83 && phase < 0.31);
-    if !visible {
+fn draw_rare_signal_glitches(painter: &egui::Painter, screen: egui::Rect, time: f32) {
+    // A very brief signal tear about once every eleven seconds. It is only
+    // a couple of thin horizontal fragments, never an image or full-screen flash.
+    const CYCLE_SECONDS: f32 = 11.0;
+    let cycle = (time / CYCLE_SECONDS).floor();
+    let cycle_time = time.rem_euclid(CYCLE_SECONDS);
+    let seed = cycle * 17.73 + 5.0;
+    let glitch_at = 2.0 + seed_noise(seed) * 6.5;
+    let elapsed = cycle_time - glitch_at;
+    if !(0.0..=0.075).contains(&elapsed) {
         return;
     }
 
-    let size = (screen.width().min(screen.height()) * (0.12 + hash(seed * 2.13) * 0.08))
-        .clamp(66.0, 116.0);
-    let max_x = (screen.width() - size - 24.0).max(0.0);
-    let max_y = (screen.height() - size * 0.88 - 56.0).max(0.0);
-    let x = screen.left() + 12.0 + hash(seed * 3.17 + 1.0) * max_x;
-    let y = screen.top() + 18.0 + hash(seed * 4.31 + 9.0) * max_y;
-    let rect = egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(size, size * 0.88));
-    let alpha = (112.0 + hash(seed * 5.73) * 90.0) as u8;
-
-    painter.rect_filled(rect, 3.0, egui::Color32::from_rgba_unmultiplied(8, 13, 19, alpha));
-    painter.rect_stroke(
-        rect,
-        3.0,
-        egui::Stroke::new(0.9, egui::Color32::from_rgba_unmultiplied(132, 72, 82, alpha)),
-        egui::StrokeKind::Inside,
-    );
-
-    let cx = rect.center().x + (time * 29.0).sin() * 3.5;
-    let cy = rect.top() + rect.height() * 0.37;
-    let head_radius = size * 0.15;
-    painter.circle_filled(
-        egui::pos2(cx, cy),
-        head_radius,
-        egui::Color32::from_rgba_unmultiplied(35, 40, 47, alpha),
-    );
-    painter.circle_stroke(
-        egui::pos2(cx, cy),
-        head_radius,
-        egui::Stroke::new(0.9, egui::Color32::from_rgba_unmultiplied(157, 91, 100, alpha)),
-    );
-    painter.rect_filled(
-        egui::Rect::from_min_max(
-            egui::pos2(rect.left() + size * 0.17, rect.top() + size * 0.52),
-            egui::pos2(rect.right() - size * 0.17, rect.bottom() - size * 0.06),
-        ),
-        13.0,
-        egui::Color32::from_rgba_unmultiplied(27, 33, 39, alpha),
-    );
-
-    for slice in 0..6 {
-        let y = rect.top() + (slice as f32 + 1.0) * rect.height() / 7.0;
-        let tear = hash(seed * 8.17 + slice as f32 * 3.7);
-        let shift = (time * 23.0 + slice as f32 * 2.1).sin() * 13.0;
-        let width = rect.width() * (0.24 + tear * 0.66);
+    let count = 1 + (seed_noise(seed * 4.9) * 2.0) as usize;
+    for index in 0..count {
+        let band_seed = seed + index as f32 * 13.17;
+        let y = screen.top() + seed_noise(band_seed * 2.31) * screen.height();
+        let width = screen.width() * (0.12 + seed_noise(band_seed * 3.71) * 0.27);
+        let x = screen.left() + seed_noise(band_seed * 5.13) * (screen.width() - width).max(0.0);
+        let height = 1.0 + seed_noise(band_seed * 7.19) * 1.5;
+        let red = egui::Rect::from_min_size(
+            egui::pos2(x, y),
+            egui::vec2(width, height),
+        );
+        let cyan = red.translate(egui::vec2(2.0, 1.5));
         painter.rect_filled(
-            egui::Rect::from_min_size(
-                egui::pos2(rect.left() + shift, y),
-                egui::vec2(width, if slice % 2 == 0 { 2.0 } else { 1.0 }),
-            ),
+            red,
             0.0,
-            egui::Color32::from_rgba_unmultiplied(198, 70, 84, (alpha as f32 * 0.58) as u8),
+            egui::Color32::from_rgba_unmultiplied(226, 49, 69, 92),
+        );
+        painter.rect_filled(
+            cyan,
+            0.0,
+            egui::Color32::from_rgba_unmultiplied(64, 194, 220, 70),
         );
     }
-
-    let label = format!("LOCAL ACCOUNT // {}", username);
-    painter.text(
-        egui::pos2(rect.center().x, rect.bottom() + 12.0),
-        egui::Align2::CENTER_CENTER,
-        label,
-        egui::FontId::monospace(5.8),
-        egui::Color32::from_rgb(160, 119, 124),
-    );
 }
 
 fn paint_choice_button(
@@ -829,266 +721,4 @@ fn draw_crash_bands(painter: &egui::Painter, screen: egui::Rect, time: f32) {
             egui::Color32::from_rgba_unmultiplied(196, 48, 62, 33),
         );
     }
-}
-
-
-fn begin_download_image_load(requested_images: usize) -> Receiver<Vec<DecodedGlitchImage>> {
-    let (sender, receiver) = mpsc::channel();
-    let spawn_result = std::thread::Builder::new()
-        .name("nexus-download-image-glitches".to_owned())
-        .spawn(move || {
-            let images = load_download_glitch_images(requested_images);
-            let _ = sender.send(images);
-        });
-    if let Err(error) = spawn_result {
-        eprintln!("NEXUS could not start the local image loader: {error}");
-    }
-    receiver
-}
-
-fn load_download_glitch_images(requested_images: usize) -> Vec<DecodedGlitchImage> {
-    // At the slider maximum, NEXUS considers all supported files in the
-    // Downloads folder and loads up to the 64-frame safety cap.
-    const MAX_ENTRIES_TO_CHECK: usize = 4096;
-    const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
-    const MAX_IMAGES: usize = crate::settings::MAX_DOWNLOAD_GLITCH_IMAGES as usize;
-
-    let requested_images = requested_images.clamp(1, MAX_IMAGES);
-    let max_decode_attempts = requested_images.saturating_mul(4).clamp(4, 256);
-
-    let Some(download_dir) = dirs::download_dir() else {
-        return Vec::new();
-    };
-    let Ok(entries) = std::fs::read_dir(download_dir) else {
-        return Vec::new();
-    };
-
-    let mut candidates = Vec::new();
-    for entry in entries.flatten().take(MAX_ENTRIES_TO_CHECK) {
-        let Ok(file_type) = entry.file_type() else {
-            continue;
-        };
-        if !file_type.is_file() {
-            continue;
-        }
-
-        let path = entry.path();
-        if path.file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name.starts_with('.'))
-        {
-            continue;
-        }
-
-        let extension = path.extension()
-            .and_then(|extension| extension.to_str())
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        if !matches!(extension.as_str(), "jpg" | "jpeg" | "png") {
-            continue;
-        }
-
-        let Ok(metadata) = entry.metadata() else {
-            continue;
-        };
-        if metadata.len() < 128 || metadata.len() > MAX_FILE_BYTES {
-            continue;
-        }
-
-        candidates.push(path);
-    }
-
-    let mut rng = rand::rng();
-    candidates.shuffle(&mut rng);
-
-    let mut decoded_images = Vec::new();
-    for path in candidates.into_iter().take(max_decode_attempts) {
-        if decoded_images.len() >= requested_images {
-            break;
-        }
-
-        // A malformed local image should not be able to crash the UI thread.
-        let decoded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            decode_download_glitch_image(&path)
-        }));
-        if let Ok(Some(image)) = decoded {
-            decoded_images.push(image);
-        }
-    }
-
-    decoded_images
-}
-
-fn decode_download_glitch_image(path: &std::path::Path) -> Option<DecodedGlitchImage> {
-    let mut reader = image::ImageReader::open(path).ok()?;
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(4096);
-    limits.max_image_height = Some(4096);
-    limits.max_alloc = Some(64 * 1024 * 1024);
-    reader.limits(limits);
-
-    let decoded = reader.decode().ok()?;
-    let thumbnail = decoded.thumbnail(384, 384).to_rgba8();
-    let width = thumbnail.width() as usize;
-    let height = thumbnail.height() as usize;
-    if width == 0 || height == 0 {
-        return None;
-    }
-
-    Some(DecodedGlitchImage {
-        width,
-        height,
-        rgba: thumbnail.into_raw(),
-    })
-}
-
-fn draw_download_image_glitches(
-    painter: &egui::Painter,
-    screen: egui::Rect,
-    time: f32,
-    images: &[GlitchImage],
-) {
-    if images.is_empty() {
-        return;
-    }
-
-    // One shared timeline for the entire effect. The previous per-image
-    // timers allowed several photos to overlap and overwhelm the dialogue.
-    // Now a single small frame appears roughly once every 18–24 seconds.
-    const CYCLE_SECONDS: f32 = 21.0;
-    let cycle = (time / CYCLE_SECONDS).floor().max(0.0) as usize;
-    let cycle_time = time.rem_euclid(CYCLE_SECONDS);
-    let cycle_seed = cycle as f32 * 19.73 + 8.41;
-    let appearance_at = 1.5 + seed_noise(cycle_seed) * 3.5;
-    let hold_time = 1.05 + seed_noise(cycle_seed * 2.17) * 0.35;
-    let elapsed_since_appearance = cycle_time - appearance_at;
-
-    // Never draw multiple images at once. A brief dropout makes the one
-    // selected frame stutter without increasing the number of appearances.
-    if elapsed_since_appearance < 0.0 || elapsed_since_appearance > hold_time {
-        return;
-    }
-
-    let image_index = (cycle.wrapping_mul(17).wrapping_add(3)) % images.len();
-    let image = &images[image_index];
-    let frame_tick = (time * 4.0).floor();
-    let frame_seed = frame_tick + cycle_seed * 3.19;
-    let pulse = seed_noise(frame_seed * 1.71 + 4.0);
-    let dropout_phase = (time * 4.0 + cycle_seed).fract();
-    if dropout_phase < 0.22 + pulse * 0.18 {
-        return;
-    }
-
-    // Keep the frame deliberately small: about 7–10% of the screen's
-    // shorter dimension, never a large floating photo panel.
-    let max_dimension = screen.width().min(screen.height())
-        * (0.075 + seed_noise(cycle_seed * 2.13) * 0.035);
-    let aspect = image.aspect_ratio.clamp(0.48, 2.08);
-    let (width, height) = if aspect >= 1.0 {
-        (max_dimension, max_dimension / aspect)
-    } else {
-        (max_dimension * aspect, max_dimension)
-    };
-    let max_x = (screen.width() - width - 18.0).max(0.0);
-    let max_y = (screen.height() - height - 46.0).max(0.0);
-    let jitter = egui::vec2(
-        (seed_noise(frame_seed * 3.17 + 1.0) - 0.5) * 5.0,
-        (seed_noise(frame_seed * 4.31 + 9.0) - 0.5) * 4.0,
-    );
-    let x = screen.left() + 9.0
-        + seed_noise(cycle_seed * 8.31 + 1.0) * max_x
-        + jitter.x;
-    let y = screen.top() + 18.0
-        + seed_noise(cycle_seed * 4.31 + 9.0) * max_y
-        + jitter.y;
-    let rect = egui::Rect::from_min_size(
-        egui::pos2(x, y),
-        egui::vec2(width.max(34.0), height.max(34.0)),
-    ).intersect(screen);
-    if rect.width() < 8.0 || rect.height() < 8.0 {
-        return;
-    }
-
-    let alpha = (150.0 + pulse * 70.0) as u8;
-    let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-
-    // Slight chromatic misregistration, restrained so the image stays small.
-    painter.image(
-        image.texture.id(),
-        rect.translate(egui::vec2(-2.0, 0.5)),
-        uv,
-        egui::Color32::from_rgba_unmultiplied(255, 38, 61, 43),
-    );
-    painter.image(
-        image.texture.id(),
-        rect.translate(egui::vec2(2.0, -0.5)),
-        uv,
-        egui::Color32::from_rgba_unmultiplied(48, 210, 235, 39),
-    );
-    painter.image(
-        image.texture.id(),
-        rect,
-        uv,
-        egui::Color32::from_white_alpha(alpha),
-    );
-
-    // A few aggressive, short tracking tears. The rest of the screen remains
-    // clear, so the VHS treatment doesn't turn into visual clutter.
-    for slice in 0..5 {
-        let slice_seed = frame_seed * 8.17 + slice as f32 * 3.7;
-        let band_top = rect.top() + seed_noise(slice_seed) * rect.height();
-        let band_height = rect.height() * (0.07 + seed_noise(slice_seed * 1.3) * 0.10);
-        let band_bottom = (band_top + band_height).min(rect.bottom());
-        let clip = egui::Rect::from_min_max(
-            egui::pos2(rect.left(), band_top),
-            egui::pos2(rect.right(), band_bottom),
-        );
-        let horizontal_shift = (seed_noise(slice_seed * 2.1) - 0.5) * rect.width() * 0.38;
-        let shifted_rect = rect.translate(egui::vec2(horizontal_shift, 0.0));
-        let tint = if slice % 2 == 0 {
-            egui::Color32::from_rgba_unmultiplied(255, 43, 69, 205)
-        } else {
-            egui::Color32::from_rgba_unmultiplied(60, 222, 245, 180)
-        };
-        painter.with_clip_rect(clip).image(image.texture.id(), shifted_rect, uv, tint);
-    }
-
-    let image_painter = painter.with_clip_rect(rect);
-    for line in (0..rect.height() as usize).step_by(4) {
-        let scan_y = rect.top() + line as f32;
-        image_painter.rect_filled(
-            egui::Rect::from_min_size(
-                egui::pos2(rect.left(), scan_y),
-                egui::vec2(rect.width(), 1.0),
-            ),
-            0.0,
-            egui::Color32::from_black_alpha(48),
-        );
-    }
-
-    let tracking_y = rect.top() + (elapsed_since_appearance * 2.0).fract() * rect.height();
-    image_painter.rect_filled(
-        egui::Rect::from_min_size(
-            egui::pos2(rect.left(), tracking_y),
-            egui::vec2(rect.width(), 2.0),
-        ),
-        0.0,
-        egui::Color32::from_white_alpha(96),
-    );
-    painter.rect_stroke(
-        rect,
-        1.0,
-        egui::Stroke::new(
-            1.0_f32,
-            egui::Color32::from_rgba_unmultiplied(220, 65, 82, alpha),
-        ),
-        egui::StrokeKind::Inside,
-    );
-    painter.text(
-        egui::pos2(rect.center().x, rect.bottom() + 7.0),
-        egui::Align2::CENTER_CENTER,
-        format!("RECOVERED FRAME // {:02}", image_index + 1),
-        egui::FontId::monospace(5.2),
-        egui::Color32::from_rgb(151, 129, 137),
-    );
 }

@@ -929,6 +929,7 @@ impl eframe::App for Visualizer {
                         ) {
                             end_sequence::Outcome::Running => {}
                             end_sequence::Outcome::Restore => {
+                                self.end_sequence.clear_glitch_images();
                                 self.screen = Screen::Menu;
                                 self.update_discord_presence();
                             }

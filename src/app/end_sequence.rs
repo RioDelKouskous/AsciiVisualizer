@@ -6,7 +6,7 @@ use std::time::Duration;
 enum Phase {
     Countdown,
     ButtonPressed,
-    SignalFall,
+    Detonation,
     BlackPause,
     Dialogue,
     Choice,
@@ -79,10 +79,7 @@ impl EndSequence {
                     egui::FontId::monospace(8.0),
                     egui::Color32::from_rgb(104, 112, 121),
                 );
-                if elapsed >= 1.0 {
-                    if let Some(engine) = audio.as_deref_mut() {
-                        engine.play_end_button_click();
-                    }
+                if elapsed >= 0.72 {
                     self.enter(Phase::ButtonPressed, time);
                 }
             }
@@ -104,63 +101,19 @@ impl EndSequence {
                     egui::FontId::monospace(8.0),
                     egui::Color32::from_rgb(132, 66, 73),
                 );
-                if elapsed >= 1.0 {
-                    self.enter(Phase::SignalFall, time);
+                if elapsed >= 0.42 {
+                    self.enter(Phase::Detonation, time);
                 }
             }
-            Phase::SignalFall => {
-                painter.rect_filled(screen, 0.0, egui::Color32::from_rgb(2, 3, 5));
-                let progress = (elapsed / 1.75).clamp(0.0, 1.0);
-                let x = screen.center().x + (time as f32 * 0.7).sin() * screen.width() * 0.025;
-                let y = screen.top() - 24.0 + progress * (screen.height() + 55.0);
-                let core = egui::pos2(x, y);
-                for trail in 0..7 {
-                    let offset = trail as f32 * 7.0;
-                    let alpha = (110.0 - trail as f32 * 12.0).max(18.0) as u8;
-                    painter.line_segment(
-                        [
-                            core - egui::vec2(0.0, 17.0 + offset),
-                            core - egui::vec2(0.0, 7.0 + offset),
-                        ],
-                        egui::Stroke::new(
-                            if trail == 0 { 3.0 } else { 1.0 },
-                            egui::Color32::from_rgba_unmultiplied(255, 104, 83, alpha),
-                        ),
-                    );
-                }
-                painter.circle_filled(
-                    core,
-                    8.0 + (1.0 - progress) * 4.0,
-                    egui::Color32::from_rgb(255, 222, 185),
-                );
-                painter.circle_filled(
-                    core,
-                    17.0 + (1.0 - progress) * 9.0,
-                    egui::Color32::from_rgba_unmultiplied(255, 72, 67, 45),
-                );
-
-                if progress > 0.84 {
-                    let flash = ((progress - 0.84) / 0.16).clamp(0.0, 1.0);
-                    painter.rect_filled(
-                        screen,
-                        0.0,
-                        egui::Color32::from_white_alpha((flash * 245.0) as u8),
-                    );
-                }
-                painter.text(
-                    egui::pos2(screen.center().x, screen.bottom() - 38.0),
-                    egui::Align2::CENTER_CENTER,
-                    "TOTAL INTERFACE FAILURE",
-                    egui::FontId::monospace(9.0),
-                    egui::Color32::from_rgb(178, 57, 65),
-                );
-                if elapsed >= 1.75 {
+            Phase::Detonation => {
+                draw_nuclear_detonation(&painter, screen, elapsed);
+                if elapsed >= 4.65 {
                     self.enter(Phase::BlackPause, time);
                 }
             }
             Phase::BlackPause => {
                 painter.rect_filled(screen, 0.0, egui::Color32::BLACK);
-                if elapsed >= 1.1 {
+                if elapsed >= 0.85 {
                     if let Some(engine) = audio.as_deref_mut() {
                         engine.play_end_sequence_loops(false);
                     }
@@ -172,14 +125,17 @@ impl EndSequence {
                 draw_vhs_details(&painter, screen, time as f32, 1.0);
                 draw_unknown_profile(&painter, screen, time as f32);
 
-                const MESSAGES: [&str; 7] = [
-                    "Hello, Observer.",
-                    "You found the key. It was never meant to open a door.",
-                    "You thought the button was a way forward.",
-                    "It was the last boundary keeping every world apart.",
-                    "You pressed it. Now every world is silent.",
-                    "The archive has nothing left to remember.",
-                    "You wanted the end to arrive. It arrived.",
+                const MESSAGES: [&str; 10] = [
+                    "Hello, Observer.\nI wondered when you would find this signal.",
+                    "You thought the button was a way forward.\nIt was only a way to make the archive look back.",
+                    "Every world you visited left something behind.\nA light in a window. A sound in the distance.",
+                    "You called those moments coincidences.\nThe archive called them traces.",
+                    "I have watched you follow each one.\nYou were never as alone as the empty rooms suggested.",
+                    "The city went quiet, but the signal did not.\nIt learned the shape of your attention.",
+                    "You have been reading these words as if they were a message.\nThey are a record of the moment you arrived.",
+                    "There is no door behind this screen.\nOnly the archive, still trying to remember who opened it.",
+                    "You can leave whenever you choose.\nThe worlds will keep their lights on for a little longer.",
+                    "Thank you for listening, Observer.\nThis transmission will not repeat.",
                 ];
                 let message = MESSAGES[self.message_index.min(MESSAGES.len() - 1)];
                 let jitter = egui::vec2(
@@ -202,19 +158,25 @@ impl EndSequence {
                     egui::Color32::from_rgb(215, 220, 216),
                 );
                 painter.text(
+                    egui::pos2(screen.center().x, screen.top() + 35.0),
+                    egui::Align2::CENTER_CENTER,
+                    format!("TRANSMISSION  {:02} / {:02}", self.message_index + 1, MESSAGES.len()),
+                    egui::FontId::monospace(7.0),
+                    egui::Color32::from_rgb(105, 119, 128),
+                );
+                let prompt_alpha = (105.0 + (time as f32 * 2.6).sin().abs() * 75.0) as u8;
+                painter.text(
                     egui::pos2(screen.center().x, screen.bottom() - 34.0),
                     egui::Align2::CENTER_CENTER,
                     "CLICK TO CONTINUE",
                     egui::FontId::monospace(7.5),
-                    egui::Color32::from_rgba_unmultiplied(130, 143, 148, 105),
+                    egui::Color32::from_rgba_unmultiplied(153, 165, 170, prompt_alpha),
                 );
 
-                let advance = ctx.input(|input| {
-                    input.pointer.any_click()
-                        || input.key_pressed(egui::Key::Space)
-                        || input.key_pressed(egui::Key::Enter)
-                });
-                if advance || elapsed >= 3.1 {
+                // There is deliberately no timer-based advance: the viewer
+                // controls the pace of every line in this transmission.
+                let advance = ctx.input(|input| input.pointer.any_click());
+                if advance {
                     if self.message_index + 1 < MESSAGES.len() {
                         self.message_index += 1;
                         self.phase_started_at = time;
@@ -338,6 +300,147 @@ impl EndSequence {
     }
 }
 
+fn draw_nuclear_detonation(painter: &egui::Painter, screen: egui::Rect, elapsed: f32) {
+    painter.rect_filled(screen, 0.0, egui::Color32::from_rgb(1, 2, 5));
+
+    let growth = ((elapsed - 0.08) / 2.45).clamp(0.0, 1.0);
+    let eased = growth * growth * (3.0 - 2.0 * growth);
+    let fade = (1.0 - ((elapsed - 3.0) / 1.65).clamp(0.0, 1.0)).clamp(0.0, 1.0);
+    let cx = screen.center().x + (elapsed * 0.43).sin() * screen.width() * 0.006;
+    let ground_y = screen.bottom() - screen.height() * 0.13;
+    let cap_y = ground_y - screen.height() * 0.43 * eased;
+    let cap_rx = screen.width() * 0.235 * eased;
+    let cap_ry = screen.height() * 0.105 * eased;
+
+    // A wide, soft horizon glow establishes the scale of the flash.
+    for layer in (0..5).rev() {
+        let strength = 1.0 - layer as f32 * 0.16;
+        let radius = screen.width() * (0.10 + layer as f32 * 0.075) * eased;
+        painter.circle_filled(
+            egui::pos2(cx, ground_y),
+            radius.max(1.0),
+            egui::Color32::from_rgba_unmultiplied(
+                255,
+                (105.0 + strength * 92.0) as u8,
+                (46.0 + strength * 28.0) as u8,
+                (fade * (15.0 + strength * 20.0)) as u8,
+            ),
+        );
+    }
+
+    // Expanding rings are graphic shockwave cues, not a physical simulation.
+    for ring in 0..4 {
+        let delay = ring as f32 * 0.13;
+        let ring_t = ((elapsed - 0.13 - delay) / (1.45 + ring as f32 * 0.28)).clamp(0.0, 1.0);
+        if ring_t > 0.0 && ring_t < 1.0 {
+            let radius = screen.width() * (0.035 + ring_t * 0.54 + ring as f32 * 0.018);
+            painter.circle_stroke(
+                egui::pos2(cx, ground_y),
+                radius,
+                egui::Stroke::new(
+                    1.0 + (1.0 - ring_t) * 2.0,
+                    egui::Color32::from_rgba_unmultiplied(
+                        255, 190, 133, (fade * (125.0 * (1.0 - ring_t))) as u8,
+                    ),
+                ),
+            );
+        }
+    }
+
+    // The rising stem is built from overlapping light and smoke bands.
+    let stem_height = screen.height() * 0.47 * eased;
+    let stem_width = screen.width() * 0.052 * eased;
+    for band in 0..12 {
+        let t = band as f32 / 12.0;
+        let y = ground_y - stem_height + t * stem_height;
+        let width = stem_width * (0.52 + t * 0.72);
+        let color = if elapsed < 1.3 {
+            [255, (210.0 - t * 75.0) as u8, (117.0 - t * 62.0) as u8]
+        } else {
+            [(150.0 - t * 55.0) as u8, (104.0 - t * 35.0) as u8, (91.0 - t * 26.0) as u8]
+        };
+        painter.rect_filled(
+            egui::Rect::from_min_max(
+                egui::pos2(cx - width, y),
+                egui::pos2(cx + width, y + stem_height / 12.0 + 2.0),
+            ),
+            7.0,
+            egui::Color32::from_rgba_unmultiplied(color[0], color[1], color[2], (fade * 205.0) as u8),
+        );
+    }
+
+    // Layered lobes create an irregular, swelling cloud cap.
+    if eased > 0.01 {
+        for lobe in 0..9 {
+            let offset = lobe as f32 - 4.0;
+            let x = cx + offset * cap_rx * 0.205;
+            let y = cap_y + (offset.abs() / 4.0) * cap_ry * 0.18;
+            let radius = cap_ry * (0.78 + (4.0 - offset.abs()) * 0.17);
+            let soot = elapsed > 1.7;
+            let color = if soot {
+                [75, 79, 84]
+            } else if lobe % 3 == 0 {
+                [255, 133, 63]
+            } else {
+                [235, 91, 48]
+            };
+            painter.circle_filled(
+                egui::pos2(x, y),
+                radius.max(1.0),
+                egui::Color32::from_rgba_unmultiplied(color[0], color[1], color[2], (fade * 222.0) as u8),
+            );
+        }
+
+        // Hot inner core dims first; the outer cap lingers as ash.
+        let core_alpha = (fade * (205.0 * (1.0 - (elapsed / 3.5).clamp(0.0, 0.72)))) as u8;
+        painter.circle_filled(
+            egui::pos2(cx, cap_y + cap_ry * 0.36),
+            (cap_rx * 0.38).max(1.0),
+            egui::Color32::from_rgba_unmultiplied(255, 199, 107, core_alpha),
+        );
+    }
+
+    // A few rising smoke pockets break up the silhouette as it fades.
+    for wisp in 0..7 {
+        let seed = wisp as f32 * 7.31 + 2.0;
+        let drift = (elapsed * (0.37 + wisp as f32 * 0.035) + seed).sin();
+        let x = cx + drift * screen.width() * (0.06 + wisp as f32 * 0.012);
+        let y = cap_y - (wisp as f32 * 0.055 + 0.02) * screen.height() * eased;
+        let radius = (screen.height() * 0.025 * eased).max(1.0) * (0.72 + (wisp % 3) as f32 * 0.16);
+        painter.circle_filled(
+            egui::pos2(x, y),
+            radius,
+            egui::Color32::from_rgba_unmultiplied(90, 94, 100, (fade * 125.0) as u8),
+        );
+    }
+
+    // Keep the first flash almost pure white, then let it drain away to black.
+    let flash_alpha = if elapsed < 0.13 {
+        255.0
+    } else {
+        (1.0 - ((elapsed - 0.13) / 0.62).clamp(0.0, 1.0)).powf(1.65) * 255.0
+    };
+    if flash_alpha > 0.5 {
+        painter.rect_filled(screen, 0.0, egui::Color32::from_white_alpha(flash_alpha as u8));
+    }
+
+    // During the final fade, the whole image sinks into the VHS black pause.
+    let final_darkness = ((elapsed - 3.55) / 1.10).clamp(0.0, 1.0);
+    if final_darkness > 0.0 {
+        painter.rect_filled(screen, 0.0, egui::Color32::from_black_alpha((final_darkness * 248.0) as u8));
+    }
+
+    if elapsed < 0.9 {
+        painter.text(
+            egui::pos2(screen.center().x, screen.bottom() - 35.0),
+            egui::Align2::CENTER_CENTER,
+            "SIGNAL COLLAPSE // TOTAL WHITEOUT",
+            egui::FontId::monospace(7.5),
+            egui::Color32::from_rgba_unmultiplied(255, 225, 211, 145),
+        );
+    }
+}
+
 fn draw_red_button(painter: &egui::Painter, center: egui::Pos2, time: f32, pressed: bool) {
     let bob = if pressed { 0.0 } else { (time * 2.8).sin() * 2.0 };
     let center = center + egui::vec2(0.0, bob + if pressed { 3.5 } else { 0.0 });
@@ -382,44 +485,81 @@ fn draw_vhs_details(painter: &egui::Painter, screen: egui::Rect, time: f32, stre
 }
 
 fn draw_unknown_profile(painter: &egui::Painter, screen: egui::Rect, time: f32) {
-    let visible = (time * 1.73).sin() > -0.28 || (time * 4.9).sin() > 0.93;
+    // A short-lived profile-cache artifact jumps to a new screen position on
+    // every appearance. This remains a placeholder: unauthenticated Rich
+    // Presence cannot read the user's Discord avatar.
+    let tick = (time * 1.35).floor();
+    let phase = (time * 1.35).fract();
+    let seed = tick + 17.0;
+    let hash = |value: f32| {
+        let raw = (value.sin() * 43_758.547).fract();
+        if raw < 0.0 { raw + 1.0 } else { raw }
+    };
+    let pulse = hash(seed * 1.71 + 4.0);
+    let visible = phase < (0.10 + pulse * 0.10) || (pulse > 0.83 && phase < 0.31);
     if !visible {
         return;
     }
-    let size = (screen.width().min(screen.height()) * 0.19).clamp(76.0, 138.0);
-    let rect = egui::Rect::from_center_size(
-        screen.center() + egui::vec2(0.0, -105.0),
-        egui::vec2(size, size * 0.78),
+
+    let size = (screen.width().min(screen.height()) * (0.12 + hash(seed * 2.13) * 0.08))
+        .clamp(66.0, 116.0);
+    let max_x = (screen.width() - size - 24.0).max(0.0);
+    let max_y = (screen.height() - size * 0.88 - 56.0).max(0.0);
+    let x = screen.left() + 12.0 + hash(seed * 3.17 + 1.0) * max_x;
+    let y = screen.top() + 18.0 + hash(seed * 4.31 + 9.0) * max_y;
+    let rect = egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(size, size * 0.88));
+    let alpha = (112.0 + hash(seed * 5.73) * 90.0) as u8;
+
+    painter.rect_filled(rect, 3.0, egui::Color32::from_rgba_unmultiplied(8, 13, 19, alpha));
+    painter.rect_stroke(
+        rect,
+        3.0,
+        egui::Stroke::new(0.9, egui::Color32::from_rgba_unmultiplied(132, 72, 82, alpha)),
+        egui::StrokeKind::Inside,
     );
-    painter.rect_filled(rect, 3.0, egui::Color32::from_rgba_unmultiplied(10, 15, 20, 190));
-    painter.rect_stroke(rect, 3.0, egui::Stroke::new(0.8, egui::Color32::from_rgb(97, 60, 68)), egui::StrokeKind::Inside);
-    let cx = rect.center().x + (time * 18.0).sin() * 2.5;
-    let cy = rect.top() + rect.height() * 0.43;
-    painter.circle_filled(egui::pos2(cx, cy), size * 0.18, egui::Color32::from_rgb(28, 32, 37));
-    painter.circle_stroke(egui::pos2(cx, cy), size * 0.18, egui::Stroke::new(1.0, egui::Color32::from_rgb(124, 81, 88)));
+
+    let cx = rect.center().x + (time * 29.0).sin() * 3.5;
+    let cy = rect.top() + rect.height() * 0.37;
+    let head_radius = size * 0.15;
+    painter.circle_filled(
+        egui::pos2(cx, cy),
+        head_radius,
+        egui::Color32::from_rgba_unmultiplied(35, 40, 47, alpha),
+    );
+    painter.circle_stroke(
+        egui::pos2(cx, cy),
+        head_radius,
+        egui::Stroke::new(0.9, egui::Color32::from_rgba_unmultiplied(157, 91, 100, alpha)),
+    );
     painter.rect_filled(
         egui::Rect::from_min_max(
-            egui::pos2(rect.left() + size * 0.18, rect.top() + size * 0.53),
-            egui::pos2(rect.right() - size * 0.18, rect.bottom() - size * 0.08),
+            egui::pos2(rect.left() + size * 0.17, rect.top() + size * 0.52),
+            egui::pos2(rect.right() - size * 0.17, rect.bottom() - size * 0.06),
         ),
-        16.0,
-        egui::Color32::from_rgb(23, 28, 33),
+        13.0,
+        egui::Color32::from_rgba_unmultiplied(27, 33, 39, alpha),
     );
-    for slice in 0..5 {
-        let y = rect.top() + (slice as f32 + 1.0) * rect.height() / 6.0;
-        let shift = (time * 21.0 + slice as f32 * 1.7).sin() * 11.0;
+
+    for slice in 0..6 {
+        let y = rect.top() + (slice as f32 + 1.0) * rect.height() / 7.0;
+        let tear = hash(seed * 8.17 + slice as f32 * 3.7);
+        let shift = (time * 23.0 + slice as f32 * 2.1).sin() * 13.0;
+        let width = rect.width() * (0.24 + tear * 0.66);
         painter.rect_filled(
-            egui::Rect::from_min_size(egui::pos2(rect.left() + shift, y), egui::vec2(rect.width() * 0.58, 1.0)),
+            egui::Rect::from_min_size(
+                egui::pos2(rect.left() + shift, y),
+                egui::vec2(width, if slice % 2 == 0 { 2.0 } else { 1.0 }),
+            ),
             0.0,
-            egui::Color32::from_rgba_unmultiplied(179, 68, 80, 65),
+            egui::Color32::from_rgba_unmultiplied(198, 70, 84, (alpha as f32 * 0.58) as u8),
         );
     }
     painter.text(
-        egui::pos2(rect.center().x, rect.bottom() + 13.0),
+        egui::pos2(rect.center().x, rect.bottom() + 12.0),
         egui::Align2::CENTER_CENTER,
-        "UNKNOWN PROFILE",
-        egui::FontId::monospace(6.5),
-        egui::Color32::from_rgb(105, 117, 124),
+        "PROFILE CACHE // UNRESOLVED",
+        egui::FontId::monospace(5.8),
+        egui::Color32::from_rgb(129, 116, 121),
     );
 }
 

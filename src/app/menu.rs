@@ -3284,16 +3284,41 @@ fn animation_card(
     end_prompt_interactive: bool,
 ) -> Option<AnimationCardAction> {
     let size = egui::vec2(width, height);
-    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let (allocated_rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
     let compact = height < CARD_HEIGHT;
     let scale = (height / CARD_HEIGHT).clamp(0.72, 1.0);
     let ctx = ui.ctx().clone();
     let opacity = opacity.clamp(0.0, 1.0);
     let palette = palette_for(kind);
     let end_feature_visible = kind == AnimationKind::Cityfall && end_button_unlocked;
+
+    // Cityfall's restricted action lives in a dedicated rail beside the
+    // environment card. It no longer covers the artwork or module title.
+    let side_width = if end_feature_visible {
+        if width < 220.0 { 62.0 } else if width < 285.0 { 78.0 } else { 96.0 }
+    } else {
+        0.0
+    };
+    let side_gap = if end_feature_visible { 7.0 } else { 0.0 };
+    let rect = if end_feature_visible {
+        egui::Rect::from_min_max(
+            allocated_rect.min,
+            egui::pos2(allocated_rect.right() - side_width - side_gap, allocated_rect.bottom()),
+        )
+    } else {
+        allocated_rect
+    };
+    let end_side_rect = if end_feature_visible {
+        egui::Rect::from_min_size(
+            egui::pos2(rect.right() + side_gap, allocated_rect.top()),
+            egui::vec2(side_width, allocated_rect.height()),
+        )
+    } else {
+        egui::Rect::from_min_max(allocated_rect.right_bottom(), allocated_rect.right_bottom())
+    };
     let end_button_rect = egui::Rect::from_center_size(
-        egui::pos2(rect.right() - 52.0, rect.top() + 82.0 + (time * 2.4).sin() * 1.7),
-        egui::vec2(78.0, 25.0),
+        egui::pos2(end_side_rect.center().x, end_side_rect.top() + 44.0),
+        egui::vec2((side_width - 10.0).max(48.0), 34.0),
     );
 
     // Keep the muffled hit target distinct from the card's launch targets.
@@ -3304,7 +3329,7 @@ fn animation_card(
         ),
         egui::vec2(101.0, if compact { 18.0 } else { 20.0 }),
     );
-    let top_launch_right = if end_feature_visible { end_button_rect.left() - 4.0 } else { rect.right() };
+    let top_launch_right = rect.right();
     let top_launch_rect = egui::Rect::from_min_max(
         rect.min,
         egui::pos2(top_launch_right, control_rect.top() - 3.0),
@@ -3334,6 +3359,9 @@ fn animation_card(
             if interactive { egui::Sense::click() } else { egui::Sense::hover() },
         );
         if response.clicked() {
+            if let Some(engine) = audio.as_deref_mut() {
+                engine.play_end_button_click();
+            }
             card_action = Some(AnimationCardAction::OpenEndPrompt);
         }
         Some(response)
@@ -3341,18 +3369,17 @@ fn animation_card(
         None
     };
 
-    let prompt_panel = egui::Rect::from_min_size(
-        egui::pos2(rect.right() - 194.0, rect.top() + 38.0),
-        egui::vec2(186.0, 91.0),
-    );
+    let prompt_panel = end_side_rect;
     let (prompt_no_response, prompt_yes_response) = if end_feature_visible && end_prompt_open {
-        let button_size = egui::vec2(73.0, 23.0);
-        let no_rect = egui::Rect::from_min_size(
-            egui::pos2(prompt_panel.left() + 10.0, prompt_panel.bottom() - 32.0),
+        let button_width = ((prompt_panel.width() - 18.0) * 0.46).clamp(24.0, 42.0);
+        let button_size = egui::vec2(button_width, 22.0);
+        let button_y = prompt_panel.bottom() - button_size.y - 9.0;
+        let no_rect = egui::Rect::from_center_size(
+            egui::pos2(prompt_panel.center().x - button_width * 0.5 - 3.0, button_y + button_size.y * 0.5),
             button_size,
         );
-        let yes_rect = egui::Rect::from_min_size(
-            egui::pos2(prompt_panel.right() - button_size.x - 10.0, prompt_panel.bottom() - 32.0),
+        let yes_rect = egui::Rect::from_center_size(
+            egui::pos2(prompt_panel.center().x + button_width * 0.5 + 3.0, button_y + button_size.y * 0.5),
             button_size,
         );
         let sense = if interactive && end_prompt_interactive {
@@ -3606,31 +3633,52 @@ fn animation_card(
 
     // The red button is a separate hit target, not part of Cityfall's launch area.
     if end_feature_visible && !end_prompt_open {
+        let visual_side_rect = end_side_rect.translate(egui::vec2(horizontal_offset, 0.0));
         let button = end_button_rect.translate(egui::vec2(horizontal_offset, 0.0));
-        painter.rect_filled(
-            button.expand(4.0 + end_button_hover * 3.0),
-            7.0,
-            egui::Color32::from_rgba_unmultiplied(235, 27, 45, (25.0 + end_button_hover * 28.0) as u8),
-        );
-        painter.rect_filled(button, 5.0, egui::Color32::from_rgb(44, 9, 15));
-        painter.rect_stroke(
-            button,
-            5.0,
-            egui::Stroke::new(1.0 + end_button_hover * 0.7, egui::Color32::from_rgb(208, 54, 68)),
+        let rail = painter.with_clip_rect(visual_side_rect);
+        rail.rect_filled(visual_side_rect, 9.0, egui::Color32::from_rgb(8, 11, 18));
+        rail.rect_stroke(
+            visual_side_rect,
+            9.0,
+            egui::Stroke::new(0.9, egui::Color32::from_rgb(91, 43, 53)),
             egui::StrokeKind::Inside,
         );
-        let cap = button.shrink2(egui::vec2(4.0, 4.0));
-        painter.rect_filled(
-            cap.translate(egui::vec2(0.0, (time * 2.4).sin() * 0.7)),
-            4.0,
-            egui::Color32::from_rgb(150 + (end_button_hover * 35.0) as u8, 24, 34),
+        rail.text(
+            egui::pos2(visual_side_rect.center().x, visual_side_rect.top() + 16.0),
+            egui::Align2::CENTER_CENTER,
+            "RESTRICTED",
+            egui::FontId::monospace(if side_width < 70.0 { 5.2 } else { 6.0 }),
+            egui::Color32::from_rgb(143, 102, 110),
         );
-        painter.text(
-            cap.center(),
+        rail.rect_filled(
+            button.expand(5.0 + end_button_hover * 3.0),
+            7.0,
+            egui::Color32::from_rgba_unmultiplied(235, 27, 45, (30.0 + end_button_hover * 36.0) as u8),
+        );
+        rail.rect_filled(button, 6.0, egui::Color32::from_rgb(39, 10, 17));
+        rail.rect_stroke(
+            button,
+            6.0,
+            egui::Stroke::new(1.0 + end_button_hover * 0.8, egui::Color32::from_rgb(211, 65, 78)),
+            egui::StrokeKind::Inside,
+        );
+        let cap = button.shrink2(egui::vec2(3.0, 3.0));
+        rail.rect_filled(
+            cap.translate(egui::vec2(0.0, (time * 2.4).sin() * 0.55)),
+            4.0,
+            egui::Color32::from_rgb(133 + (end_button_hover * 48.0) as u8, 18, 30),
+        );
+        rail.circle_filled(
+            egui::pos2(cap.left() + 8.0, cap.center().y),
+            2.0,
+            egui::Color32::from_rgb(255, 132, 139),
+        );
+        rail.text(
+            cap.center() + egui::vec2(3.0, 0.0),
             egui::Align2::CENTER_CENTER,
             "PRESS",
-            egui::FontId::monospace(7.5),
-            egui::Color32::from_rgb(255, 213, 214),
+            egui::FontId::monospace(if side_width < 70.0 { 6.0 } else { 7.0 }),
+            egui::Color32::from_rgb(255, 225, 226),
         );
     }
 
@@ -3639,39 +3687,46 @@ fn animation_card(
         let panel = prompt_panel.translate(egui::vec2(horizontal_offset, 0.0));
         painter.rect_filled(
             panel.expand(3.0),
-            7.0,
-            egui::Color32::from_rgba_unmultiplied(179, 24, 40, (19.0 * end_prompt_opacity) as u8),
+            8.0,
+            egui::Color32::from_rgba_unmultiplied(199, 31, 49, (22.0 * end_prompt_opacity) as u8),
         );
         painter.rect_filled(
             panel,
-            6.0,
-            egui::Color32::from_rgba_unmultiplied(8, 8, 13, prompt_alpha),
+            8.0,
+            egui::Color32::from_rgba_unmultiplied(7, 10, 16, prompt_alpha),
         );
         painter.rect_stroke(
             panel,
-            6.0,
-            egui::Stroke::new(0.9, egui::Color32::from_rgba_unmultiplied(187, 48, 61, prompt_alpha)),
+            8.0,
+            egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(205, 66, 79, prompt_alpha)),
             egui::StrokeKind::Inside,
         );
         painter.text(
-            egui::pos2(panel.center().x, panel.top() + 21.0),
+            egui::pos2(panel.center().x, panel.top() + 18.0),
             egui::Align2::CENTER_CENTER,
-            "ARE YOU SURE?",
-            egui::FontId::monospace(8.0),
-            fade_color(egui::Color32::from_rgb(236, 222, 222), end_prompt_opacity),
+            "CONFIRM",
+            egui::FontId::monospace(if side_width < 70.0 { 6.0 } else { 7.0 }),
+            fade_color(egui::Color32::from_rgb(255, 158, 164), end_prompt_opacity),
+        );
+        painter.text(
+            egui::pos2(panel.center().x, panel.top() + 37.0),
+            egui::Align2::CENTER_CENTER,
+            "START END\nSIGNAL?",
+            egui::FontId::monospace(if side_width < 70.0 { 5.6 } else { 6.6 }),
+            fade_color(egui::Color32::from_rgb(221, 225, 228), end_prompt_opacity),
         );
         if let Some((no_rect, response)) = &prompt_no_response {
             let draw_rect = no_rect.translate(egui::vec2(horizontal_offset, 0.0));
-            painter.rect_filled(draw_rect, 3.0, egui::Color32::from_rgba_unmultiplied(31, 35, 40, prompt_alpha));
-            painter.rect_stroke(draw_rect, 3.0, egui::Stroke::new(0.8, egui::Color32::from_rgba_unmultiplied(100, 112, 121, prompt_alpha)), egui::StrokeKind::Inside);
-            painter.text(draw_rect.center(), egui::Align2::CENTER_CENTER, "NO", egui::FontId::monospace(7.0), fade_color(TEXT, end_prompt_opacity));
+            painter.rect_filled(draw_rect, 4.0, egui::Color32::from_rgba_unmultiplied(23, 31, 39, prompt_alpha));
+            painter.rect_stroke(draw_rect, 4.0, egui::Stroke::new(0.8, egui::Color32::from_rgba_unmultiplied(107, 124, 137, prompt_alpha)), egui::StrokeKind::Inside);
+            painter.text(draw_rect.center(), egui::Align2::CENTER_CENTER, "NO", egui::FontId::monospace(6.5), fade_color(TEXT, end_prompt_opacity));
             if response.hovered() { ctx.set_cursor_icon(egui::CursorIcon::PointingHand); }
         }
         if let Some((yes_rect, response)) = &prompt_yes_response {
             let draw_rect = yes_rect.translate(egui::vec2(horizontal_offset, 0.0));
-            painter.rect_filled(draw_rect, 3.0, egui::Color32::from_rgba_unmultiplied(92, 17, 29, prompt_alpha));
-            painter.rect_stroke(draw_rect, 3.0, egui::Stroke::new(0.8, egui::Color32::from_rgba_unmultiplied(210, 68, 80, prompt_alpha)), egui::StrokeKind::Inside);
-            painter.text(draw_rect.center(), egui::Align2::CENTER_CENTER, "YES", egui::FontId::monospace(7.0), fade_color(TEXT, end_prompt_opacity));
+            painter.rect_filled(draw_rect, 4.0, egui::Color32::from_rgba_unmultiplied(105, 18, 31, prompt_alpha));
+            painter.rect_stroke(draw_rect, 4.0, egui::Stroke::new(0.9, egui::Color32::from_rgba_unmultiplied(229, 83, 95, prompt_alpha)), egui::StrokeKind::Inside);
+            painter.text(draw_rect.center(), egui::Align2::CENTER_CENTER, "YES", egui::FontId::monospace(6.5), fade_color(TEXT, end_prompt_opacity));
             if response.hovered() { ctx.set_cursor_icon(egui::CursorIcon::PointingHand); }
         }
     }

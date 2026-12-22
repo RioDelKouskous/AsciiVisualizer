@@ -747,6 +747,14 @@ impl NexusOs {
             egui::Color32::WHITE,
         );
 
+        // This sits above desktop icons and the Start menu, but child controls
+        // registered below it still receive input normally.
+        let _window_input_shield = ui.interact(
+            rect,
+            egui::Id::new("nexus_os_window_input_shield"),
+            egui::Sense::click(),
+        );
+
         let title_drag = ui.interact(
             title_rect.shrink2(egui::vec2(28.0 * scale, 0.0)),
             egui::Id::new("nexus_os_window_title_drag"),
@@ -795,14 +803,6 @@ impl NexusOs {
             0.0,
             egui::Stroke::new(1.0, SILVER),
             egui::StrokeKind::Inside,
-        );
-
-        // This sits above desktop icons and the Start menu, but child controls
-        // registered below it still receive input normally.
-        let _window_input_shield = ui.interact(
-            rect,
-            egui::Id::new("nexus_os_window_input_shield"),
-            egui::Sense::click(),
         );
 
         let mut replacement: Option<OsWindow> = None;

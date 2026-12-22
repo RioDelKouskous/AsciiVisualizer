@@ -1079,7 +1079,7 @@ pub fn show(
                                         .color(TEXT),
                                 );
                                 ui.label(
-                                    egui::RichText::new("WINDOW / LOCAL MEDIA / DISCORD")
+                                    egui::RichText::new("WINDOW / DISCORD")
                                         .size(7.0)
                                         .color(MUTED),
                                 );

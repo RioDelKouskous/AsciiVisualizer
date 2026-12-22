@@ -12,8 +12,6 @@ rand = "0.9"
 kira = "0.12.6"
 raw-window-handle = "0.6.2"
 discord-rich-presence = "1.1.0"
-dirs = "7.0.0"
-image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 
 # Keep the current desktop renderer and native window backends unchanged.
 [target.'cfg(not(target_os = "android"))'.dependencies]

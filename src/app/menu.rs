@@ -1985,6 +1985,9 @@ fn show_vault_page(ctx: &egui::Context, screen: egui::Rect, _time: f32) -> bool 
                                     code.clear();
                                 }
                                 crate::settings::VaultRedeemResult::EndSequenceAlreadyUnlocked => {
+                                    ctx.data_mut(|data| {
+                                        data.insert_temp(egui::Id::new("nexus_vault_image_tip_open"), true);
+                                    });
                                     feedback = "THE BUTTON IS STILL WAITING IN CITYFALL.".to_owned();
                                     feedback_success = true;
                                     success_started_at = now;

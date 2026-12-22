@@ -1106,86 +1106,6 @@ pub fn show(
 
                         let mut saved_settings = settings_snapshot.clone();
 
-                        #[cfg(not(target_os = "android"))]
-                        {
-                            ui.add_space(12.0);
-                            ui.label(
-                                egui::RichText::new("LOCAL MEDIA")
-                                    .size(7.0)
-                                    .strong()
-                                    .color(egui::Color32::from_rgb(116, 190, 213)),
-                            );
-                            ui.add_space(5.0);
-                            if setting_toggle_row(
-                                ui,
-                                "nexus_download_glitch_images_toggle_hover",
-                                "DOWNLOAD IMAGE GLITCHES",
-                                "DISPLAY RANDOM DOWNLOAD FRAMES DURING CITYFALL",
-                                saved_settings.downloads_glitch_images_enabled,
-                            ) {
-                                crate::settings::set_downloads_glitch_images_enabled(
-                                    !saved_settings.downloads_glitch_images_enabled,
-                                );
-                            }
-
-                            let mut image_count = saved_settings.downloads_glitch_images_count
-                                .clamp(1, crate::settings::MAX_DOWNLOAD_GLITCH_IMAGES);
-                            ui.add_space(6.0);
-                            ui.horizontal(|ui| {
-                                ui.label(
-                                    egui::RichText::new(format!("IMAGE COUNT  /  {image_count:02}"))
-                                        .size(6.7)
-                                        .strong()
-                                        .color(TEXT),
-                                );
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        ui.label(
-                                            egui::RichText::new("EVERYTHING  /  64")
-                                                .size(6.0)
-                                                .color(MUTED),
-                                        );
-                                    },
-                                );
-                            });
-                            let count_response = ui.add(
-                                egui::Slider::new(
-                                    &mut image_count,
-                                    1..=crate::settings::MAX_DOWNLOAD_GLITCH_IMAGES,
-                                )
-                                .show_value(false),
-                            );
-                            if count_response.changed() {
-                                crate::settings::set_downloads_glitch_images_count(image_count);
-                            }
-                            ui.horizontal(|ui| {
-                                ui.label(
-                                    egui::RichText::new("MIN  ·  1")
-                                        .size(5.8)
-                                        .color(MUTED),
-                                );
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        ui.label(
-                                            egui::RichText::new("ALL AVAILABLE · UP TO 64")
-                                                .size(5.8)
-                                                .color(MUTED),
-                                        );
-                                    },
-                                );
-                            });
-                            ui.label(
-                                egui::RichText::new(
-                                    "JPG / JPEG / PNG FROM DOWNLOADS · LOCAL ONLY. MAXIMUM 64 FRAMES PER RUN.",
-                                )
-                                .size(5.8)
-                                .color(MUTED),
-                            );
-                            ui.add_space(8.0);
-                        }
-
                         #[cfg(target_os = "android")]
                         {
                             ui.add_space(6.0);
@@ -1971,9 +1891,6 @@ fn show_vault_page(ctx: &egui::Context, screen: egui::Rect, _time: f32) -> bool 
                                     code.clear();
                                 }
                                 crate::settings::VaultRedeemResult::EndSequenceUnlocked => {
-                                    ctx.data_mut(|data| {
-                                        data.insert_temp(egui::Id::new("nexus_vault_image_tip_open"), true);
-                                    });
                                     feedback = "THE BUTTON HAS APPEARED IN CITYFALL.".to_owned();
                                     feedback_success = true;
                                     success_started_at = now;
@@ -1985,9 +1902,6 @@ fn show_vault_page(ctx: &egui::Context, screen: egui::Rect, _time: f32) -> bool 
                                     code.clear();
                                 }
                                 crate::settings::VaultRedeemResult::EndSequenceAlreadyUnlocked => {
-                                    ctx.data_mut(|data| {
-                                        data.insert_temp(egui::Id::new("nexus_vault_image_tip_open"), true);
-                                    });
                                     feedback = "THE BUTTON IS STILL WAITING IN CITYFALL.".to_owned();
                                     feedback_success = true;
                                     success_started_at = now;
@@ -2109,53 +2023,6 @@ fn show_vault_page(ctx: &egui::Context, screen: egui::Rect, _time: f32) -> bool 
         data.insert_temp(egui::Id::new("nexus_vault_failure_started"), failure_started_at);
         data.insert_temp(egui::Id::new("nexus_vault_end_alarm_started"), end_alarm_started_at);
     });
-
-    let image_tip_open = ctx.data(|data| {
-        data.get_temp::<bool>(egui::Id::new("nexus_vault_image_tip_open"))
-            .unwrap_or(false)
-    });
-    if image_tip_open {
-        let mut dismiss_image_tip = false;
-        egui::Window::new("NEXUS // OPTIONAL CITYFALL VISUALS")
-            .id(egui::Id::new("nexus_vault_image_tip_window"))
-            .collapsible(false)
-            .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-            .order(egui::Order::Foreground)
-            .show(ctx, |ui| {
-                ui.set_min_width(292.0);
-                ui.label(
-                    egui::RichText::new(
-                        "check your settings and enable download image for a better experience :)",
-                    )
-                    .monospace()
-                    .size(9.0)
-                    .color(egui::Color32::from_rgb(214, 224, 229)),
-                );
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    ui.label(
-                        egui::RichText::new("LOCAL MEDIA  /  CITYFALL")
-                            .monospace()
-                            .size(6.5)
-                            .color(egui::Color32::from_rgb(115, 150, 166)),
-                    );
-                    ui.with_layout(
-                        egui::Layout::right_to_left(egui::Align::Center),
-                        |ui| {
-                            if ui.button("GOT IT").clicked() {
-                                dismiss_image_tip = true;
-                            }
-                        },
-                    );
-                });
-            });
-        if dismiss_image_tip {
-            ctx.data_mut(|data| {
-                data.insert_temp(egui::Id::new("nexus_vault_image_tip_open"), false);
-            });
-        }
-    }
 
     let alarm_elapsed = (now - end_alarm_started_at).max(0.0) as f32;
     if alarm_elapsed < 3.25 {

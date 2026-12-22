@@ -39,7 +39,6 @@ pub struct AudioEngine {
     end_sequence_song: Option<StreamingSoundHandle<kira::sound::FromFileError>>,
     glitch_sound: Option<StaticSoundData>,
     glassbreak_sound: Option<StaticSoundData>,
-    end_button_click_sound: Option<StaticSoundData>,
     thunder_sounds: Vec<StaticSoundData>,
     last_thunder_index: Option<usize>,
 
@@ -91,17 +90,6 @@ impl AudioEngine {
             }
         };
 
-        // Decode the red-button click once during initialization. Loading the
-        // MP3 from disk on the input frame caused a noticeable playback delay.
-        let click_path = Path::new("assets/sfx/click.mp3");
-        let end_button_click_sound = match StaticSoundData::from_file(click_path) {
-            Ok(sound) => Some(sound),
-            Err(error) => {
-                eprintln!("Could not load end-button click {}: {error}", click_path.display());
-                None
-            }
-        };
-
         // Separate, independently controlled tracks for the hidden 2048 game.
         let mut game_music_a = manager.add_sub_track(TrackBuilder::new())?;
         let mut game_music_b = manager.add_sub_track(TrackBuilder::new())?;
@@ -139,7 +127,6 @@ impl AudioEngine {
             end_sequence_song: None,
             glitch_sound: None,
             glassbreak_sound,
-            end_button_click_sound,
             thunder_sounds,
             last_thunder_index: None,
             current_song: None,
@@ -326,19 +313,6 @@ impl AudioEngine {
         self.last_thunder_index = Some(index);
         if let Err(error) = self.sfx_track.play(self.thunder_sounds[index].clone()) {
             eprintln!("Could not play thunder SFX: {error}");
-        }
-    }
-
-    /// Plays the preloaded red-button click immediately on the input frame.
-    pub fn play_end_button_click(&mut self) {
-        if !self.sfx_enabled {
-            return;
-        }
-        let Some(sound) = self.end_button_click_sound.clone() else {
-            return;
-        };
-        if let Err(error) = self.impact_track.play(sound) {
-            eprintln!("Could not play end-button click: {error}");
         }
     }
 

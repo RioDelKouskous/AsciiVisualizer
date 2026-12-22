@@ -803,6 +803,7 @@ impl eframe::App for Visualizer {
                             &mut self.discord_rpc_enabled,
                             self.matrix_hack_unlocked,
                             self.matrix_hack_unlocked && !self.matrix_hack_seen,
+                            false,
                         ) {
                             match action {
                                 menu::MenuAction::Launch(kind) => self.launch(kind),
@@ -901,6 +902,22 @@ impl eframe::App for Visualizer {
                         );
                     }
                     Screen::EndSequence => {
+                        // Repaint the real library beneath the cinematic. This
+                        // keeps every card and panel visible while the incoming
+                        // core destroys the scene; the frozen mode blocks input.
+                        let _ = ui.add_enabled_ui(false, |menu_ui| {
+                            menu::show(
+                                menu_ui,
+                                None,
+                                &mut self.ui_scale,
+                                &mut self.always_on_top,
+                                &mut self.borderless,
+                                &mut self.discord_rpc_enabled,
+                                self.matrix_hack_unlocked,
+                                self.matrix_hack_unlocked && !self.matrix_hack_seen,
+                                true,
+                            )
+                        });
                         match self.end_sequence.show(
                             ui,
                             ctx,

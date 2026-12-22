@@ -50,6 +50,7 @@ pub fn show(
     discord_rpc_enabled: &mut bool,
     matrix_hack_unlocked: bool,
     matrix_hack_unseen: bool,
+    interaction_locked: bool,
 ) -> Option<MenuAction> {
     let ctx = ui.ctx().clone();
     let time = ctx.input(|i| i.time) as f32;
@@ -134,7 +135,7 @@ pub fn show(
 
     let screen = ui.max_rect();
     #[cfg(target_os = "android")]
-    let swipe_direction = detect_library_swipe(&ctx, screen);
+    let swipe_direction = if interaction_locked { None } else { detect_library_swipe(&ctx, screen) };
     #[cfg(not(target_os = "android"))]
     let swipe_direction: Option<f32> = None;
     paint_background(ui, screen, time);
@@ -143,7 +144,7 @@ pub fn show(
     // Keeping it here avoids changing the app's primary screen routing.
     if vault_open {
         let back_requested = show_vault_page(&ctx, screen, time);
-        if back_requested || ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+        if !interaction_locked && (back_requested || ctx.input(|input| input.key_pressed(egui::Key::Escape))) {
             vault_open = false;
         }
         ctx.data_mut(|data| {
@@ -1448,7 +1449,7 @@ pub fn show(
 
             // Clicking outside the anchor or popup dismisses the picker.
             let popup_rect = popup.response.rect;
-            if ctx.input(|input| input.pointer.any_pressed()) {
+            if !interaction_locked && ctx.input(|input| input.pointer.any_pressed()) {
                 if let Some(pointer_pos) = ctx.input(|input| input.pointer.interact_pos()) {
                     if !anchor.contains(pointer_pos) && !popup_rect.contains(pointer_pos) {
                         popup_close_requested = true;
@@ -1833,7 +1834,8 @@ fn show_vault_page(ctx: &egui::Context, screen: egui::Rect, _time: f32) -> bool 
                                     .frame(false),
                             )
                         }).inner;
-                        let enter_pressed = input_response.lost_focus()
+                        let enter_pressed = !interaction_locked
+                            && input_response.lost_focus()
                             && ui.input(|input| input.key_pressed(egui::Key::Enter));
 
                         ui.add_space(13.0);
@@ -3359,9 +3361,6 @@ fn animation_card(
             if interactive { egui::Sense::click() } else { egui::Sense::hover() },
         );
         if response.clicked() {
-            if let Some(engine) = audio.as_deref_mut() {
-                engine.play_end_button_click();
-            }
             card_action = Some(AnimationCardAction::OpenEndPrompt);
         }
         Some(response)

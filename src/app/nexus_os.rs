@@ -131,6 +131,7 @@ impl NexusOs {
         }
 
         self.elapsed += delta.max(0.0).min(0.1);
+        let desktop_phase = self.phase == BootPhase::Desktop;
 
         match self.phase {
             BootPhase::Bios => {
@@ -170,6 +171,13 @@ impl NexusOs {
                 }
             }
             BootPhase::Closed => return false,
+        }
+
+        // BIOS and loading screens receive the same phosphor treatment as the
+        // desktop. The desktop draws its overlay inside its 4:3 CRT canvas.
+        if !desktop_phase {
+            let screen = ui.max_rect();
+            draw_crt_overlay(ui.painter(), screen, 1.0, self.elapsed);
         }
 
         ctx.request_repaint_after(Duration::from_millis(16));
@@ -361,6 +369,10 @@ impl NexusOs {
 
         self.draw_active_window(ui, ctx, &painter, canvas, scale, audio);
         self.draw_notification(&painter, canvas, scale);
+
+        // Render last so scanlines, phosphor texture and vignette sit over the
+        // complete desktop without participating in mouse hit-testing.
+        draw_crt_overlay(&painter, canvas, scale, self.desktop_elapsed);
     }
 
     fn draw_desktop_icons(
@@ -1409,6 +1421,111 @@ impl NexusOs {
             egui::Color32::BLACK,
         );
     }
+}
+
+/// A lightweight CRT pass built from egui paint shapes. It deliberately avoids
+/// a framebuffer/shader dependency so nexusOS stays inexpensive to render.
+fn draw_crt_overlay(painter: &egui::Painter, screen: egui::Rect, scale: f32, elapsed: f32) {
+    let painter = painter.with_clip_rect(screen);
+
+    // Low-frequency phosphor bloom around the glass/bezel. Multiple faint
+    // rounded strokes create a soft halo without washing out the desktop.
+    for (inset, width, alpha) in [
+        (1.0, 13.0, 5),
+        (4.0, 8.0, 7),
+        (7.0, 4.0, 8),
+    ] {
+        let glass = screen.shrink(inset * scale);
+        painter.rect_stroke(
+            glass,
+            24.0 * scale,
+            egui::Stroke::new(
+                width * scale,
+                egui::Color32::from_rgba_unmultiplied(105, 165, 255, alpha),
+            ),
+            egui::StrokeKind::Inside,
+        );
+    }
+
+    // Fine horizontal scanlines. The opacity is intentionally low so small
+    // Notepad text remains legible at the normal desktop viewing scale.
+    let scan_step = (3.0 * scale).max(1.0);
+    let mut y = screen.top() + scan_step;
+    while y < screen.bottom() {
+        painter.line_segment(
+            [egui::pos2(screen.left(), y), egui::pos2(screen.right(), y)],
+            egui::Stroke::new(
+                (0.65 * scale).max(0.45),
+                egui::Color32::from_black_alpha(17),
+            ),
+        );
+        y += scan_step;
+    }
+
+    // Very subtle RGB phosphor grille. It is spaced in logical pixels so it
+    // remains a texture rather than distinct coloured bars on high-DPI screens.
+    let grille_step = (4.0 * scale).max(2.0);
+    let grille_width = (0.55 * scale).clamp(0.35, 1.25);
+    let phosphors = [
+        egui::Color32::from_rgba_unmultiplied(255, 92, 92, 4),
+        egui::Color32::from_rgba_unmultiplied(100, 255, 145, 4),
+        egui::Color32::from_rgba_unmultiplied(105, 150, 255, 5),
+    ];
+    let mut x = screen.left();
+    let mut phosphor = 0usize;
+    while x < screen.right() {
+        painter.rect_filled(
+            egui::Rect::from_min_size(
+                egui::pos2(x, screen.top()),
+                egui::vec2(grille_width, screen.height()),
+            ),
+            0.0,
+            phosphors[phosphor],
+        );
+        phosphor = (phosphor + 1) % phosphors.len();
+        x += grille_step / 3.0;
+    }
+
+    // A very slow, low-opacity vertical brightness wave gives the glass a
+    // little life. It never flashes or changes enough to distract from text.
+    let wave_height = 22.0 * scale;
+    let wave_y = screen.top()
+        + ((elapsed * 17.0).sin() * 0.5 + 0.5)
+            * (screen.height() - wave_height).max(0.0);
+    painter.rect_filled(
+        egui::Rect::from_min_size(
+            egui::pos2(screen.left(), wave_y),
+            egui::vec2(screen.width(), wave_height),
+        ),
+        0.0,
+        egui::Color32::from_rgba_unmultiplied(150, 190, 255, 3),
+    );
+
+    // Gentle corner falloff suggests the rounded face of a CRT tube.
+    let corner_radius = 72.0 * scale;
+    for corner in [
+        screen.left_top(),
+        screen.right_top(),
+        screen.left_bottom(),
+        screen.right_bottom(),
+    ] {
+        for (radius, alpha) in [(1.0, 4), (0.72, 5), (0.44, 7)] {
+            painter.circle_filled(
+                corner,
+                corner_radius * radius,
+                egui::Color32::from_black_alpha(alpha),
+            );
+        }
+    }
+
+    // Tiny analogue brightness drift. Keep it below visible flicker territory.
+    let flicker = (elapsed * 41.0).sin().abs();
+    let dim_alpha = (1.0 + flicker * 1.5) as u8;
+    painter.rect_filled(
+        screen,
+        0.0,
+        egui::Color32::from_black_alpha(dim_alpha),
+    );
 }
 
 fn window_dimensions(window: &OsWindow) -> (f32, f32) {

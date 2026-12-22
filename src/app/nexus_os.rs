@@ -61,6 +61,8 @@ pub struct NexusOs {
     menu_open: bool,
     selected_icon: Option<String>,
     window: Option<OsWindow>,
+    /// Windows opened behind the active one, ordered from back to front.
+    window_stack: Vec<(OsWindow, egui::Pos2)>,
     window_pos: egui::Pos2,
     terminal_path: String,
     terminal_input: String,
@@ -81,6 +83,7 @@ impl NexusOs {
             menu_open: false,
             selected_icon: None,
             window: None,
+            window_stack: Vec::new(),
             window_pos: egui::pos2(150.0, 110.0),
             terminal_path: "C:\\".to_owned(),
             terminal_input: String::new(),
@@ -104,6 +107,7 @@ impl NexusOs {
         self.menu_open = false;
         self.selected_icon = None;
         self.window = None;
+        self.window_stack.clear();
         self.terminal_path = "C:\\".to_owned();
         self.terminal_input.clear();
         self.terminal_lines = vec![
@@ -473,7 +477,8 @@ impl NexusOs {
             bar.left_top() + egui::vec2(4.0 * scale, 3.0 * scale),
             egui::vec2(78.0 * scale, 22.0 * scale),
         );
-        let start_response = classic_button(ui, start, "Start", "nexus_os_start_button", scale);
+        // The label is painted separately beside the icon; do not paint it twice.
+        let start_response = classic_button(ui, start, "", "nexus_os_start_button", scale);
         draw_icon_art(
             painter,
             egui::Rect::from_min_size(
@@ -541,6 +546,12 @@ impl NexusOs {
         );
         painter.rect_filled(menu, 0.0, SILVER);
         draw_bevel(painter, menu, scale, false);
+        // Keep clicks inside the Start menu from activating desktop icons below it.
+        let _menu_input_shield = ui.interact(
+            menu,
+            egui::Id::new("nexus_os_start_menu_input_shield"),
+            egui::Sense::click(),
+        );
         let banner = egui::Rect::from_min_size(
             menu.left_top(),
             egui::vec2(30.0 * scale, menu.height()),
@@ -631,19 +642,79 @@ impl NexusOs {
         scale: f32,
         audio: &mut Option<&mut AudioEngine>,
     ) {
+        // Paint background windows first. Their exposed areas remain clickable,
+        // so selecting one raises it; the active window is drawn last.
+        let mut raise_background: Option<usize> = None;
+        for index in 0..self.window_stack.len() {
+            let (background, position) = &self.window_stack[index];
+            let (width, height) = window_dimensions(background);
+            let size = egui::vec2(width * scale, height * scale);
+            let max_x = (canvas.right() - size.x).max(canvas.left());
+            let max_y = (canvas.bottom() - size.y - 28.0 * scale).max(canvas.top());
+            let position = egui::pos2(
+                position.x.clamp(canvas.left(), max_x),
+                position.y.clamp(canvas.top(), max_y),
+            );
+            let background_rect = egui::Rect::from_min_size(position, size);
+            let background_painter = painter.with_clip_rect(canvas);
+            background_painter.rect_filled(background_rect, 0.0, SILVER);
+            background_painter.rect_stroke(
+                background_rect,
+                0.0,
+                egui::Stroke::new(2.0 * scale, egui::Color32::from_rgb(64, 64, 64)),
+                egui::StrokeKind::Inside,
+            );
+            let background_title = egui::Rect::from_min_size(
+                background_rect.left_top() + egui::vec2(2.0 * scale, 2.0 * scale),
+                egui::vec2(background_rect.width() - 4.0 * scale, 22.0 * scale),
+            );
+            background_painter.rect_filled(background_title, 0.0, NAVY);
+            background_painter.text(
+                background_title.left_center() + egui::vec2(7.0 * scale, 0.0),
+                egui::Align2::LEFT_CENTER,
+                window_title(background),
+                egui::FontId::proportional(11.0 * scale),
+                egui::Color32::WHITE,
+            );
+            let background_menu = egui::Rect::from_min_size(
+                egui::pos2(background_rect.left() + 2.0 * scale, background_title.bottom()),
+                egui::vec2(background_rect.width() - 4.0 * scale, 18.0 * scale),
+            );
+            background_painter.rect_filled(background_menu, 0.0, WINDOW_BLACK);
+            background_painter.rect_filled(
+                egui::Rect::from_min_max(
+                    egui::pos2(background_rect.left() + 5.0 * scale, background_menu.bottom() + 4.0 * scale),
+                    egui::pos2(background_rect.right() - 5.0 * scale, background_rect.bottom() - 24.0 * scale),
+                ),
+                0.0,
+                WINDOW_BLACK,
+            );
+            let response = ui.interact(
+                background_rect,
+                egui::Id::new(("nexus_os_background_window", index)),
+                egui::Sense::click(),
+            );
+            if response.clicked() {
+                raise_background = Some(index);
+            }
+        }
+
+        if let Some(index) = raise_background {
+            if let Some(current) = self.window.take() {
+                self.window_stack.push((current, self.window_pos));
+            }
+            if index < self.window_stack.len() {
+                let (raised, position) = self.window_stack.remove(index);
+                self.window = Some(raised);
+                self.window_pos = position;
+            }
+        }
+
         let Some(mut window) = self.window.take() else {
             return;
         };
 
-        let (width, height) = match &window {
-            OsWindow::Explorer { .. } => (570.0, 420.0),
-            OsWindow::Document { .. } => (560.0, 430.0),
-            OsWindow::Terminal => (580.0, 390.0),
-            OsWindow::ExitScript => (430.0, 250.0),
-            OsWindow::SystemInfo => (500.0, 350.0),
-            OsWindow::RecycleBin => (460.0, 300.0),
-            OsWindow::ShutdownWarning => (400.0, 210.0),
-        };
+        let (width, height) = window_dimensions(&window);
 
         let size = egui::vec2(width * scale, height * scale);
         let max_x = (canvas.right() - size.x).max(canvas.left());
@@ -692,6 +763,7 @@ impl NexusOs {
         let close = classic_button(ui, close_rect, "×", "nexus_os_window_close", scale);
         if close.clicked() {
             play_os_sound(audio, "Windows XP Minimize.wav");
+            self.restore_previous_window();
             return;
         }
 
@@ -723,6 +795,14 @@ impl NexusOs {
             0.0,
             egui::Stroke::new(1.0, SILVER),
             egui::StrokeKind::Inside,
+        );
+
+        // This sits above desktop icons and the Start menu, but child controls
+        // registered below it still receive input normally.
+        let _window_input_shield = ui.interact(
+            rect,
+            egui::Id::new("nexus_os_window_input_shield"),
+            egui::Sense::click(),
         );
 
         let mut replacement: Option<OsWindow> = None;
@@ -871,9 +951,21 @@ impl NexusOs {
         }
 
         if let Some(next) = replacement {
+            // Navigating into another folder reuses Explorer. Opening a document
+            // or utility creates a separate window above the one already open.
+            let opens_separate_window = !matches!(
+                (&window, &next),
+                (OsWindow::Explorer { .. }, OsWindow::Explorer { .. })
+            );
+            if opens_separate_window {
+                self.window_stack.push((window, self.window_pos));
+                self.window_pos += egui::vec2(28.0 * scale, 24.0 * scale);
+            }
             self.window = Some(next);
             play_os_sound(audio, "Windows XP Restore.wav");
-        } else if !close_window {
+        } else if close_window {
+            self.restore_previous_window();
+        } else {
             self.window = Some(window);
         }
     }
@@ -1237,9 +1329,22 @@ impl NexusOs {
     }
 
     fn open_window(&mut self, window: OsWindow) {
+        if let Some(current) = self.window.take() {
+            self.window_stack.push((current, self.window_pos));
+        }
+        let offset = self.window_stack.len() as f32 * 24.0;
         self.window = Some(window);
-        self.window_pos = egui::pos2(150.0, 110.0);
+        self.window_pos = egui::pos2(150.0 + offset, 110.0 + offset);
         self.menu_open = false;
+    }
+
+    fn restore_previous_window(&mut self) {
+        if let Some((previous, position)) = self.window_stack.pop() {
+            self.window = Some(previous);
+            self.window_pos = position;
+        } else {
+            self.window = None;
+        }
     }
 
     fn make_document(&mut self, filename: &str) -> OsWindow {
@@ -1265,6 +1370,7 @@ impl NexusOs {
     fn begin_exit(&mut self, audio: &mut Option<&mut AudioEngine>) {
         self.menu_open = false;
         self.window = None;
+        self.window_stack.clear();
         self.phase = BootPhase::Closing;
         self.elapsed = 0.0;
         play_os_sound(audio, "Windows XP Shutdown.wav");
@@ -1302,6 +1408,18 @@ impl NexusOs {
             egui::FontId::proportional(9.0 * scale),
             egui::Color32::BLACK,
         );
+    }
+}
+
+fn window_dimensions(window: &OsWindow) -> (f32, f32) {
+    match window {
+        OsWindow::Explorer { .. } => (570.0, 420.0),
+        OsWindow::Document { .. } => (560.0, 430.0),
+        OsWindow::Terminal => (580.0, 390.0),
+        OsWindow::ExitScript => (430.0, 250.0),
+        OsWindow::SystemInfo => (500.0, 350.0),
+        OsWindow::RecycleBin => (460.0, 300.0),
+        OsWindow::ShutdownWarning => (400.0, 210.0),
     }
 }
 

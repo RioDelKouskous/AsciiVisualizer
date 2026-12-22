@@ -1074,7 +1074,7 @@ impl NexusOs {
             egui::pos2(input_rect.left() + prompt_width, input_rect.top()),
             input_rect.right_bottom(),
         );
-        let mut style = (*ui.style()).clone();
+        let mut style = (**ui.style()).clone();
         style.visuals.extreme_bg_color = WINDOW_BLACK;
         style.visuals.widgets.inactive.bg_fill = WINDOW_BLACK;
         style.visuals.widgets.hovered.bg_fill = WINDOW_BLACK;

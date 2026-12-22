@@ -1044,9 +1044,9 @@ pub fn show(
         let base_popup_height = if cfg!(target_os = "android") {
             if has_key_reward { 500.0_f32 } else { 322.0_f32 }
         } else if has_key_reward {
-            488.0_f32
+            420.0_f32
         } else {
-            314.0_f32
+            246.0_f32
         };
         let popup_height = base_popup_height + secret_event_height;
         let popup_x = (screen.right() - popup_width - 12.0).max(screen.left() + 12.0);
@@ -1155,28 +1155,6 @@ pub fn show(
                             *discord_rpc_enabled = !*discord_rpc_enabled;
                         }
 
-                        #[cfg(not(target_os = "android"))]
-                        {
-                            ui.add_space(7.0);
-                            if setting_toggle_row(
-                                ui,
-                                "nexus_download_glitch_images_toggle_hover",
-                                "DOWNLOAD IMAGE GLITCHES",
-                                "ALLOW UP TO 6 LOCAL JPG / PNG IMAGES",
-                                saved_settings.downloads_glitch_images_enabled,
-                            ) {
-                                crate::settings::set_downloads_glitch_images_enabled(
-                                    !saved_settings.downloads_glitch_images_enabled,
-                                );
-                            }
-                            ui.label(
-                                egui::RichText::new(
-                                    "READS DOWNLOADS ONLY WHEN CITYFALL STARTS. LOCAL ONLY — NOTHING IS UPLOADED.",
-                                )
-                                .size(6.0)
-                                .color(MUTED),
-                            );
-                        }
 
                         if saved_settings.has_redeemed_code("8192KEY") {
                             ui.add_space(9.0);

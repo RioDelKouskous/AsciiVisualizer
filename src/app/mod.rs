@@ -811,10 +811,7 @@ impl eframe::App for Visualizer {
                                     self.start_transition(Screen::Game2048);
                                 }
                                 menu::MenuAction::StartEndSequence => {
-                                    self.end_sequence.start(
-                                        ctx.input(|input| input.time),
-                                        crate::settings::load().downloads_glitch_images_enabled,
-                                    );
+                                    self.end_sequence.start(ctx.input(|input| input.time));
                                     if let Some(audio) = &mut self.audio {
                                         audio.stop();
                                         audio.stop_cinematic_immediate();

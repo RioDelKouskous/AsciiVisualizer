@@ -1044,11 +1044,12 @@ pub fn show(
         let base_popup_height = if cfg!(target_os = "android") {
             if has_key_reward { 500.0_f32 } else { 322.0_f32 }
         } else if has_key_reward {
-            420.0_f32
+            488.0_f32
         } else {
-            246.0_f32
+            350.0_f32
         };
-        let popup_height = base_popup_height + secret_event_height;
+        let desired_popup_height = base_popup_height + secret_event_height;
+        let popup_height = desired_popup_height.min((screen.height() - 24.0).max(160.0));
         let popup_x = (screen.right() - popup_width - 12.0).max(screen.left() + 12.0);
         let popup_y = (screen.bottom() - popup_height - 12.0).max(screen.top() + 12.0);
         egui::Area::new(egui::Id::new("nexus_system_settings_panel"))
@@ -1063,7 +1064,13 @@ pub fn show(
                     .inner_margin(egui::Margin::same(14))
                     .show(ui, |ui| {
                         ui.set_width(popup_width - 28.0);
-                        ui.horizontal(|ui| {
+                        egui::ScrollArea::vertical()
+                            .id_salt("nexus_system_settings_scroll")
+                            .max_height((popup_height - 28.0).max(132.0))
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                ui.set_width(popup_width - 28.0);
+                                ui.horizontal(|ui| {
                             ui.vertical(|ui| {
                                 ui.label(
                                     egui::RichText::new("SYSTEM SETTINGS")
@@ -1155,6 +1162,28 @@ pub fn show(
                             *discord_rpc_enabled = !*discord_rpc_enabled;
                         }
 
+                        #[cfg(not(target_os = "android"))]
+                        {
+                            ui.add_space(7.0);
+                            if setting_toggle_row(
+                                ui,
+                                "nexus_download_glitch_images_toggle_hover",
+                                "DOWNLOAD IMAGE GLITCHES",
+                                "ALLOW UP TO 6 LOCAL JPG / PNG IMAGES",
+                                saved_settings.downloads_glitch_images_enabled,
+                            ) {
+                                crate::settings::set_downloads_glitch_images_enabled(
+                                    !saved_settings.downloads_glitch_images_enabled,
+                                );
+                            }
+                            ui.label(
+                                egui::RichText::new(
+                                    "READS DOWNLOADS ONLY WHEN CITYFALL STARTS. LOCAL ONLY — NOTHING IS UPLOADED.",
+                                )
+                                .size(6.0)
+                                .color(MUTED),
+                            );
+                        }
 
                         if saved_settings.has_redeemed_code("8192KEY") {
                             ui.add_space(9.0);
@@ -1257,6 +1286,7 @@ pub fn show(
                             .size(6.2)
                             .color(MUTED),
                         );
+                            });
                     });
             });
         ctx.data_mut(|data| {

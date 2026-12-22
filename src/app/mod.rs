@@ -4,6 +4,7 @@ pub mod end_sequence;
 pub mod game_2048;
 pub mod hack_archive;
 pub mod menu;
+pub mod nexus_os;
 pub mod player;
 pub mod tag;
 
@@ -30,6 +31,7 @@ enum Screen {
     HackArchive,
     Interruption,
     EndSequence,
+    NexusOs,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -68,6 +70,9 @@ pub struct Visualizer {
     hollow_record_unlocked: bool,
     interruption_record_unlocked: bool,
     singularity_record_unlocked: bool,
+    nexus_os: nexus_os::NexusOs,
+    nexus_os_unlocked: bool,
+    nexus_os_icon_seen: bool,
 
     interruption_phase: InterruptionPhase,
     interruption_elapsed: f32,
@@ -101,12 +106,28 @@ pub struct Visualizer {
 impl Visualizer {
     pub fn new() -> Self {
         let saved_settings = crate::settings::load();
+        // The YES ending creates the recovery shell on the next launch only.
+        // Once exit.bat has returned the player to the library, future boots
+        // stay in the library until the nexusOS desktop shortcut is selected.
+        let nexus_os_should_boot =
+            saved_settings.end_sequence_completed && !saved_settings.nexus_os_unlocked;
         let discord_rpc_enabled = !cfg!(target_os = "android") && saved_settings.discord_rpc_enabled;
         let discord_rpc = DiscordPresence::new(discord_rpc_enabled);
-        discord_rpc.set_activity(
-            "Browsing the NEXUS library",
-            "Choosing an ambient environment",
-        );
+        if nexus_os_should_boot {
+            discord_rpc.set_activity(
+                "Booting nexusOS Recovery Edition",
+                "Recovering instance 02 / Observer present",
+            );
+        } else {
+            discord_rpc.set_activity(
+                "Browsing the NEXUS library",
+                "Choosing an ambient environment",
+            );
+        }
+        let mut nexus_os = nexus_os::NexusOs::new(saved_settings.nexus_os_lore_progress);
+        if nexus_os_should_boot {
+            nexus_os.start_boot();
+        }
 
         #[cfg(target_os = "windows")]
         let update_check_receiver = {
@@ -119,7 +140,7 @@ impl Visualizer {
         };
 
         Self {
-            screen: Screen::Menu,
+            screen: if nexus_os_should_boot { Screen::NexusOs } else { Screen::Menu },
             pending_screen: None,
 
             selected: None,
@@ -146,6 +167,9 @@ impl Visualizer {
             hollow_record_unlocked: saved_settings.archive_hollow_record_unlocked,
             interruption_record_unlocked: saved_settings.archive_interruption_record_unlocked,
             singularity_record_unlocked: saved_settings.archive_singularity_record_unlocked,
+            nexus_os,
+            nexus_os_unlocked: saved_settings.nexus_os_unlocked,
+            nexus_os_icon_seen: saved_settings.nexus_os_icon_seen,
 
             interruption_phase: InterruptionPhase::Glitch,
             interruption_elapsed: 0.0,
@@ -327,6 +351,10 @@ impl Visualizer {
             Screen::EndSequence => self.discord_rpc.set_activity(
                 "The archive has reached its final state",
                 "Observer authorization accepted",
+            ),
+            Screen::NexusOs => self.discord_rpc.set_activity(
+                "Running nexusOS Recovery Edition",
+                "Recovering instance 02 / Observer present",
             ),
         }
     }
@@ -773,6 +801,7 @@ impl eframe::App for Visualizer {
                 ui.add_space(24.0);
 
                 if self.borderless && !self.fullscreen && self.screen != Screen::Interruption && self.screen != Screen::EndSequence
+                    && self.screen != Screen::NexusOs
                     && !animation_blocks_escape
                     && !cfg!(target_os = "android")
                 {
@@ -864,6 +893,27 @@ impl eframe::App for Visualizer {
                                 crate::settings::set_discord_rpc_enabled(false);
                             }
                         }
+
+                        if self.nexus_os_unlocked {
+                            let (clicked, first_notice) = nexus_os::show_library_return_icon(
+                                ui,
+                                ctx,
+                                !self.nexus_os_icon_seen,
+                            );
+                            if first_notice {
+                                self.nexus_os_icon_seen = true;
+                                crate::settings::mark_nexus_os_icon_seen();
+                            }
+                            if clicked {
+                                self.nexus_os_icon_seen = true;
+                                crate::settings::mark_nexus_os_icon_seen();
+                                self.nexus_os.start_boot();
+                                if let Some(audio) = &mut self.audio {
+                                    audio.play_os_sound("Windows XP Restore.wav");
+                                }
+                                self.start_transition(Screen::NexusOs);
+                            }
+                        }
                     }
                     Screen::Player => {
                         player::show(
@@ -934,6 +984,17 @@ impl eframe::App for Visualizer {
                             }
                         }
                     }
+                    Screen::NexusOs => {
+                        if self.nexus_os.show(ui, ctx, delta.min(0.1), self.audio.as_mut())
+                            && !self.transition_active
+                        {
+                            if !self.nexus_os_unlocked {
+                                crate::settings::unlock_nexus_os();
+                                self.nexus_os_unlocked = true;
+                            }
+                            self.start_transition(Screen::Menu);
+                        }
+                    }
                     Screen::Game2048 => {
                         let exiting_to_menu = self.transition_active
                             && self.pending_screen == Some(Screen::Menu);
@@ -955,6 +1016,7 @@ impl eframe::App for Visualizer {
         // The transparent edge/corner handles sit above the app content but
         // occupy only a few points along the outer border.
         if self.borderless && !self.fullscreen && self.screen != Screen::Interruption && self.screen != Screen::EndSequence
+            && self.screen != Screen::NexusOs
             && !animation_blocks_escape
             && !cfg!(target_os = "android")
         {

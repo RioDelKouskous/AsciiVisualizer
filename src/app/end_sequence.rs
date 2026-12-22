@@ -1,5 +1,7 @@
 use crate::audio::AudioEngine;
 use eframe::egui;
+use rand::seq::SliceRandom;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -21,11 +23,24 @@ pub enum Outcome {
     Exit,
 }
 
+struct GlitchImage {
+    texture: egui::TextureHandle,
+    aspect_ratio: f32,
+}
+
+struct DecodedGlitchImage {
+    width: usize,
+    height: usize,
+    rgba: Vec<u8>,
+}
+
 pub struct EndSequence {
     phase: Phase,
     phase_started_at: f64,
     message_index: usize,
     local_username: String,
+    image_load_receiver: Option<Receiver<Vec<DecodedGlitchImage>>>,
+    glitch_images: Vec<GlitchImage>,
 }
 
 impl Default for EndSequence {
@@ -35,16 +50,54 @@ impl Default for EndSequence {
             phase_started_at: 0.0,
             message_index: 0,
             local_username: detect_local_username(),
+            image_load_receiver: None,
+            glitch_images: Vec::new(),
         }
     }
 }
 
 impl EndSequence {
-    pub fn start(&mut self, time: f64) {
+    pub fn start(&mut self, time: f64, use_downloads_images: bool) {
         self.phase = Phase::Drop;
         self.phase_started_at = time;
         self.message_index = 0;
         self.local_username = detect_local_username();
+        self.glitch_images.clear();
+        self.image_load_receiver = use_downloads_images.then(begin_download_image_load);
+    }
+
+    pub fn clear_glitch_images(&mut self) {
+        self.glitch_images.clear();
+        self.image_load_receiver = None;
+    }
+
+    fn receive_glitch_images(&mut self, ctx: &egui::Context) {
+        match self.image_load_receiver.as_ref().map(|receiver| receiver.try_recv()) {
+            Some(Ok(images)) => {
+                self.image_load_receiver = None;
+                self.glitch_images.clear();
+                for (index, decoded) in images.into_iter().enumerate() {
+                    let aspect_ratio = decoded.width as f32 / decoded.height.max(1) as f32;
+                    let color_image = egui::ColorImage::from_rgba_unmultiplied(
+                        [decoded.width, decoded.height],
+                        &decoded.rgba,
+                    );
+                    let texture = ctx.load_texture(
+                        format!("nexus-download-glitch-{index}"),
+                        color_image,
+                        egui::TextureOptions::LINEAR,
+                    );
+                    self.glitch_images.push(GlitchImage { texture, aspect_ratio });
+                }
+            }
+            Some(Err(TryRecvError::Disconnected)) => {
+                self.image_load_receiver = None;
+            }
+            Some(Err(TryRecvError::Empty)) => {
+                ctx.request_repaint_after(Duration::from_millis(90));
+            }
+            None => {}
+        }
     }
 
     fn enter(&mut self, phase: Phase, time: f64) {
@@ -59,6 +112,7 @@ impl EndSequence {
         time: f64,
         mut audio: Option<&mut AudioEngine>,
     ) -> Outcome {
+        self.receive_glitch_images(ctx);
         let screen = ui.max_rect();
         let painter = ui.painter_at(screen);
         let elapsed = (time - self.phase_started_at).max(0.0) as f32;
@@ -95,7 +149,11 @@ impl EndSequence {
             Phase::Dialogue => {
                 painter.rect_filled(screen, 0.0, egui::Color32::from_rgb(2, 3, 5));
                 draw_vhs_details(&painter, screen, time as f32, 1.0);
-                draw_unknown_profile(&painter, screen, time as f32, &self.local_username);
+                if self.glitch_images.is_empty() {
+                    draw_unknown_profile(&painter, screen, time as f32, &self.local_username);
+                } else {
+                    draw_download_image_glitches(&painter, screen, time as f32, &self.glitch_images);
+                }
 
                 let greeting = format!(
                     "Hello, {}.\nI wondered when you would find this signal.",
@@ -766,6 +824,199 @@ fn draw_crash_bands(painter: &egui::Painter, screen: egui::Rect, time: f32) {
             egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(width, height)),
             0.0,
             egui::Color32::from_rgba_unmultiplied(196, 48, 62, 33),
+        );
+    }
+}
+
+
+fn begin_download_image_load() -> Receiver<Vec<DecodedGlitchImage>> {
+    let (sender, receiver) = mpsc::channel();
+    let spawn_result = std::thread::Builder::new()
+        .name("nexus-download-image-glitches".to_owned())
+        .spawn(move || {
+            let images = load_download_glitch_images();
+            let _ = sender.send(images);
+        });
+    if let Err(error) = spawn_result {
+        eprintln!("NEXUS could not start the local image loader: {error}");
+    }
+    receiver
+}
+
+fn load_download_glitch_images() -> Vec<DecodedGlitchImage> {
+    const MAX_ENTRIES_TO_CHECK: usize = 512;
+    const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
+    const MAX_IMAGES: usize = 6;
+    const MAX_DECODE_ATTEMPTS: usize = 24;
+
+    let Some(download_dir) = dirs::download_dir() else {
+        return Vec::new();
+    };
+    let Ok(entries) = std::fs::read_dir(download_dir) else {
+        return Vec::new();
+    };
+
+    let mut candidates = Vec::new();
+    for entry in entries.flatten().take(MAX_ENTRIES_TO_CHECK) {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if !file_type.is_file() {
+            continue;
+        }
+
+        let path = entry.path();
+        if path.file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with('.'))
+        {
+            continue;
+        }
+
+        let extension = path.extension()
+            .and_then(|extension| extension.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if !matches!(extension.as_str(), "jpg" | "jpeg" | "png") {
+            continue;
+        }
+
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        if metadata.len() < 128 || metadata.len() > MAX_FILE_BYTES {
+            continue;
+        }
+
+        candidates.push(path);
+    }
+
+    let mut rng = rand::rng();
+    candidates.shuffle(&mut rng);
+
+    let mut decoded_images = Vec::new();
+    for path in candidates.into_iter().take(MAX_DECODE_ATTEMPTS) {
+        if decoded_images.len() >= MAX_IMAGES {
+            break;
+        }
+
+        // A malformed local image should not be able to crash the UI thread.
+        let decoded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            decode_download_glitch_image(&path)
+        }));
+        if let Ok(Some(image)) = decoded {
+            decoded_images.push(image);
+        }
+    }
+
+    decoded_images
+}
+
+fn decode_download_glitch_image(path: &std::path::Path) -> Option<DecodedGlitchImage> {
+    let mut reader = image::ImageReader::open(path).ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(4096);
+    limits.max_image_height = Some(4096);
+    limits.max_alloc = Some(64 * 1024 * 1024);
+    reader.limits(limits);
+
+    let decoded = reader.decode().ok()?;
+    let thumbnail = decoded.thumbnail(512, 512).to_rgba8();
+    let width = thumbnail.width() as usize;
+    let height = thumbnail.height() as usize;
+    if width == 0 || height == 0 {
+        return None;
+    }
+
+    Some(DecodedGlitchImage {
+        width,
+        height,
+        rgba: thumbnail.into_raw(),
+    })
+}
+
+fn draw_download_image_glitches(
+    painter: &egui::Painter,
+    screen: egui::Rect,
+    time: f32,
+    images: &[GlitchImage],
+) {
+    for (index, image) in images.iter().enumerate() {
+        let clock = time * (1.21 + index as f32 * 0.045) + index as f32 * 2.137;
+        let tick = clock.floor();
+        let phase = clock.fract();
+        let seed = tick + index as f32 * 29.71 + 6.0;
+        let pulse = seed_noise(seed * 1.71 + 4.0);
+        let visible = phase < (0.24 + pulse * 0.10)
+            || (pulse > 0.77 && phase < 0.52);
+        if !visible {
+            continue;
+        }
+
+        let max_dimension = screen.width().min(screen.height())
+            * (0.16 + seed_noise(seed * 2.13) * 0.13);
+        let aspect = image.aspect_ratio.clamp(0.48, 2.08);
+        let (width, height) = if aspect >= 1.0 {
+            (max_dimension, max_dimension / aspect)
+        } else {
+            (max_dimension * aspect, max_dimension)
+        };
+        let max_x = (screen.width() - width - 18.0).max(0.0);
+        let max_y = (screen.height() - height - 46.0).max(0.0);
+        let x = screen.left() + 9.0 + seed_noise(seed * 3.17 + 1.0) * max_x;
+        let y = screen.top() + 18.0 + seed_noise(seed * 4.31 + 9.0) * max_y;
+        let rect = egui::Rect::from_min_size(
+            egui::pos2(x, y),
+            egui::vec2(width.max(44.0), height.max(44.0)),
+        );
+        let alpha = (142.0 + pulse * 106.0) as u8;
+
+        painter.rect_filled(
+            rect.expand(4.0),
+            3.0,
+            egui::Color32::from_rgba_unmultiplied(4, 8, 14, (alpha as f32 * 0.48) as u8),
+        );
+        painter.image(
+            image.texture.id(),
+            rect,
+            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+            egui::Color32::from_white_alpha(alpha),
+        );
+        painter.rect_stroke(
+            rect,
+            1.0,
+            egui::Stroke::new(
+                1.0_f32,
+                egui::Color32::from_rgba_unmultiplied(204, 74, 91, alpha),
+            ),
+            egui::StrokeKind::Inside,
+        );
+
+        // Horizontal channel tears and scan slices make each real image feel
+        // like a briefly recovered frame rather than a normal photo viewer.
+        for slice in 0..5 {
+            let slice_seed = seed * 8.17 + slice as f32 * 3.7;
+            let stripe_y = rect.top() + seed_noise(slice_seed) * rect.height();
+            let shift = (time * 23.0 + slice as f32 * 2.1).sin() * 12.0;
+            let stripe_width = rect.width() * (0.30 + seed_noise(slice_seed * 1.3) * 0.70);
+            let stripe = egui::Rect::from_min_size(
+                egui::pos2(rect.left() + shift, stripe_y),
+                egui::vec2(stripe_width, if slice % 2 == 0 { 2.0 } else { 1.0 }),
+            );
+            let color = if slice % 2 == 0 {
+                egui::Color32::from_rgba_unmultiplied(219, 58, 82, (alpha as f32 * 0.56) as u8)
+            } else {
+                egui::Color32::from_rgba_unmultiplied(67, 205, 225, (alpha as f32 * 0.42) as u8)
+            };
+            painter.rect_filled(stripe, 0.0, color);
+        }
+
+        painter.text(
+            egui::pos2(rect.center().x, rect.bottom() + 9.0),
+            egui::Align2::CENTER_CENTER,
+            format!("RECOVERED FRAME // {:02}", index + 1),
+            egui::FontId::monospace(5.8),
+            egui::Color32::from_rgb(151, 129, 137),
         );
     }
 }

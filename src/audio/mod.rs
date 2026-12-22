@@ -39,6 +39,7 @@ pub struct AudioEngine {
     end_sequence_song: Option<StreamingSoundHandle<kira::sound::FromFileError>>,
     glitch_sound: Option<StaticSoundData>,
     glassbreak_sound: Option<StaticSoundData>,
+    os_sounds: BTreeMap<String, StaticSoundData>,
     thunder_sounds: Vec<StaticSoundData>,
     last_thunder_index: Option<usize>,
 
@@ -96,6 +97,37 @@ impl AudioEngine {
         game_music_a.set_volume(-60.0_f32, Tween::default());
         game_music_b.set_volume(-60.0_f32, Tween::default());
 
+        // Load the bundled Windows XP sound set once so desktop interactions
+        // never perform disk I/O while the user is clicking around nexusOS.
+        let mut os_sounds = BTreeMap::new();
+        if let Ok(entries) = std::fs::read_dir("assets/sfx/OS") {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let is_wav = path
+                    .extension()
+                    .and_then(|extension| extension.to_str())
+                    .map(|extension| extension.eq_ignore_ascii_case("wav"))
+                    .unwrap_or(false);
+                if !is_wav {
+                    continue;
+                }
+                let Some(filename) = path.file_name().and_then(|name| name.to_str()) else {
+                    continue;
+                };
+                match StaticSoundData::from_file(&path) {
+                    Ok(sound) => {
+                        os_sounds.insert(filename.to_owned(), sound);
+                    }
+                    Err(error) => {
+                        eprintln!("Could not load nexusOS sound {}: {error}", path.display());
+                    }
+                }
+            }
+        }
+        if os_sounds.is_empty() {
+            eprintln!("No Windows XP WAV sounds could be loaded from assets/sfx/OS.");
+        }
+
         // Cache short SFX in memory so lightning does not trigger file I/O.
         let mut thunder_sounds = Vec::with_capacity(3);
         for name in ["Thunder1", "Thunder2", "Thunder3"] {
@@ -127,6 +159,7 @@ impl AudioEngine {
             end_sequence_song: None,
             glitch_sound: None,
             glassbreak_sound,
+            os_sounds,
             thunder_sounds,
             last_thunder_index: None,
             current_song: None,
@@ -275,6 +308,20 @@ impl AudioEngine {
 
     pub fn sfx_enabled(&self) -> bool {
         self.sfx_enabled
+    }
+
+    /// Plays one of the bundled Windows XP-style sounds used by nexusOS.
+    /// All clips are preloaded into memory and routed through the normal SFX bus.
+    pub fn play_os_sound(&mut self, filename: &str) {
+        if !self.sfx_enabled {
+            return;
+        }
+        let Some(sound) = self.os_sounds.get(filename).cloned() else {
+            return;
+        };
+        if let Err(error) = self.impact_track.play(sound) {
+            eprintln!("Could not play nexusOS sound {filename}: {error}");
+        }
     }
 
     /// Plays the crisp glass-break impact used by the hidden Matrix anomaly.

@@ -73,6 +73,8 @@ pub struct Visualizer {
     nexus_os: nexus_os::NexusOs,
     nexus_os_unlocked: bool,
     nexus_os_icon_seen: bool,
+    nexus_os_previous_fullscreen: bool,
+    nexus_os_fullscreen_pending: bool,
 
     interruption_phase: InterruptionPhase,
     interruption_elapsed: f32,
@@ -170,6 +172,8 @@ impl Visualizer {
             nexus_os,
             nexus_os_unlocked: saved_settings.nexus_os_unlocked,
             nexus_os_icon_seen: saved_settings.nexus_os_icon_seen,
+            nexus_os_previous_fullscreen: false,
+            nexus_os_fullscreen_pending: nexus_os_should_boot,
 
             interruption_phase: InterruptionPhase::Glitch,
             interruption_elapsed: 0.0,
@@ -663,6 +667,15 @@ impl eframe::App for Visualizer {
         self.poll_update_messages(ctx);
         ctx.set_zoom_factor(self.ui_scale.clamp(0.70, 1.15));
 
+        // The recovery shell opens as a dedicated fullscreen environment, but
+        // the player can still use F11 to temporarily return to windowed mode.
+        if self.nexus_os_fullscreen_pending && self.screen == Screen::NexusOs {
+            self.nexus_os_previous_fullscreen = self.fullscreen;
+            self.fullscreen = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+            self.nexus_os_fullscreen_pending = false;
+        }
+
         // Emergency toggle: Ctrl+Shift+B always switches borderless mode,
         // even if the custom title controls are difficult to reach.
         #[cfg(not(target_os = "android"))]
@@ -907,6 +920,10 @@ impl eframe::App for Visualizer {
                             if clicked {
                                 self.nexus_os_icon_seen = true;
                                 crate::settings::mark_nexus_os_icon_seen();
+                                self.nexus_os_previous_fullscreen = self.fullscreen;
+                                self.fullscreen = true;
+                                self.nexus_os_fullscreen_pending = false;
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
                                 self.nexus_os.start_boot();
                                 if let Some(audio) = &mut self.audio {
                                     audio.play_os_sound("Windows XP Restore.wav");
@@ -992,6 +1009,8 @@ impl eframe::App for Visualizer {
                                 crate::settings::unlock_nexus_os();
                                 self.nexus_os_unlocked = true;
                             }
+                            self.fullscreen = self.nexus_os_previous_fullscreen;
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
                             self.start_transition(Screen::Menu);
                         }
                     }

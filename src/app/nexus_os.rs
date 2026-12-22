@@ -597,7 +597,7 @@ impl NexusOs {
             if response.clicked() {
                 self.menu_open = false;
                 play_os_sound(audio, "Windows XP Menu Command.wav");
-                match action {
+                match *action {
                     0 => self.open_window(OsWindow::Explorer {
                         path: "C:\\".to_owned(),
                         selected: None,
@@ -635,7 +635,7 @@ impl NexusOs {
             return;
         };
 
-        let (width, height) = match window {
+        let (width, height) = match &window {
             OsWindow::Explorer { .. } => (570.0, 420.0),
             OsWindow::Document { .. } => (560.0, 430.0),
             OsWindow::Terminal => (580.0, 390.0),
@@ -911,7 +911,7 @@ impl NexusOs {
         painter.text(
             address.left_center() + egui::vec2(4.0 * scale, 0.0),
             egui::Align2::LEFT_CENTER,
-            format!("C:\\{}", path.trim_start_matches("C:\\").replace('\\', "\\")),
+            if path == "C:\\" { "C:\\".to_owned() } else { path.clone() },
             egui::FontId::monospace(9.0 * scale),
             TEXT,
         );

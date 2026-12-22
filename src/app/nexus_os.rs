@@ -131,8 +131,6 @@ impl NexusOs {
         }
 
         self.elapsed += delta.max(0.0).min(0.1);
-        let desktop_phase = self.phase == BootPhase::Desktop;
-
         match self.phase {
             BootPhase::Bios => {
                 self.draw_bios(ui);
@@ -173,26 +171,23 @@ impl NexusOs {
             BootPhase::Closed => return false,
         }
 
-        // BIOS and loading screens receive the same phosphor treatment as the
-        // desktop. The desktop draws its overlay inside its 4:3 CRT canvas.
-        if !desktop_phase {
-            let screen = ui.max_rect();
-            draw_crt_overlay(ui.painter(), screen, 1.0, self.elapsed);
-        }
-
         ctx.request_repaint_after(Duration::from_millis(16));
         false
     }
 
     fn draw_bios(&self, ui: &mut egui::Ui) {
-        let screen = ui.max_rect();
-        let painter = ui.painter_at(screen);
-        painter.rect_filled(screen, 0.0, WINDOW_BLACK);
+        let viewport = ui.max_rect();
+        let painter = ui.painter_at(viewport);
+        painter.rect_filled(viewport, 0.0, WINDOW_BLACK);
 
-        let font = egui::FontId::monospace(14.0);
-        let x = screen.left() + 18.0;
-        let mut y = screen.top() + 18.0;
-        let line_height = 22.0;
+        let (scale, screen) = crt_geometry(viewport);
+        draw_crt_bezel(&painter, screen, scale);
+        painter.rect_filled(screen, 20.0 * scale, WINDOW_BLACK);
+
+        let font = egui::FontId::monospace(14.0 * scale);
+        let x = screen.left() + 18.0 * scale;
+        let mut y = screen.top() + 18.0 * scale;
+        let line_height = 22.0 * scale;
         let lines = [
             (0.05, "nexusOS Firmware Revision 1.91M"),
             (0.40, "Copyright (C) 2026 NEXUS SYSTEMS. All rights reserved."),
@@ -230,76 +225,82 @@ impl NexusOs {
             let cursor_alpha = if (self.elapsed * 3.0).fract() > 0.5 { 220 } else { 40 };
             painter.rect_filled(
                 egui::Rect::from_min_size(
-                    egui::pos2(x, y + 3.0),
-                    egui::vec2(8.0, 14.0),
+                    egui::pos2(x, y + 3.0 * scale),
+                    egui::vec2(8.0 * scale, 14.0 * scale),
                 ),
                 0.0,
                 egui::Color32::from_white_alpha(cursor_alpha),
             );
         }
+
+        draw_crt_overlay(&painter, screen, scale, self.elapsed);
     }
 
     fn draw_loading(&self, ui: &mut egui::Ui) {
-        let screen = ui.max_rect();
-        let painter = ui.painter_at(screen);
-        painter.rect_filled(screen, 0.0, WINDOW_BLACK);
+        let viewport = ui.max_rect();
+        let painter = ui.painter_at(viewport);
+        painter.rect_filled(viewport, 0.0, WINDOW_BLACK);
 
-        let center = screen.center() - egui::vec2(0.0, 35.0);
+        let (scale, screen) = crt_geometry(viewport);
+        draw_crt_bezel(&painter, screen, scale);
+        painter.rect_filled(screen, 20.0 * scale, WINDOW_BLACK);
+
+        let center = screen.center() - egui::vec2(0.0, 35.0 * scale);
         let progress = (self.elapsed / 2.8).clamp(0.0, 1.0);
         let rotation = self.elapsed * 4.2;
 
         painter.circle_stroke(
             center,
-            42.0,
-            egui::Stroke::new(1.0, egui::Color32::from_rgb(45, 54, 72)),
+            42.0 * scale,
+            egui::Stroke::new(1.0 * scale, egui::Color32::from_rgb(45, 54, 72)),
         );
         for index in 0..12 {
             let angle = rotation + index as f32 * std::f32::consts::TAU / 12.0;
             let direction = egui::vec2(angle.cos(), angle.sin());
-            let start = center + direction * 24.0;
-            let end = center + direction * 38.0;
+            let start = center + direction * 24.0 * scale;
+            let end = center + direction * 38.0 * scale;
             let alpha = (40.0 + 215.0 * (index as f32 / 12.0)).clamp(0.0, 255.0) as u8;
             painter.line_segment(
                 [start, end],
                 egui::Stroke::new(
-                    4.0,
+                    4.0 * scale,
                     egui::Color32::from_rgba_unmultiplied(95, 164, 255, alpha),
                 ),
             );
         }
 
         painter.text(
-            center + egui::vec2(0.0, 76.0),
+            center + egui::vec2(0.0, 76.0 * scale),
             egui::Align2::CENTER_CENTER,
             "nexusOS",
-            egui::FontId::proportional(27.0),
+            egui::FontId::proportional(27.0 * scale),
             egui::Color32::from_rgb(235, 239, 247),
         );
         painter.text(
-            center + egui::vec2(0.0, 101.0),
+            center + egui::vec2(0.0, 101.0 * scale),
             egui::Align2::CENTER_CENTER,
             "RECOVERING INSTANCE 02",
-            egui::FontId::monospace(10.0),
+            egui::FontId::monospace(10.0 * scale),
             egui::Color32::from_rgb(126, 145, 171),
         );
 
-        let bar_width = 250.0;
+        let bar_width = 250.0 * scale;
         let bar = egui::Rect::from_center_size(
-            egui::pos2(screen.center().x, screen.bottom() - 52.0),
-            egui::vec2(bar_width, 15.0),
+            egui::pos2(screen.center().x, screen.bottom() - 52.0 * scale),
+            egui::vec2(bar_width, 15.0 * scale),
         );
         painter.rect_filled(bar, 0.0, egui::Color32::from_rgb(18, 18, 18));
         painter.rect_stroke(
             bar,
             0.0,
-            egui::Stroke::new(1.0, egui::Color32::from_rgb(90, 90, 90)),
+            egui::Stroke::new(1.0 * scale, egui::Color32::from_rgb(90, 90, 90)),
             egui::StrokeKind::Inside,
         );
         let filled = (progress * 20.0).floor() as usize;
         for index in 0..20 {
             let segment = egui::Rect::from_min_size(
-                egui::pos2(bar.left() + 3.0 + index as f32 * 12.0, bar.top() + 3.0),
-                egui::vec2(9.0, 9.0),
+                egui::pos2(bar.left() + 3.0 * scale + index as f32 * 12.0 * scale, bar.top() + 3.0 * scale),
+                egui::vec2(9.0 * scale, 9.0 * scale),
             );
             painter.rect_filled(
                 segment,
@@ -312,26 +313,35 @@ impl NexusOs {
             );
         }
         painter.text(
-            egui::pos2(screen.center().x, bar.bottom() + 17.0),
+            egui::pos2(screen.center().x, bar.bottom() + 17.0 * scale),
             egui::Align2::CENTER_CENTER,
             "PLEASE WAIT WHILE nexusOS LOADS",
-            egui::FontId::monospace(9.0),
+            egui::FontId::monospace(9.0 * scale),
             MUTED,
         );
+
+        draw_crt_overlay(&painter, screen, scale, self.elapsed);
     }
 
     fn draw_closing(&self, ui: &mut egui::Ui) {
-        let screen = ui.max_rect();
-        let painter = ui.painter_at(screen);
-        painter.rect_filled(screen, 0.0, WINDOW_BLACK);
+        let viewport = ui.max_rect();
+        let painter = ui.painter_at(viewport);
+        painter.rect_filled(viewport, 0.0, WINDOW_BLACK);
+
+        let (scale, screen) = crt_geometry(viewport);
+        draw_crt_bezel(&painter, screen, scale);
+        painter.rect_filled(screen, 20.0 * scale, WINDOW_BLACK);
+
         let alpha = (255.0 * (self.elapsed / 0.95).clamp(0.0, 1.0)) as u8;
         painter.text(
             screen.center(),
             egui::Align2::CENTER_CENTER,
             "CLOSING nexusOS",
-            egui::FontId::monospace(13.0),
+            egui::FontId::monospace(13.0 * scale),
             egui::Color32::from_white_alpha(255 - alpha),
         );
+
+        draw_crt_overlay(&painter, screen, scale, self.elapsed);
     }
 
     fn draw_desktop(
@@ -344,45 +354,11 @@ impl NexusOs {
         let painter = ui.painter_at(screen);
         painter.rect_filled(screen, 0.0, WINDOW_BLACK);
 
-        // Leave a generous black surround so the operating system feels like
-        // a luminous CRT floating in a dark room, rather than a stretched app.
-        let scale = (screen.width() / 1024.0)
-            .min(screen.height() / 768.0)
-            .clamp(0.45, 3.0)
-            * 0.84;
-        let canvas_size = egui::vec2(1024.0 * scale, 768.0 * scale);
-        let canvas = egui::Rect::from_center_size(screen.center(), canvas_size);
-        let bezel = canvas.expand(24.0 * scale);
-
-        // Wide, layered blue phosphor bloom around the physical monitor.
-        for (spread, thickness, alpha) in [
-            (23.0, 34.0, 15),
-            (15.0, 25.0, 21),
-            (8.0, 15.0, 31),
-        ] {
-            painter.rect_stroke(
-                bezel.expand(spread * scale),
-                42.0 * scale,
-                egui::Stroke::new(
-                    thickness * scale,
-                    egui::Color32::from_rgba_unmultiplied(57, 132, 255, alpha),
-                ),
-                egui::StrokeKind::Inside,
-            );
-        }
-
-        // Matte charcoal casing with a thin metallic inner rim.
-        painter.rect_filled(
-            bezel,
-            34.0 * scale,
-            egui::Color32::from_rgb(7, 10, 18),
-        );
-        painter.rect_stroke(
-            bezel,
-            34.0 * scale,
-            egui::Stroke::new(2.2 * scale, egui::Color32::from_rgb(47, 59, 78)),
-            egui::StrokeKind::Inside,
-        );
+        // The entire OS shares the same reduced CRT geometry used by BIOS
+        // and loading, keeping the floating-monitor illusion consistent.
+        let (scale, canvas) = crt_geometry(screen);
+        draw_crt_bezel(&painter, canvas, scale);
+        painter.rect_filled(canvas, 20.0 * scale, DESKTOP_BLUE);
         painter.rect_stroke(
             canvas.expand(2.0 * scale),
             24.0 * scale,
@@ -392,7 +368,6 @@ impl NexusOs {
             ),
             egui::StrokeKind::Inside,
         );
-        painter.rect_filled(canvas, 20.0 * scale, DESKTOP_BLUE);
 
         // A faint system watermark is visible only in the open desktop space.
         painter.text(
@@ -413,8 +388,8 @@ impl NexusOs {
         self.draw_active_window(ui, ctx, &painter, canvas, scale, audio);
         self.draw_notification(&painter, canvas, scale);
 
-        // Render last so scanlines, phosphor texture and vignette sit over the
-        // complete desktop without participating in mouse hit-testing.
+        // Render last so the moving raster, phosphor texture and curved glass
+        // sit over the whole desktop without participating in hit-testing.
         draw_crt_overlay(&painter, canvas, scale, self.desktop_elapsed);
     }
 
@@ -1468,6 +1443,53 @@ impl NexusOs {
 
 /// A lightweight CRT pass built from egui paint shapes. It deliberately avoids
 /// a framebuffer/shader dependency so nexusOS stays inexpensive to render.
+fn crt_geometry(viewport: egui::Rect) -> (f32, egui::Rect) {
+    // At 72% of the available height, the CRT reads as a monitor suspended
+    // in a dark room with generous negative space around it.
+    let scale = (viewport.width() / 1024.0)
+        .min(viewport.height() / 768.0)
+        .clamp(0.45, 3.0)
+        * 0.72;
+    let size = egui::vec2(1024.0 * scale, 768.0 * scale);
+    (scale, egui::Rect::from_center_size(viewport.center(), size))
+}
+
+fn draw_crt_bezel(painter: &egui::Painter, screen: egui::Rect, scale: f32) {
+    let bezel = screen.expand(24.0 * scale);
+
+    // Actual blurred epaint strokes provide soft phosphor bloom, rather than
+    // the sharp, low-opacity outlines used in the previous version.
+    for (spread, thickness, alpha, blur) in [
+        (24.0, 19.0, 24, 34.0),
+        (15.0, 15.0, 39, 25.0),
+        (7.0, 10.0, 63, 16.0),
+    ] {
+        let glow = egui::epaint::RectShape::stroke(
+            bezel.expand(spread * scale),
+            44.0 * scale,
+            egui::Stroke::new(
+                thickness * scale,
+                egui::Color32::from_rgba_unmultiplied(63, 143, 255, alpha),
+            ),
+            egui::StrokeKind::Outside,
+        )
+        .with_blur_width(blur * scale);
+        painter.add(glow);
+    }
+
+    painter.rect_filled(
+        bezel,
+        34.0 * scale,
+        egui::Color32::from_rgb(7, 10, 18),
+    );
+    painter.rect_stroke(
+        bezel,
+        34.0 * scale,
+        egui::Stroke::new(2.2 * scale, egui::Color32::from_rgb(47, 59, 78)),
+        egui::StrokeKind::Inside,
+    );
+}
+
 fn draw_crt_overlay(painter: &egui::Painter, screen: egui::Rect, scale: f32, elapsed: f32) {
     let painter = painter.with_clip_rect(screen);
     let center = screen.center();
@@ -1503,7 +1525,7 @@ fn draw_crt_overlay(painter: &egui::Painter, screen: egui::Rect, scale: f32, ela
             let t = segment as f32 / 16.0;
             let x = screen.left() + t * screen.width();
             let horizontal = t * 2.0 - 1.0;
-            let bow = vertical * 17.0 * scale * (1.0 - horizontal * horizontal);
+            let bow = vertical * 26.0 * scale * (1.0 - horizontal * horizontal);
             points.push(egui::pos2(x, y + bow));
         }
         painter.line(
@@ -1519,19 +1541,19 @@ fn draw_crt_overlay(painter: &egui::Painter, screen: egui::Rect, scale: f32, ela
     // A slowly travelling bright raster band gives the picture a living,
     // analogue refresh cycle instead of a static overlay.
     let roll_y = screen.top() + (elapsed * 0.19).fract() * screen.height();
-    for offset in -7..=7 {
-        let band_y = roll_y + offset as f32 * 2.2 * scale;
+    for offset in -9..=9 {
+        let band_y = roll_y + offset as f32 * 2.7 * scale;
         if band_y < screen.top() || band_y > screen.bottom() {
             continue;
         }
-        let strength = 1.0 - (offset as f32 / 8.0).abs();
-        let alpha = (4.0 + strength * 17.0) as u8;
+        let strength = 1.0 - (offset as f32 / 10.0).abs();
+        let alpha = (8.0 + strength * 48.0) as u8;
         let mut points = Vec::with_capacity(17);
         for segment in 0..=16 {
             let t = segment as f32 / 16.0;
             let horizontal = t * 2.0 - 1.0;
             let vertical = ((band_y - center.y) / half_height).clamp(-1.0, 1.0);
-            let bow = vertical * 17.0 * scale * (1.0 - horizontal * horizontal);
+            let bow = vertical * 26.0 * scale * (1.0 - horizontal * horizontal);
             points.push(egui::pos2(
                 screen.left() + t * screen.width(),
                 band_y + bow,
@@ -1557,14 +1579,14 @@ fn draw_crt_overlay(painter: &egui::Painter, screen: egui::Rect, scale: f32, ela
             let t = segment as f32 / 12.0;
             let y = screen.top() + t * screen.height();
             let vertical = t * 2.0 - 1.0;
-            let bow = horizontal * 25.0 * scale * (1.0 - vertical * vertical);
+            let bow = horizontal * 35.0 * scale * (1.0 - vertical * vertical);
             points.push(egui::pos2(x + bow, y));
         }
         painter.line(
             points,
             egui::Stroke::new(
                 (0.65 * scale).max(0.45),
-                egui::Color32::from_rgba_unmultiplied(90, 150, 220, 12),
+                egui::Color32::from_rgba_unmultiplied(90, 150, 220, 18),
             ),
         );
         x += vertical_step;
@@ -1603,7 +1625,7 @@ fn draw_crt_overlay(painter: &egui::Painter, screen: egui::Rect, scale: f32, ela
         screen.left_bottom(),
         screen.right_bottom(),
     ] {
-        for (radius, alpha) in [(1.0, 7), (0.70, 9), (0.42, 12)] {
+        for (radius, alpha) in [(1.0, 9), (0.70, 12), (0.42, 16)] {
             painter.circle_filled(
                 corner,
                 corner_radius * radius,

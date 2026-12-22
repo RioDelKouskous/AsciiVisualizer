@@ -15,8 +15,6 @@ const LEGACY_KEY_MODE_CODE: &str = "8192_IS_THE_KEY";
 const END_SEQUENCE_BINARY_CODE: &str = "01010100 01101000 01100101 01000101 01101110 01100100 01001000 01100001 01110011 01000001 01110010 01110010 01101001 01110110 01100101 01100100";
 const END_SEQUENCE_REWARD_CODE: &str = "THEENDHASARRIVED";
 
-pub const MAX_DOWNLOAD_GLITCH_IMAGES: u32 = 64;
-
 /// Persistent, per-user NEXUS preferences and locally redeemed rewards.
 /// Nothing in this file is stored inside the project or installation folder.
 #[derive(Clone, Debug)]
@@ -29,8 +27,6 @@ pub struct Settings {
     pub always_on_top: bool,
     pub borderless: bool,
     pub discord_rpc_enabled: bool,
-    pub downloads_glitch_images_enabled: bool,
-    pub downloads_glitch_images_count: u32,
     pub redeemed_codes: BTreeSet<String>,
     pub boosted_spawns_enabled: bool,
     pub starfall_secret_message_enabled: bool,
@@ -58,8 +54,6 @@ impl Default for Settings {
             always_on_top: false,
             borderless: false,
             discord_rpc_enabled: false,
-            downloads_glitch_images_enabled: false,
-            downloads_glitch_images_count: 12,
             redeemed_codes: BTreeSet::new(),
             boosted_spawns_enabled: false,
             starfall_secret_message_enabled: false,
@@ -196,16 +190,6 @@ fn parse_contents(contents: &str) -> Settings {
                     settings.discord_rpc_enabled = enabled;
                 }
             }
-            "downloads_glitch_images_enabled" => {
-                if let Some(enabled) = parse_bool(value) {
-                    settings.downloads_glitch_images_enabled = enabled;
-                }
-            }
-            "downloads_glitch_images_count" => {
-                if let Ok(count) = value.parse::<u32>() {
-                    settings.downloads_glitch_images_count = count.clamp(1, MAX_DOWNLOAD_GLITCH_IMAGES);
-                }
-            }
             "boosted_spawns_enabled" => {
                 if let Some(enabled) = parse_bool(value) {
                     settings.boosted_spawns_enabled = enabled;
@@ -324,8 +308,6 @@ fn looks_like_nexus_settings(contents: &str) -> bool {
                 | "always_on_top"
                 | "borderless"
                 | "discord_rpc_enabled"
-                | "downloads_glitch_images_enabled"
-                | "downloads_glitch_images_count"
                 | "boosted_spawns_enabled"
                 | "starfall_secret_message_enabled"
                 | "matrix_red_digit_enabled"
@@ -437,7 +419,7 @@ pub fn save(settings: Settings) {
     }
 
     let mut contents = format!(
-        "volume={:.4}\nui_scale={:.3}\nsfx_enabled={}\ndefault_muffled={}\nalways_on_top={}\nborderless={}\ndiscord_rpc_enabled={}\ndownloads_glitch_images_enabled={}\ndownloads_glitch_images_count={}\nboosted_spawns_enabled={}\nstarfall_secret_message_enabled={}\nmatrix_red_digit_enabled={}\nsingularity_black_hole_enabled={}\ntrain_station_midnight_glitch_enabled={}\nmatrix_hack_unlocked={}\nmatrix_hack_seen={}\narchive_origin_knowledge_unlocked={}\narchive_cityfall_record_unlocked={}\narchive_hollow_record_unlocked={}\narchive_interruption_record_unlocked={}\narchive_singularity_record_unlocked={}\nend_sequence_completed={}\n",
+        "volume={:.4}\nui_scale={:.3}\nsfx_enabled={}\ndefault_muffled={}\nalways_on_top={}\nborderless={}\ndiscord_rpc_enabled={}\nboosted_spawns_enabled={}\nstarfall_secret_message_enabled={}\nmatrix_red_digit_enabled={}\nsingularity_black_hole_enabled={}\ntrain_station_midnight_glitch_enabled={}\nmatrix_hack_unlocked={}\nmatrix_hack_seen={}\narchive_origin_knowledge_unlocked={}\narchive_cityfall_record_unlocked={}\narchive_hollow_record_unlocked={}\narchive_interruption_record_unlocked={}\narchive_singularity_record_unlocked={}\nend_sequence_completed={}\n",
         settings.volume.clamp(0.0, 1.0),
         settings.ui_scale.clamp(0.70, 1.15),
         settings.sfx_enabled,
@@ -445,8 +427,6 @@ pub fn save(settings: Settings) {
         settings.always_on_top,
         settings.borderless,
         settings.discord_rpc_enabled,
-        settings.downloads_glitch_images_enabled,
-        settings.downloads_glitch_images_count.clamp(1, MAX_DOWNLOAD_GLITCH_IMAGES),
         settings.boosted_spawns_enabled && settings.has_redeemed_code(KEY_MODE_CODE),
         settings.starfall_secret_message_enabled && settings.has_redeemed_code(KEY_MODE_CODE),
         settings.matrix_red_digit_enabled && settings.matrix_hack_unlocked,
@@ -641,18 +621,6 @@ pub fn set_borderless(enabled: bool) {
 pub fn set_discord_rpc_enabled(enabled: bool) {
     let mut settings = load();
     settings.discord_rpc_enabled = enabled;
-    save(settings);
-}
-
-pub fn set_downloads_glitch_images_enabled(enabled: bool) {
-    let mut settings = load();
-    settings.downloads_glitch_images_enabled = enabled;
-    save(settings);
-}
-
-pub fn set_downloads_glitch_images_count(count: u32) {
-    let mut settings = load();
-    settings.downloads_glitch_images_count = count.clamp(1, MAX_DOWNLOAD_GLITCH_IMAGES);
     save(settings);
 }
 

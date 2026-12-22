@@ -6,7 +6,6 @@ use std::time::Duration;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {
-    ImageConsent,
     Drop,
     Impact,
     Shatter,
@@ -60,7 +59,7 @@ impl Default for EndSequence {
 impl EndSequence {
     pub fn start(&mut self, time: f64) {
         let use_downloads_images = crate::settings::load().downloads_glitch_images_enabled;
-        self.phase = if use_downloads_images { Phase::Drop } else { Phase::ImageConsent };
+        self.phase = Phase::Drop;
         self.phase_started_at = time;
         self.message_index = 0;
         self.local_username = detect_local_username();
@@ -120,84 +119,6 @@ impl EndSequence {
         let elapsed = (time - self.phase_started_at).max(0.0) as f32;
 
         match self.phase {
-            Phase::ImageConsent => {
-                let panel_width = screen.width().min(470.0).max(280.0);
-                let panel = egui::Rect::from_center_size(
-                    screen.center(),
-                    egui::vec2(panel_width, 224.0),
-                );
-                painter.rect_filled(
-                    screen,
-                    0.0,
-                    egui::Color32::from_black_alpha(172),
-                );
-                painter.rect_filled(
-                    panel.expand(10.0),
-                    12.0,
-                    egui::Color32::from_rgba_unmultiplied(100, 24, 35, 18),
-                );
-                painter.rect_filled(
-                    panel,
-                    8.0,
-                    egui::Color32::from_rgb(7, 12, 19),
-                );
-                painter.rect_stroke(
-                    panel,
-                    8.0,
-                    egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(139, 54, 68)),
-                    egui::StrokeKind::Inside,
-                );
-                painter.text(
-                    egui::pos2(panel.center().x, panel.top() + 30.0),
-                    egui::Align2::CENTER_CENTER,
-                    "NEXUS // LOCAL IMAGE ACCESS",
-                    egui::FontId::monospace(9.0),
-                    egui::Color32::from_rgb(228, 99, 111),
-                );
-                painter.text(
-                    egui::pos2(panel.center().x, panel.top() + 79.0),
-                    egui::Align2::CENTER_CENTER,
-                    "Allow NEXUS to briefly display up to 6 random",
-                    egui::FontId::proportional(11.0),
-                    egui::Color32::from_rgb(217, 225, 230),
-                );
-                painter.text(
-                    egui::pos2(panel.center().x, panel.top() + 98.0),
-                    egui::Align2::CENTER_CENTER,
-                    "JPG / JPEG / PNG images from your Downloads folder?",
-                    egui::FontId::proportional(11.0),
-                    egui::Color32::from_rgb(217, 225, 230),
-                );
-                painter.text(
-                    egui::pos2(panel.center().x, panel.top() + 135.0),
-                    egui::Align2::CENTER_CENTER,
-                    "LOCAL ONLY. NO UPLOADS. NOT NOW WILL SKIP THIS RUN.",
-                    egui::FontId::monospace(6.5),
-                    egui::Color32::from_rgb(112, 132, 148),
-                );
-
-                let button_width = ((panel.width() - 48.0) * 0.5).clamp(104.0, 190.0);
-                let allow_rect = egui::Rect::from_center_size(
-                    egui::pos2(panel.center().x - button_width * 0.5 - 8.0, panel.bottom() - 35.0),
-                    egui::vec2(button_width, 30.0),
-                );
-                let skip_rect = egui::Rect::from_center_size(
-                    egui::pos2(panel.center().x + button_width * 0.5 + 8.0, panel.bottom() - 35.0),
-                    egui::vec2(button_width, 30.0),
-                );
-                let allow = ui.interact(allow_rect, egui::Id::new("nexus_download_images_allow"), egui::Sense::click());
-                let skip = ui.interact(skip_rect, egui::Id::new("nexus_download_images_skip"), egui::Sense::click());
-                paint_choice_button(&painter, allow_rect, "ALLOW", allow.hovered(), true, 1.0);
-                paint_choice_button(&painter, skip_rect, "NOT NOW", skip.hovered(), false, 1.0);
-
-                if allow.clicked() {
-                    crate::settings::set_downloads_glitch_images_enabled(true);
-                    self.image_load_receiver = Some(begin_download_image_load());
-                    self.enter(Phase::Drop, time);
-                } else if skip.clicked() {
-                    self.enter(Phase::Drop, time);
-                }
-            }
             Phase::Drop => {
                 // The live library remains visible underneath the incoming core.
                 draw_falling_core(&painter, screen, elapsed);

@@ -1834,8 +1834,7 @@ fn show_vault_page(ctx: &egui::Context, screen: egui::Rect, _time: f32) -> bool 
                                     .frame(false),
                             )
                         }).inner;
-                        let enter_pressed = !interaction_locked
-                            && input_response.lost_focus()
+                        let enter_pressed = input_response.lost_focus()
                             && ui.input(|input| input.key_pressed(egui::Key::Enter));
 
                         ui.add_space(13.0);

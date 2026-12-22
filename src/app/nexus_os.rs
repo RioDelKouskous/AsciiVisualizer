@@ -1088,7 +1088,9 @@ impl NexusOs {
                 .font(egui::FontId::monospace(10.0 * scale))
                 .desired_width(field.width()),
         );
-        if response.lost_focus() && ctx.input(|input| input.key_pressed(egui::Key::Enter)) {
+        if (response.has_focus() || response.lost_focus())
+            && ctx.input(|input| input.key_pressed(egui::Key::Enter))
+        {
             let command = std::mem::take(&mut self.terminal_input);
             self.terminal_lines.push(format!("{}>{command}", self.terminal_path));
             if let Some(next) = self.execute_terminal_command(&command) {
@@ -1154,7 +1156,7 @@ impl NexusOs {
                 return Some(OsWindow::ExitScript);
             }
             self.terminal_lines.push("The command is not recognized in this directory.".to_owned());
-        } else if let Some(filename) = command.strip_prefix("type ").or_else(|| command.strip_prefix("TYPE ")) {
+        } else if let Some(filename) = lower.strip_prefix("type ") {
             let filename = filename.trim();
             let upper = filename.to_ascii_uppercase();
             let entries = directory_entries(&self.terminal_path, true, self.lore_progress);

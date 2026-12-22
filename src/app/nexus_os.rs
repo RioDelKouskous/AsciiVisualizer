@@ -1423,10 +1423,10 @@ fn window_dimensions(window: &OsWindow) -> (f32, f32) {
     }
 }
 
-fn window_title(window: &OsWindow) -> &'static str {
+fn window_title(window: &OsWindow) -> &str {
     match window {
         OsWindow::Explorer { .. } => "Windows Explorer",
-        OsWindow::Document { .. } => "Notepad",
+        OsWindow::Document { title, .. } => title.as_str(),
         OsWindow::Terminal => "MS-DOS Prompt",
         OsWindow::ExitScript => "C:\\WINDOWS\\SYSTEM32\\DRIVERS\\ETC\\exit.bat",
         OsWindow::SystemInfo => "System Properties",

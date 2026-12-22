@@ -599,7 +599,7 @@ impl NexusOs {
                 play_os_sound(audio, "Windows XP Menu Command.wav");
                 match *action {
                     0 => self.open_window(OsWindow::Explorer {
-                        path: "C:\\".to_owned(),
+                        path: "C:\\PROGRAM FILES".to_owned(),
                         selected: None,
                         show_hidden: false,
                     }),

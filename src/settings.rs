@@ -41,6 +41,9 @@ pub struct Settings {
     pub archive_interruption_record_unlocked: bool,
     pub archive_singularity_record_unlocked: bool,
     pub end_sequence_completed: bool,
+    pub nexus_os_unlocked: bool,
+    pub nexus_os_icon_seen: bool,
+    pub nexus_os_lore_progress: u8,
 }
 
 impl Default for Settings {
@@ -70,6 +73,9 @@ impl Default for Settings {
             archive_interruption_record_unlocked: false,
             archive_singularity_record_unlocked: false,
             end_sequence_completed: false,
+            nexus_os_unlocked: false,
+            nexus_os_icon_seen: false,
+            nexus_os_lore_progress: 0,
         }
     }
 }
@@ -256,6 +262,21 @@ fn parse_contents(contents: &str) -> Settings {
                     settings.end_sequence_completed = enabled;
                 }
             }
+            "nexus_os_unlocked" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.nexus_os_unlocked = enabled;
+                }
+            }
+            "nexus_os_icon_seen" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.nexus_os_icon_seen = enabled;
+                }
+            }
+            "nexus_os_lore_progress" => {
+                if let Ok(progress) = value.parse::<u8>() {
+                    settings.nexus_os_lore_progress = progress.min(2);
+                }
+            }
             _ => {
                 if let Some(environment) = key.strip_prefix("muffled.") {
                     if !environment.is_empty() {
@@ -321,6 +342,9 @@ fn looks_like_nexus_settings(contents: &str) -> bool {
                 | "archive_interruption_record_unlocked"
                 | "archive_singularity_record_unlocked"
                 | "end_sequence_completed"
+                | "nexus_os_unlocked"
+                | "nexus_os_icon_seen"
+                | "nexus_os_lore_progress"
         ) || key.starts_with("muffled.")
             || key.starts_with("vault_code.")
     })
@@ -419,7 +443,7 @@ pub fn save(settings: Settings) {
     }
 
     let mut contents = format!(
-        "volume={:.4}\nui_scale={:.3}\nsfx_enabled={}\ndefault_muffled={}\nalways_on_top={}\nborderless={}\ndiscord_rpc_enabled={}\nboosted_spawns_enabled={}\nstarfall_secret_message_enabled={}\nmatrix_red_digit_enabled={}\nsingularity_black_hole_enabled={}\ntrain_station_midnight_glitch_enabled={}\nmatrix_hack_unlocked={}\nmatrix_hack_seen={}\narchive_origin_knowledge_unlocked={}\narchive_cityfall_record_unlocked={}\narchive_hollow_record_unlocked={}\narchive_interruption_record_unlocked={}\narchive_singularity_record_unlocked={}\nend_sequence_completed={}\n",
+        "volume={:.4}\nui_scale={:.3}\nsfx_enabled={}\ndefault_muffled={}\nalways_on_top={}\nborderless={}\ndiscord_rpc_enabled={}\nboosted_spawns_enabled={}\nstarfall_secret_message_enabled={}\nmatrix_red_digit_enabled={}\nsingularity_black_hole_enabled={}\ntrain_station_midnight_glitch_enabled={}\nmatrix_hack_unlocked={}\nmatrix_hack_seen={}\narchive_origin_knowledge_unlocked={}\narchive_cityfall_record_unlocked={}\narchive_hollow_record_unlocked={}\narchive_interruption_record_unlocked={}\narchive_singularity_record_unlocked={}\nend_sequence_completed={}\nnexus_os_unlocked={}\nnexus_os_icon_seen={}\nnexus_os_lore_progress={}\n",
         settings.volume.clamp(0.0, 1.0),
         settings.ui_scale.clamp(0.70, 1.15),
         settings.sfx_enabled,
@@ -440,6 +464,9 @@ pub fn save(settings: Settings) {
         settings.archive_interruption_record_unlocked,
         settings.archive_singularity_record_unlocked,
         settings.end_sequence_completed,
+        settings.nexus_os_unlocked,
+        settings.nexus_os_icon_seen,
+        settings.nexus_os_lore_progress.min(2),
     );
 
     for (environment, enabled) in settings.muffled_environments {
@@ -507,6 +534,34 @@ pub fn complete_end_sequence() {
     let mut settings = load();
     if !settings.end_sequence_completed {
         settings.end_sequence_completed = true;
+        save(settings);
+    }
+}
+
+/// Persist the nexusOS recovery shell unlock.
+pub fn unlock_nexus_os() {
+    let mut settings = load();
+    if !settings.nexus_os_unlocked {
+        settings.nexus_os_unlocked = true;
+        save(settings);
+    }
+}
+
+/// The blue desktop shortcut stops pulsing after the player notices it.
+pub fn mark_nexus_os_icon_seen() {
+    let mut settings = load();
+    if settings.nexus_os_unlocked && !settings.nexus_os_icon_seen {
+        settings.nexus_os_icon_seen = true;
+        save(settings);
+    }
+}
+
+/// Preserve recovered nexusOS lore across exits and launches.
+pub fn set_nexus_os_lore_progress(progress: u8) {
+    let mut settings = load();
+    let progress = progress.min(2);
+    if progress > settings.nexus_os_lore_progress {
+        settings.nexus_os_lore_progress = progress;
         save(settings);
     }
 }

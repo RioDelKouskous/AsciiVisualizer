@@ -1046,7 +1046,7 @@ pub fn show(
         } else if has_key_reward {
             488.0_f32
         } else {
-            350.0_f32
+            380.0_f32
         };
         let desired_popup_height = base_popup_height + secret_event_height;
         let popup_height = desired_popup_height.min((screen.height() - 24.0).max(160.0));
@@ -1079,7 +1079,7 @@ pub fn show(
                                         .color(TEXT),
                                 );
                                 ui.label(
-                                    egui::RichText::new("WINDOW / DISCORD INTEGRATION")
+                                    egui::RichText::new("WINDOW / LOCAL MEDIA / DISCORD")
                                         .size(7.0)
                                         .color(MUTED),
                                 );
@@ -1105,6 +1105,38 @@ pub fn show(
                         });
 
                         let mut saved_settings = settings_snapshot.clone();
+
+                        #[cfg(not(target_os = "android"))]
+                        {
+                            ui.add_space(12.0);
+                            ui.label(
+                                egui::RichText::new("LOCAL MEDIA")
+                                    .size(7.0)
+                                    .strong()
+                                    .color(egui::Color32::from_rgb(116, 190, 213)),
+                            );
+                            ui.add_space(5.0);
+                            if setting_toggle_row(
+                                ui,
+                                "nexus_download_glitch_images_toggle_hover",
+                                "DOWNLOAD IMAGE GLITCHES",
+                                "SHOW UP TO 6 RANDOM IMAGES DURING CITYFALL",
+                                saved_settings.downloads_glitch_images_enabled,
+                            ) {
+                                crate::settings::set_downloads_glitch_images_enabled(
+                                    !saved_settings.downloads_glitch_images_enabled,
+                                );
+                            }
+                            ui.label(
+                                egui::RichText::new(
+                                    "READS JPG / JPEG / PNG FILES FROM DOWNLOADS. LOCAL ONLY — NOTHING IS UPLOADED.",
+                                )
+                                .size(6.0)
+                                .color(MUTED),
+                            );
+                            ui.add_space(8.0);
+                        }
+
                         #[cfg(target_os = "android")]
                         {
                             ui.add_space(6.0);
@@ -1160,29 +1192,6 @@ pub fn show(
                         ui.add_space(7.0);
                         if discord_rpc_toggle_row(ui, *discord_rpc_enabled) {
                             *discord_rpc_enabled = !*discord_rpc_enabled;
-                        }
-
-                        #[cfg(not(target_os = "android"))]
-                        {
-                            ui.add_space(7.0);
-                            if setting_toggle_row(
-                                ui,
-                                "nexus_download_glitch_images_toggle_hover",
-                                "DOWNLOAD IMAGE GLITCHES",
-                                "ALLOW UP TO 6 LOCAL JPG / PNG IMAGES",
-                                saved_settings.downloads_glitch_images_enabled,
-                            ) {
-                                crate::settings::set_downloads_glitch_images_enabled(
-                                    !saved_settings.downloads_glitch_images_enabled,
-                                );
-                            }
-                            ui.label(
-                                egui::RichText::new(
-                                    "READS DOWNLOADS ONLY WHEN CITYFALL STARTS. LOCAL ONLY — NOTHING IS UPLOADED.",
-                                )
-                                .size(6.0)
-                                .color(MUTED),
-                            );
                         }
 
                         if saved_settings.has_redeemed_code("8192KEY") {

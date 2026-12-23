@@ -944,7 +944,7 @@ impl eframe::App for Visualizer {
                             &mut self.animation,
                             &mut self.frame,
                             &mut self.accumulator,
-                            if high_detail { 72 } else { PLAYER_FPS_LIMIT },
+                            if high_detail { 120 } else { PLAYER_FPS_LIMIT },
                             PLAYER_ANIMATION_QUALITY,
                             if high_detail { 9.5 } else { PLAYER_CELL_SIZE },
                             PLAYER_GLOW_LAYERS,

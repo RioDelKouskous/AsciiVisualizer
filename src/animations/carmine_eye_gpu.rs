@@ -640,3 +640,27 @@ fn push_vec4(output: &mut Vec<u8>, values: [f32; 4]) {
         output.extend_from_slice(&value.to_ne_bytes());
     }
 }
+
+
+#[cfg(test)]
+mod shader_validation_tests {
+    #[test]
+    fn carmine_eye_wgsl_shaders_validate() {
+        let shaders = [
+            ("compute", include_str!("carmine_eye.wgsl")),
+            ("glyph draw", include_str!("carmine_eye_draw.wgsl")),
+        ];
+
+        for (name, source) in shaders {
+            let module = naga::front::wgsl::parse_str(source)
+                .unwrap_or_else(|error| panic!("{name} WGSL parsing failed: {error}"));
+            let mut validator = naga::valid::Validator::new(
+                naga::valid::ValidationFlags::all(),
+                naga::valid::Capabilities::all(),
+            );
+            validator
+                .validate(&module)
+                .unwrap_or_else(|error| panic!("{name} WGSL validation failed: {error}"));
+        }
+    }
+}

@@ -728,6 +728,12 @@ impl Animation for CarmineEye {
     }
 
     fn update(&mut self, delta: f32) -> Frame {
+        let mut frame = Vec::new();
+        self.update_into(delta, &mut frame);
+        frame
+    }
+
+    fn update_into(&mut self, delta: f32, frame: &mut Frame) {
         let dt = delta.clamp(0.0, 0.05);
         self.time += dt;
 
@@ -783,9 +789,14 @@ impl Animation for CarmineEye {
             pupil_radius: 0.074 * (1.0 + self.dilation * 0.92),
         };
 
-        let mut frame = vec![vec![None; self.width]; self.height];
-        let width = self.width as f32;
-        let height = self.height as f32;
+        // Retain the frame and row allocations across updates. Dense eye frames
+        // overwrite every cell, so no old pixels need to be preserved.
+        frame.resize_with(self.height, || Vec::with_capacity(self.width));
+        for row in frame.iter_mut() {
+            row.resize(self.width, None);
+            row.fill(None);
+        }
+
         let workers = std::thread::available_parallelism()
             .map(|count| count.get())
             .unwrap_or(1)
@@ -829,7 +840,6 @@ impl Animation for CarmineEye {
         }
 
         self.update_glows(aspect, eye_scale);
-        frame
     }
 
     fn handle_interaction(&mut self, input: Interaction) {

@@ -13,6 +13,9 @@ pub fn show(
     glow_layers: usize,
     glow_scale: f32,
     color_scale: f32,
+    gpu_compute_enabled: bool,
+    #[cfg(not(target_os = "android"))]
+    render_state: Option<&eframe::egui_wgpu::RenderState>,
 ) {
     let Some(animation) = animation.as_mut() else {
         return;
@@ -91,13 +94,27 @@ pub fn show(
         // simulation passes catching up on frames the user never saw.
         if *accumulator >= frame_time {
             let update_delta = (*accumulator).min(0.05);
-            animation.update_into(update_delta, frame);
+            #[cfg(not(target_os = "android"))]
+            let gpu_updated = gpu_compute_enabled
+                && render_state.is_some_and(|state| animation.update_with_gpu(update_delta, frame, state));
+            #[cfg(target_os = "android")]
+            let gpu_updated = false;
+            if !gpu_updated {
+                animation.update_into(update_delta, frame);
+            }
             *accumulator = 0.0;
         }
     } else {
         let mut steps = 0;
         while *accumulator >= frame_time && steps < 8 {
-            animation.update_into(frame_time, frame);
+            #[cfg(not(target_os = "android"))]
+            let gpu_updated = gpu_compute_enabled
+                && render_state.is_some_and(|state| animation.update_with_gpu(frame_time, frame, state));
+            #[cfg(target_os = "android")]
+            let gpu_updated = false;
+            if !gpu_updated {
+                animation.update_into(frame_time, frame);
+            }
             *accumulator -= frame_time;
             steps += 1;
         }

@@ -46,6 +46,18 @@ pub trait Animation {
         false
     }
 
+    /// Optionally calculate an animation frame using the desktop WGPU device.
+    /// Returning false keeps the existing CPU update path as the fallback.
+    #[cfg(not(target_os = "android"))]
+    fn update_with_gpu(
+        &mut self,
+        _delta: f32,
+        _frame: &mut Frame,
+        _render_state: &eframe::egui_wgpu::RenderState,
+    ) -> bool {
+        false
+    }
+
     /// Receive mouse interaction once per UI frame. Animations opt in by
     /// overriding this method; all existing environments remain unaffected.
     fn set_cell_aspect(&mut self, _aspect: f32) {}

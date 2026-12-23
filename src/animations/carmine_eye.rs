@@ -137,6 +137,8 @@ pub struct CarmineEye {
     gaze_velocity: [f32; 2],
     primary_down: bool,
     secondary_down: bool,
+    rush: f32,
+    rush_flash: f32,
     slit: f32,
     dilation: f32,
     lid_open: f32,
@@ -156,6 +158,8 @@ impl CarmineEye {
             gaze_velocity: [0.0, 0.0],
             primary_down: false,
             secondary_down: false,
+            rush: 0.0,
+            rush_flash: 0.0,
             slit: 0.0,
             dilation: 0.0,
             lid_open: 0.76,
@@ -249,7 +253,7 @@ impl CarmineEye {
             let mut eye_color = if in_sclera {
                 let vein_strength = (veins * 0.92).clamp(0.0, 1.0);
                 let mottling = (0.62 * speckle + 0.38 * tex_luma).clamp(0.0, 1.0);
-                let sclera_light = (0.72 + mottling * 0.28) * surface_shade;
+                let sclera_light = (0.86 + mottling * 0.14) * surface_shade;
                 let base = [
                     sclera_light * 0.98,
                     sclera_light * (0.20 + mottling * 0.13),
@@ -337,9 +341,9 @@ impl CarmineEye {
             // The upper lid casts a deep shadow over the sclera and iris.
             let lid_shadow = smoothstep(0.0, 0.14, ty - upper_lid)
                 * smoothstep(0.0, 0.06, lower_lid - ty);
-            eye_color[0] *= 0.28 + 0.72 * lid_shadow;
-            eye_color[1] *= 0.16 + 0.84 * lid_shadow;
-            eye_color[2] *= 0.16 + 0.84 * lid_shadow;
+            eye_color[0] *= 0.40 + 0.60 * lid_shadow;
+            eye_color[1] *= 0.24 + 0.76 * lid_shadow;
+            eye_color[2] *= 0.24 + 0.76 * lid_shadow;
 
             let upper_rim = (ty - upper_lid).abs();
             let lower_rim = (ty - lower_lid).abs();
@@ -364,7 +368,22 @@ impl CarmineEye {
 
             if !inside_socket {
                 // A few detached red flecks disappear into the black void.
-                if abs_x < 1.9 && ty.abs() < 1.25 && noise > 0.996 {
+                let screen_x = (x as f32 + 0.5) / self.width.max(1) as f32 * 2.0 - 1.0;
+                let screen_y = (y as f32 + 0.5) / self.height.max(1) as f32 * 2.0 - 1.0;
+                let screen_radius = (screen_x * screen_x + screen_y * screen_y).sqrt();
+                let edge = smoothstep(0.50, 1.12, screen_radius);
+                let pulse = (screen_radius * 10.0 - self.time * 7.0).sin() * 0.5 + 0.5;
+                let vignette = edge * rush_strength * (0.68 + pulse * 0.32);
+
+                if vignette > 0.035 {
+                    // The pressure effect is rendered as actual red phosphor
+                    // characters at the edges, rather than only as a soft glow.
+                    color = [
+                        0.06 + vignette * 0.58,
+                        0.001 + vignette * 0.008,
+                        0.006 + vignette * 0.026,
+                    ];
+                } else if abs_x < 1.9 && ty.abs() < 1.25 && noise > 0.996 {
                     color = [0.38, 0.009, 0.016];
                 } else {
                     return None;
@@ -407,9 +426,9 @@ impl CarmineEye {
                     + fine_fibres * 0.12)
                     .clamp(0.0, 1.0);
 
-                let dark_base = [0.115, 0.002, 0.010];
+                let dark_base = [0.17, 0.003, 0.012];
                 let warm_base = [
-                    0.28 + tissue_light * 0.70,
+                    0.36 + tissue_light * 0.64,
                     0.004 + tissue_light * 0.17,
                     0.008 + tissue_light * 0.075,
                 ];
@@ -454,6 +473,19 @@ impl CarmineEye {
             }
         }
 
+        // A red pressure wave gathers around the frame when either pupil mode
+        // is engaged. A moving ring keeps the vignette from feeling static.
+        if rush_strength > 0.001 {
+            let screen_x = (x as f32 + 0.5) / self.width.max(1) as f32 * 2.0 - 1.0;
+            let screen_y = (y as f32 + 0.5) / self.height.max(1) as f32 * 2.0 - 1.0;
+            let screen_radius = (screen_x * screen_x + screen_y * screen_y).sqrt();
+            let edge = smoothstep(0.34, 1.14, screen_radius);
+            let ring_radius = 0.68 + 0.16 * (self.time * 2.2).sin();
+            let ring = (-((screen_radius - ring_radius).powi(2)) / 0.026).exp();
+            let tint = (rush_strength * (edge * 0.48 + ring * 0.20)).clamp(0.0, 0.72);
+            color = mix_color(color, [1.0, 0.006, 0.035], tint);
+        }
+
         // Two fine creases give the lid edges depth without replacing the tissue.
         if !inside_eye && abs_x < 1.60 {
             let upper_crease = (ty - upper_lid + 0.115).abs();
@@ -467,17 +499,19 @@ impl CarmineEye {
 
         // A faint horizontal phosphor pattern gives the ASCII a little of the
         // original monitor texture without overwhelming the generated detail.
-        let scanline = if y % 2 == 0 { 0.91 } else { 1.0 };
-        let grain = 0.94 + noise * 0.10;
+        let scanline = if y % 2 == 0 { 0.96 } else { 1.0 };
+        let grain = 0.96 + noise * 0.08;
+        // A gentle gamma lift brings the crimson tissue and iris forward while
+        // preserving the black void and the sharp dark anatomy.
         let color = [
-            (color[0] * scanline * grain).clamp(0.0, 1.0),
-            (color[1] * scanline * grain).clamp(0.0, 1.0),
-            (color[2] * scanline * grain).clamp(0.0, 1.0),
+            (color[0].powf(0.84) * scanline * grain).clamp(0.0, 1.0),
+            (color[1].powf(0.92) * scanline * grain).clamp(0.0, 1.0),
+            (color[2].powf(0.92) * scanline * grain).clamp(0.0, 1.0),
         ];
 
         let red_weighted_luma =
             (0.70 * color[0] + 0.22 * color[1] + 0.08 * color[2]).clamp(0.0, 1.0);
-        if red_weighted_luma < 0.055 {
+        if red_weighted_luma < 0.040 {
             return None;
         }
 
@@ -518,21 +552,21 @@ impl CarmineEye {
             y: height * 0.50,
             radius: height * 0.42,
             color: [128, 3, 12],
-            intensity: 0.12,
+            intensity: 0.18,
         });
         self.glows.push(Glow {
             x: iris_x,
             y: iris_y,
             radius: height * 0.115,
             color: [255, 13, 8],
-            intensity: 0.62,
+            intensity: 0.78,
         });
         self.glows.push(Glow {
             x: iris_x - height * 0.035,
             y: iris_y - height * 0.052,
             radius: height * 0.045,
             color: [255, 104, 49],
-            intensity: 0.30,
+            intensity: 0.38,
         });
     }
 }
@@ -550,6 +584,13 @@ impl Animation for CarmineEye {
     fn update(&mut self, delta: f32) -> Frame {
         let dt = delta.clamp(0.0, 0.05);
         self.time += dt;
+
+        let pressure_held = self.primary_down || self.secondary_down;
+        let pressure_target = if pressure_held { 1.0 } else { 0.0 };
+        let pressure_rate = if pressure_held { 10.0 } else { 3.8 };
+        let pressure_blend = 1.0 - (-dt * pressure_rate).exp();
+        self.rush += (pressure_target - self.rush) * pressure_blend;
+        self.rush_flash = (self.rush_flash - dt * 2.6).max(0.0);
 
         // Spring-damped gaze with tiny independent saccades.
         let saccade_x = 0.014 * (self.time * 7.3).sin()
@@ -639,6 +680,11 @@ impl Animation for CarmineEye {
                 (mx * 0.56).clamp(-0.62, 0.62),
                 (-my * 0.44).clamp(-0.46, 0.46),
             ];
+        }
+        let newly_pressed = (input.primary_down && !self.primary_down)
+            || (input.secondary_down && !self.secondary_down);
+        if newly_pressed {
+            self.rush_flash = 1.0;
         }
         self.primary_down = input.primary_down;
         self.secondary_down = input.secondary_down;

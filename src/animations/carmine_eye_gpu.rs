@@ -423,7 +423,7 @@ impl CarmineEyeRenderResources {
             label: Some("NEXUS nearest-filter ASCII glyph sampler"),
             mag_filter: wgpu::FilterMode::Nearest,
             min_filter: wgpu::FilterMode::Nearest,
-            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            mipmap_filter: wgpu::FilterMode::Nearest,
             ..Default::default()
         });
 
@@ -616,7 +616,7 @@ fn build_glyph_atlas() -> Vec<u8> {
         let tile_y = (glyph_index as u32 / ATLAS_COLUMNS) * GLYPH_TILE_HEIGHT;
         for (glyph_y, bits) in rows.iter().enumerate() {
             for glyph_x in 0..GLYPH_WIDTH {
-                if bits & (1 << (GLYPH_WIDTH - 1 - glyph_x)) != 0 {
+                if *bits & (1_u8 << (GLYPH_WIDTH - 1 - glyph_x)) != 0 {
                     let x = (tile_x + 1 + glyph_x) as usize;
                     let y = (tile_y + 2 + glyph_y as u32) as usize;
                     pixels[y * width + x] = 255;

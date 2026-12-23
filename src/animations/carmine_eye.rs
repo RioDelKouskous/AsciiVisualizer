@@ -289,8 +289,10 @@ impl Animation for CarmineEye {
 
         let micro_x = (self.time * 0.47).sin() * 0.006 + (self.time * 1.13).sin() * 0.002;
         let micro_y = (self.time * 0.39 + 1.4).sin() * 0.004;
-        let iris_x = self.width as f32 * (0.50 + self.gaze[0] * 0.235 + micro_x);
-        let iris_y = self.height as f32 * (0.50 + self.gaze[1] * 0.115 + micro_y);
+        // The image-space gaze is normalized to the same coordinate system as
+        // each character cell; the glow coordinates are converted back below.
+        let iris_nx = self.gaze[0] * 0.235 + micro_x;
+        let iris_ny = self.gaze[1] * 0.115 + micro_y;
 
         let mut frame = vec![vec![None; self.width]; self.height];
         let w = self.width as f32;
@@ -299,11 +301,13 @@ impl Animation for CarmineEye {
             let ny = (y as f32 + 0.5 - h * 0.5) / (h * 0.40);
             for x in 0..self.width {
                 let nx = (x as f32 + 0.5 - w * 0.5) / (w * 0.47);
-                self.draw_cell(&mut frame, x, y, nx, ny, eye_open, iris_x, iris_y);
+                self.draw_cell(&mut frame, x, y, nx, ny, eye_open, iris_nx, iris_ny);
             }
         }
 
-        self.update_glows(iris_x, iris_y);
+        let iris_screen_x = w * (0.50 + iris_nx * 0.47);
+        let iris_screen_y = h * (0.50 + iris_ny * 0.40);
+        self.update_glows(iris_screen_x, iris_screen_y);
         frame
     }
 

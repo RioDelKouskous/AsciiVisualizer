@@ -61,6 +61,7 @@ pub struct Visualizer {
     borderless_window: borderless::BorderlessWindow,
     window_level_initialized: bool,
     discord_rpc_enabled: bool,
+    carmine_eye_gpu_enabled: bool,
     discord_rpc: DiscordPresence,
     game_2048: game_2048::Game2048,
     matrix_hack_unlocked: bool,
@@ -160,6 +161,7 @@ impl Visualizer {
             borderless_window: borderless::BorderlessWindow::default(),
             window_level_initialized: false,
             discord_rpc_enabled,
+            carmine_eye_gpu_enabled: saved_settings.carmine_eye_gpu_enabled,
             discord_rpc,
             game_2048: game_2048::Game2048::new(),
             matrix_hack_unlocked: saved_settings.matrix_hack_unlocked,
@@ -844,6 +846,7 @@ impl eframe::App for Visualizer {
                             &mut self.always_on_top,
                             &mut self.borderless,
                             &mut self.discord_rpc_enabled,
+                            &mut self.carmine_eye_gpu_enabled,
                             self.matrix_hack_unlocked,
                             self.matrix_hack_unlocked && !self.matrix_hack_seen,
                             false,
@@ -935,6 +938,22 @@ impl eframe::App for Visualizer {
                     }
                     Screen::Player => {
                         let high_detail = self.selected == Some(AnimationKind::CarmineEye);
+                        #[cfg(not(target_os = "android"))]
+                        player::show(
+                            ui,
+                            &mut self.animation,
+                            &mut self.frame,
+                            &mut self.accumulator,
+                            if high_detail { 120 } else { PLAYER_FPS_LIMIT },
+                            PLAYER_ANIMATION_QUALITY,
+                            if high_detail { 9.5 } else { PLAYER_CELL_SIZE },
+                            PLAYER_GLOW_LAYERS,
+                            if high_detail { 1.22 } else { PLAYER_GLOW_SCALE },
+                            PLAYER_COLOR_SCALE,
+                            self.carmine_eye_gpu_enabled,
+                            _frame.wgpu_render_state(),
+                        );
+                        #[cfg(target_os = "android")]
                         player::show(
                             ui,
                             &mut self.animation,
@@ -946,6 +965,7 @@ impl eframe::App for Visualizer {
                             PLAYER_GLOW_LAYERS,
                             if high_detail { 1.22 } else { PLAYER_GLOW_SCALE },
                             PLAYER_COLOR_SCALE,
+                            self.carmine_eye_gpu_enabled,
                         );
                     }
                     Screen::HackArchive => {
@@ -982,6 +1002,7 @@ impl eframe::App for Visualizer {
                                 &mut self.always_on_top,
                                 &mut self.borderless,
                                 &mut self.discord_rpc_enabled,
+                                &mut self.carmine_eye_gpu_enabled,
                                 self.matrix_hack_unlocked,
                                 self.matrix_hack_unlocked && !self.matrix_hack_seen,
                                 true,

@@ -8,6 +8,12 @@
 
 use crate::engine::{Animation, Cell, Frame, Glow, Interaction};
 
+#[cfg(not(target_os = "android"))]
+#[path = "carmine_eye_gpu.rs"]
+mod gpu;
+#[cfg(not(target_os = "android"))]
+use self::gpu::CarmineEyeGpu;
+
 const TEXTURE_SIZE: usize = 256;
 const EYE_APERTURE: f32 = 1.46;
 const SPHERE_RADIUS: f32 = 1.42;
@@ -148,6 +154,8 @@ pub struct CarmineEye {
     // is rebuilt only when the viewport or character-cell aspect changes.
     geometry_cache: Vec<EyeCellGeometry>,
     geometry_cache_key: Option<(usize, usize, u32, u32)>,
+    #[cfg(not(target_os = "android"))]
+    gpu: Option<CarmineEyeGpu>,
 }
 
 #[derive(Clone, Copy)]
@@ -203,6 +211,8 @@ impl CarmineEye {
             glows: Vec::with_capacity(4),
             geometry_cache: Vec::new(),
             geometry_cache_key: None,
+            #[cfg(not(target_os = "android"))]
+            gpu: None,
         }
     }
 
@@ -709,31 +719,8 @@ impl CarmineEye {
             intensity: 0.38,
         });
     }
-}
 
-impl Animation for CarmineEye {
-    fn discard_catch_up_updates(&self) -> bool {
-        true
-    }
-
-    fn resize(&mut self, width: usize, height: usize) {
-        self.width = width.max(1);
-        self.height = height.max(1);
-        self.geometry_cache.clear();
-        self.geometry_cache_key = None;
-    }
-
-    fn set_cell_aspect(&mut self, aspect: f32) {
-        self.cell_aspect = aspect.clamp(0.25, 1.5);
-    }
-
-    fn update(&mut self, delta: f32) -> Frame {
-        let mut frame = Vec::new();
-        self.update_into(delta, &mut frame);
-        frame
-    }
-
-    fn update_into(&mut self, delta: f32, frame: &mut Frame) {
+    fn advance_state(&mut self, delta: f32) -> (f32, f32, EyeFrameParams) {
         let dt = delta.clamp(0.0, 0.05);
         self.time += dt;
 
@@ -789,6 +776,35 @@ impl Animation for CarmineEye {
             pupil_radius: 0.074 * (1.0 + self.dilation * 0.92),
         };
 
+        (aspect, eye_scale, frame_params)
+    }
+}
+
+impl Animation for CarmineEye {
+    fn discard_catch_up_updates(&self) -> bool {
+        true
+    }
+
+    fn resize(&mut self, width: usize, height: usize) {
+        self.width = width.max(1);
+        self.height = height.max(1);
+        self.geometry_cache.clear();
+        self.geometry_cache_key = None;
+    }
+
+    fn set_cell_aspect(&mut self, aspect: f32) {
+        self.cell_aspect = aspect.clamp(0.25, 1.5);
+    }
+
+    fn update(&mut self, delta: f32) -> Frame {
+        let mut frame = Vec::new();
+        self.update_into(delta, &mut frame);
+        frame
+    }
+
+    fn update_into(&mut self, delta: f32, frame: &mut Frame) {
+        let (aspect, eye_scale, frame_params) = self.advance_state(delta);
+
         // Retain the frame and row allocations across updates. Dense eye frames
         // overwrite every cell, so no old pixels need to be preserved.
         frame.resize_with(self.height, || Vec::with_capacity(self.width));
@@ -840,6 +856,74 @@ impl Animation for CarmineEye {
         }
 
         self.update_glows(aspect, eye_scale);
+    }
+
+    #[cfg(not(target_os = "android"))]
+    fn update_with_gpu(
+        &mut self,
+        delta: f32,
+        frame: &mut Frame,
+        render_state: &eframe::egui_wgpu::RenderState,
+    ) -> bool {
+        let _ = render_state;
+
+        // The direct GPU path intentionally does not populate CPU-side cells.
+        // Keep a correctly sized empty frame so Player does not mistake that
+        // for a resize and rebuild the static eye geometry on every repaint.
+        let frame_size_changed = frame.len() != self.height
+            || frame.first().map_or(0, |row| row.len()) != self.width;
+        let gpu_is_new = self.gpu.is_none();
+        if frame_size_changed || gpu_is_new {
+            frame.resize_with(self.height, Vec::new);
+            for row in frame.iter_mut() {
+                row.resize_with(self.width, || None);
+                row.fill(None);
+            }
+        }
+
+        let (aspect, eye_scale, params) = self.advance_state(delta);
+
+        if gpu_is_new {
+            self.gpu = Some(CarmineEyeGpu::new(&self.texture));
+        }
+        let geometry_key = self.geometry_cache_key.expect("geometry cache was rebuilt");
+        let gpu = self.gpu.as_mut().expect("Carmine Eye GPU was just initialized");
+        gpu.update_scene(geometry_key, &self.geometry_cache);
+        gpu.update_frame(
+            self.width,
+            self.height,
+            self.time,
+            self.gaze,
+            self.slit,
+            self.dilation,
+            self.lid_open,
+            aspect,
+            eye_scale,
+            params,
+        );
+
+        self.update_glows(aspect, eye_scale);
+        true
+    }
+
+    #[cfg(not(target_os = "android"))]
+    fn paint_with_gpu(
+        &self,
+        ui: &mut eframe::egui::Ui,
+        render_state: &eframe::egui_wgpu::RenderState,
+        cell_width_points: f32,
+        cell_height_points: f32,
+        color_scale: f32,
+    ) -> bool {
+        self.gpu.as_ref().is_some_and(|gpu| {
+            gpu.paint(
+                ui,
+                render_state.target_format,
+                cell_width_points,
+                cell_height_points,
+                color_scale,
+            )
+        })
     }
 
     fn handle_interaction(&mut self, input: Interaction) {

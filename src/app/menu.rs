@@ -48,6 +48,7 @@ pub fn show(
     always_on_top: &mut bool,
     borderless: &mut bool,
     discord_rpc_enabled: &mut bool,
+    carmine_eye_gpu_enabled: &mut bool,
     matrix_hack_unlocked: bool,
     matrix_hack_unseen: bool,
     interaction_locked: bool,
@@ -1123,9 +1124,9 @@ pub fn show(
         let base_popup_height = if cfg!(target_os = "android") {
             if has_key_reward { 500.0_f32 } else { 322.0_f32 }
         } else if has_key_reward {
-            488.0_f32
+            540.0_f32
         } else {
-            380.0_f32
+            432.0_f32
         };
         let desired_popup_height = base_popup_height + secret_event_height;
         let popup_height = desired_popup_height.min((screen.height() - 24.0).max(160.0));
@@ -1240,6 +1241,28 @@ pub fn show(
                         ui.add_space(7.0);
                         if discord_rpc_toggle_row(ui, *discord_rpc_enabled) {
                             *discord_rpc_enabled = !*discord_rpc_enabled;
+                        }
+
+                        #[cfg(not(target_os = "android"))]
+                        {
+                            ui.add_space(10.0);
+                            ui.label(
+                                egui::RichText::new("GRAPHICS / CARMINE EYE")
+                                    .size(7.0)
+                                    .strong()
+                                    .color(egui::Color32::from_rgb(116, 190, 213)),
+                            );
+                            ui.add_space(4.0);
+                            if setting_toggle_row(
+                                ui,
+                                "nexus_carmine_eye_gpu_compute_toggle",
+                                "GPU COMPUTE",
+                                "CALCULATE CARMINE EYE SHADING ON THE GRAPHICS PROCESSOR",
+                                *carmine_eye_gpu_enabled,
+                            ) {
+                                *carmine_eye_gpu_enabled = !*carmine_eye_gpu_enabled;
+                                crate::settings::set_carmine_eye_gpu_enabled(*carmine_eye_gpu_enabled);
+                            }
                         }
 
                         if saved_settings.has_redeemed_code("8192KEY") {

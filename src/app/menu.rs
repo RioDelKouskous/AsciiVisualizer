@@ -172,12 +172,14 @@ pub fn show(
                 |ui| {
             if environment_plus_open {
                 let (back_requested, launch_requested) = show_environment_plus_page(ui, time);
-                if back_requested {
+                let escape_requested = !interaction_locked
+                    && ctx.input(|input| input.key_pressed(egui::Key::Escape));
+                if back_requested || escape_requested {
                     environment_plus_open = false;
                     current_page = 0;
                     transition_state = None;
                 }
-                if launch_requested {
+                if launch_requested && !escape_requested {
                     selected = Some(MenuAction::Launch(AnimationKind::CarmineEye));
                 }
                 return;

@@ -89,6 +89,10 @@ pub fn show(
         data.get_temp::<bool>(egui::Id::new("nexus_environment_plus_open"))
             .unwrap_or(false)
     });
+    let mut environment_plus_transition_started_at = ctx.data(|data| {
+        data.get_temp::<f64>(egui::Id::new("nexus_environment_plus_transition_started"))
+            .unwrap_or(-10.0)
+    });
     let mut vault_open = ctx.data(|data| {
         data.get_temp::<bool>(egui::Id::new("nexus_vault_open"))
             .unwrap_or(false)
@@ -266,7 +270,7 @@ pub fn show(
             let rows = page_size.div_ceil(columns);
             let cards_height = rows as f32 * card_height
                 + (rows.saturating_sub(1)) as f32 * card_gap;
-            let content_height = 126.0 + 58.0 + 60.0 + cards_height + 78.0 + 140.0 + 34.0;
+            let content_height = 126.0 + 58.0 + cards_height + 78.0 + 140.0 + 34.0;
             let top_space = ((viewport_height - content_height) * 0.5)
                 .max(if compact_layout { 8.0 } else { 14.0 });
             ui.add_space(top_space);
@@ -296,21 +300,17 @@ pub fn show(
             );
 
             ui.add_space(13.0);
-            if environment_plus_entry(ui, time) {
-                environment_plus_open = true;
-                current_page = 0;
-                transition_state = None;
-                ctx.request_repaint();
-            }
-            ui.add_space(14.0);
 
-            // Search field and tag-filter button share one centered control row.
-            let search_width = 340.0_f32.min(ui.available_width() - 78.0).max(170.0);
+            // Search, tag filter and Deluxe now live in one compact toolbar.
+            // The search field is nudged left so the gold entry has room beside it.
             let filter_button_width = 42.0;
-            let search_row_width = search_width + 8.0 + filter_button_width;
+            let deluxe_button_width = 154.0;
+            let search_width = (ui.available_width() - 228.0).clamp(120.0, 340.0);
+            let search_row_width = search_width + 8.0 + filter_button_width + 8.0 + deluxe_button_width;
 
             ui.horizontal(|ui| {
-                ui.add_space(((ui.available_width() - search_row_width) * 0.5).max(0.0));
+                let left_offset = ((ui.available_width() - search_row_width) * 0.5 - 18.0).max(0.0);
+                ui.add_space(left_offset);
 
                 let (search_rect, _) = ui.allocate_exact_size(
                     egui::vec2(search_width, 38.0),
@@ -328,7 +328,25 @@ pub fn show(
                         .layout(egui::Layout::left_to_right(egui::Align::Center)),
                 );
                 search_frame.show(&mut search_ui, |ui| {
-                    ui.label(egui::RichText::new("⌕").size(21.0).color(CYAN));
+                    let (icon_rect, _) = ui.allocate_exact_size(
+                        egui::vec2(23.0, 24.0),
+                        egui::Sense::hover(),
+                    );
+                    let icon_center = icon_rect.center() + egui::vec2(-1.0, -1.0);
+                    let icon_color = egui::Color32::from_rgb(116, 218, 241);
+                    ui.painter().circle_stroke(
+                        icon_center,
+                        5.6,
+                        egui::Stroke::new(1.7, icon_color),
+                    );
+                    ui.painter().line_segment(
+                        [
+                            icon_center + egui::vec2(4.0, 4.0),
+                            icon_center + egui::vec2(8.0, 8.0),
+                        ],
+                        egui::Stroke::new(1.8, icon_color),
+                    );
+                    ui.add_space(3.0);
                     let response = ui.add(
                         egui::TextEdit::singleline(&mut search_query)
                             .hint_text("SEARCH ENVIRONMENTS...")
@@ -429,6 +447,15 @@ pub fn show(
                     filter_open = !filter_open;
                     current_page = 0;
                     transition_state = None;
+                }
+
+                ui.add_space(8.0);
+                if environment_plus_entry(ui, time) {
+                    environment_plus_open = true;
+                    current_page = 0;
+                    transition_state = None;
+                    environment_plus_transition_started_at = time as f64;
+                    ctx.request_repaint();
                 }
             });
 
@@ -1045,6 +1072,10 @@ pub fn show(
     });
     ctx.data_mut(|data| {
         data.insert_temp(egui::Id::new("nexus_environment_plus_open"), environment_plus_open);
+        data.insert_temp(
+            egui::Id::new("nexus_environment_plus_transition_started"),
+            environment_plus_transition_started_at,
+        );
     });
 
     // Compact system-settings panel, opened from the gear in the library footer.
@@ -1528,6 +1559,21 @@ pub fn show(
         data.insert_temp(egui::Id::new("nexus_end_prompt_closing_at"), end_prompt_closing_at);
         data.insert_temp(egui::Id::new("nexus_end_prompt_confirmed_at"), end_prompt_confirmed_at);
     });
+
+    if environment_plus_transition_started_at >= 0.0 {
+        let elapsed = (time as f64 - environment_plus_transition_started_at).max(0.0) as f32;
+        if elapsed < 1.08 {
+            paint_environment_plus_transition(&ctx, screen, elapsed);
+        } else {
+            environment_plus_transition_started_at = -10.0;
+            ctx.data_mut(|data| {
+                data.insert_temp(
+                    egui::Id::new("nexus_environment_plus_transition_started"),
+                    environment_plus_transition_started_at,
+                );
+            });
+        }
+    }
 
     show_matrix_access_denied_popup(&ctx, screen, time);
     selected
@@ -2219,8 +2265,8 @@ fn paint_vault_failure_glitch(ctx: &egui::Context, screen: egui::Rect, elapsed: 
 
 
 fn environment_plus_entry(ui: &mut egui::Ui, time: f32) -> bool {
-    let width = ui.available_width().min(372.0).max(220.0);
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 49.0), egui::Sense::click());
+    let width = ui.available_width().min(154.0).max(118.0);
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 38.0), egui::Sense::click());
     let ctx = ui.ctx();
     let hover = ctx.animate_value_with_time(
         egui::Id::new("nexus_environment_plus_entry_hover"),
@@ -2232,47 +2278,152 @@ fn environment_plus_entry(ui: &mut egui::Ui, time: f32) -> bool {
         if response.is_pointer_button_down_on() { 1.0 } else { 0.0 },
         0.06,
     );
-    let visual = rect.translate(egui::vec2(0.0, pressed * 1.2 - hover * 0.8));
+    let visual = rect.translate(egui::vec2(0.0, pressed * 1.0 - hover * 0.6));
     let painter = ui.painter();
-    painter.rect_filled(visual.expand(2.0 + hover * 2.0), 11.0,
-        egui::Color32::from_rgba_unmultiplied(190, 112, 31, (5.0 + hover * 10.0) as u8));
-    painter.rect_filled(visual, 10.0,
-        egui::Color32::from_rgb(24 + (hover * 8.0) as u8, 17 + (hover * 5.0) as u8, 12));
-    painter.rect_stroke(visual, 10.0,
-        egui::Stroke::new(1.0 + hover * 0.45,
-            egui::Color32::from_rgb(145 + (hover * 54.0) as u8, 102 + (hover * 48.0) as u8, 45)),
-        egui::StrokeKind::Outside);
-    painter.line_segment(
-        [visual.left_top() + egui::vec2(14.0, 1.5), visual.right_top() + egui::vec2(-14.0, 1.5)],
-        egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(255, 209, 128, (75.0 + hover * 110.0) as u8)),
+    painter.rect_filled(
+        visual.expand(2.0 + hover * 2.0),
+        9.0,
+        egui::Color32::from_rgba_unmultiplied(236, 166, 68, (8.0 + hover * 18.0) as u8),
     );
-    let icon_center = visual.left_center() + egui::vec2(24.0, 0.0);
-    for angle_index in 0..4 {
-        let angle = angle_index as f32 * std::f32::consts::FRAC_PI_2 + time * 0.12;
-        let outer = icon_center + egui::vec2(angle.cos(), angle.sin()) * 8.0;
-        let inner = icon_center + egui::vec2(angle.cos(), angle.sin()) * 3.0;
-        painter.line_segment([inner, outer], egui::Stroke::new(1.1, egui::Color32::from_rgb(242, 190, 99)));
+    painter.rect_filled(
+        visual,
+        8.0,
+        egui::Color32::from_rgb(27 + (hover * 13.0) as u8, 19 + (hover * 8.0) as u8, 12),
+    );
+    painter.rect_stroke(
+        visual,
+        8.0,
+        egui::Stroke::new(
+            1.0 + hover * 0.6,
+            egui::Color32::from_rgb(
+                153 + (hover * 65.0) as u8,
+                111 + (hover * 62.0) as u8,
+                48 + (hover * 15.0) as u8,
+            ),
+        ),
+        egui::StrokeKind::Outside,
+    );
+
+    let icon_center = visual.left_center() + egui::vec2(18.0, 0.0);
+    let gold = egui::Color32::from_rgb(255, 215, 132);
+    painter.circle_filled(
+        icon_center,
+        9.5,
+        egui::Color32::from_rgba_unmultiplied(255, 190, 83, (16.0 + hover * 32.0) as u8),
+    );
+    for angle_index in 0..8 {
+        let angle = angle_index as f32 * std::f32::consts::FRAC_PI_4 + time * 0.18;
+        let outer = icon_center + egui::vec2(angle.cos(), angle.sin()) * (7.5 + hover * 1.2);
+        let inner = icon_center + egui::vec2(angle.cos(), angle.sin()) * 2.8;
+        painter.line_segment(
+            [inner, outer],
+            egui::Stroke::new(1.0 + hover * 0.35, gold),
+        );
     }
-    painter.circle_filled(icon_center, 2.2, egui::Color32::from_rgb(255, 222, 154));
+    painter.circle_filled(icon_center, 2.2, egui::Color32::from_rgb(255, 239, 190));
     painter.text(
-        visual.left_center() + egui::vec2(43.0, -7.5),
+        visual.left_center() + egui::vec2(34.0, -5.0),
         egui::Align2::LEFT_CENTER,
-        "ENVIRONMENT +",
-        egui::FontId::monospace(11.0),
-        egui::Color32::from_rgb(250, 214, 154),
+        "DELUXE",
+        egui::FontId::monospace(9.5),
+        egui::Color32::from_rgb(255, 225, 169),
     );
     painter.text(
-        visual.left_center() + egui::vec2(43.0, 10.0),
+        visual.left_center() + egui::vec2(34.0, 9.0),
         egui::Align2::LEFT_CENTER,
-        "HIGH-DETAIL COLLECTION  ·  FREE",
-        egui::FontId::monospace(7.0),
-        egui::Color32::from_rgb(171, 137, 91),
+        "GOLD COLLECTION",
+        egui::FontId::monospace(6.2),
+        egui::Color32::from_rgb(183, 145, 91),
     );
+
     if response.hovered() {
         ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
         ctx.request_repaint();
     }
     response.clicked()
+}
+
+fn paint_environment_plus_transition(ctx: &egui::Context, screen: egui::Rect, elapsed: f32) {
+    const DURATION: f32 = 1.08;
+    let progress = (elapsed / DURATION).clamp(0.0, 1.0);
+    if progress >= 1.0 {
+        return;
+    }
+    ctx.request_repaint();
+
+    let fade_in = (progress / 0.17).clamp(0.0, 1.0);
+    let fade_in = fade_in * fade_in * (3.0 - 2.0 * fade_in);
+    let fade_out = (1.0 - ((progress - 0.72) / 0.28).clamp(0.0, 1.0)).clamp(0.0, 1.0);
+    let fade_out = fade_out * fade_out * (3.0 - 2.0 * fade_out);
+    let envelope = fade_in * fade_out;
+
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new("nexus_deluxe_gold_transition"),
+    ));
+
+    let veil_alpha = (envelope * 42.0) as u8;
+    painter.rect_filled(
+        screen,
+        0.0,
+        egui::Color32::from_rgba_unmultiplied(91, 56, 13, veil_alpha),
+    );
+
+    let sweep_t = (progress / 0.88).clamp(0.0, 1.0);
+    let sweep_t = sweep_t * sweep_t * (3.0 - 2.0 * sweep_t);
+    let sweep_x = screen.left() - screen.width() * 0.62 + screen.width() * 2.25 * sweep_t;
+    let ribbon_start = egui::pos2(sweep_x, screen.top() - 30.0);
+    let ribbon_end = egui::pos2(sweep_x - screen.height() * 0.38, screen.bottom() + 30.0);
+
+    painter.line_segment(
+        [ribbon_start, ribbon_end],
+        egui::Stroke::new(
+            screen.width().min(screen.height()) * 0.22,
+            egui::Color32::from_rgba_unmultiplied(255, 190, 81, (envelope * 22.0) as u8),
+        ),
+    );
+    for offset in [-2.0_f32, -1.0, 0.0, 1.0, 2.0] {
+        let shift = egui::vec2(offset * 13.0, 0.0);
+        let alpha = (envelope * if offset == 0.0 { 210.0 } else { 105.0 }) as u8;
+        painter.line_segment(
+            [ribbon_start + shift, ribbon_end + shift],
+            egui::Stroke::new(
+                if offset == 0.0 { 2.4 } else { 1.0 },
+                egui::Color32::from_rgba_unmultiplied(255, 224, 153, alpha),
+            ),
+        );
+    }
+
+    let ring_radius = screen.width().max(screen.height()) * (0.04 + progress * 0.78);
+    painter.circle_stroke(
+        screen.center(),
+        ring_radius,
+        egui::Stroke::new(
+            2.0 + envelope * 2.5,
+            egui::Color32::from_rgba_unmultiplied(255, 207, 119, (envelope * 150.0) as u8),
+        ),
+    );
+
+    // A quick shower of glints makes the page change feel like polished gold foil.
+    for index in 0..24 {
+        let seed = index as f32 * 2.399;
+        let phase = seed + progress * (5.0 + (index % 5) as f32);
+        let x = screen.center().x + phase.sin() * screen.width() * 0.46;
+        let y = screen.center().y + (phase * 1.37).cos() * screen.height() * 0.40;
+        let twinkle = (phase * 2.1).sin().abs();
+        let alpha = (envelope * (55.0 + twinkle * 175.0)) as u8;
+        let length = 2.0 + twinkle * 4.0;
+        let center = egui::pos2(x, y);
+        let color = egui::Color32::from_rgba_unmultiplied(255, 225, 161, alpha);
+        painter.line_segment(
+            [center - egui::vec2(length, 0.0), center + egui::vec2(length, 0.0)],
+            egui::Stroke::new(1.1, color),
+        );
+        painter.line_segment(
+            [center - egui::vec2(0.0, length), center + egui::vec2(0.0, length)],
+            egui::Stroke::new(1.1, color),
+        );
+    }
 }
 
 fn show_environment_plus_page(ui: &mut egui::Ui, time: f32) -> (bool, bool) {

@@ -865,17 +865,19 @@ impl Animation for CarmineEye {
         frame: &mut Frame,
         render_state: &eframe::egui_wgpu::RenderState,
     ) -> bool {
-        if self.gpu.is_none() {
-            self.gpu = Some(CarmineEyeGpu::new(render_state));
-        }
+        let _ = frame;
+        let _ = render_state;
         let (aspect, eye_scale, params) = self.advance_state(delta);
-        self.gpu.as_mut().expect("Carmine Eye GPU was just initialized").render(
-            render_state,
+
+        if self.gpu.is_none() {
+            self.gpu = Some(CarmineEyeGpu::new(&self.texture));
+        }
+        let geometry_key = self.geometry_cache_key.expect("geometry cache was rebuilt");
+        let gpu = self.gpu.as_mut().expect("Carmine Eye GPU was just initialized");
+        gpu.update_scene(geometry_key, &self.geometry_cache);
+        gpu.update_frame(
             self.width,
             self.height,
-            self.geometry_cache_key.expect("geometry cache was rebuilt"),
-            &self.geometry_cache,
-            &self.texture,
             self.time,
             self.gaze,
             self.slit,
@@ -884,10 +886,28 @@ impl Animation for CarmineEye {
             aspect,
             eye_scale,
             params,
-            frame,
         );
+
         self.update_glows(aspect, eye_scale);
         true
+    }
+
+    #[cfg(not(target_os = "android"))]
+    fn paint_with_gpu(
+        &self,
+        ui: &mut eframe::egui::Ui,
+        render_state: &eframe::egui_wgpu::RenderState,
+        cell_width_points: f32,
+        cell_height_points: f32,
+    ) -> bool {
+        self.gpu.as_ref().is_some_and(|gpu| {
+            gpu.paint(
+                ui,
+                render_state.target_format,
+                cell_width_points,
+                cell_height_points,
+            )
+        })
     }
 
     fn handle_interaction(&mut self, input: Interaction) {

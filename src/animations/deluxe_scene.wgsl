@@ -19,7 +19,7 @@ fn hash2(x: u32, y: u32) -> u32 {
     return h ^ (h >> 16u);
 }
 
-fn smooth(a: f32, b: f32, x: f32) -> f32 {
+fn soft_edge(a: f32, b: f32, x: f32) -> f32 {
     let t = clamp((x - a) / max(b - a, 0.00001), 0.0, 1.0);
     return t * t * (3.0 - 2.0 * t);
 }
@@ -64,7 +64,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             let projected_x = px / depth;
             let grid_x = abs(fract(projected_x * 2.05) - 0.5);
             let grid_z = abs(fract((1.0 / depth) * 0.075 + time * 0.018) - 0.5);
-            let cross = 1.0 - smooth(0.0, 0.028, min(grid_x, grid_z));
+            let cross = 1.0 - soft_edge(0.0, 0.028, min(grid_x, grid_z));
             let carpet_wave = sin(projected_x * 10.0 + time * 0.11) * 0.5 + 0.5;
             let base = mix(vec3<f32>(0.12, 0.105, 0.062), vec3<f32>(0.22, 0.18, 0.105), depth * 0.72);
             color = base + vec3<f32>(0.045, 0.035, 0.018) * carpet_wave;
@@ -82,7 +82,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             let projected_x = px / ceiling_depth;
             let tile_x = abs(fract(projected_x * 1.75) - 0.5);
             let tile_y = abs(fract((1.0 / ceiling_depth) * 0.058) - 0.5);
-            let seam = 1.0 - smooth(0.0, 0.024, min(tile_x, tile_y));
+            let seam = 1.0 - soft_edge(0.0, 0.024, min(tile_x, tile_y));
             let panel = sin(projected_x * 3.2 + time * 0.02) * 0.5 + 0.5;
             let flicker = 0.92 + 0.08 * sin(time * 17.0 + floor(projected_x * 0.8));
             color = vec3<f32>(0.16, 0.145, 0.095) + vec3<f32>(0.055, 0.05, 0.032) * panel;
@@ -140,7 +140,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let spiral = cos(angle * 4.0 - log(safe_r) * 4.7 + time * 0.035);
         let arm = pow(max(spiral * 0.5 + 0.5, 0.0), 5.0);
         let disk = exp(-pow((r - 0.43) / 0.32, 2.0));
-        let thin_disk = exp(-abs(ry) * 13.0) * (1.0 - smooth(0.08, 0.96, r));
+        let thin_disk = exp(-abs(ry) * 13.0) * (1.0 - soft_edge(0.08, 0.96, r));
         let core = exp(-r * 10.5);
         let bulge = exp(-pow(r / 0.17, 2.0));
         let dust_lane = pow(max(cos(angle * 4.0 - log(safe_r) * 4.7 + 1.1), 0.0), 10.0)
@@ -152,7 +152,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         color = vec3<f32>(0.003, 0.005, 0.018);
         color += vec3<f32>(0.035, 0.045, 0.16) * gas;
         color += vec3<f32>(0.12, 0.055, 0.25) * disk * arm * 0.95;
-        color += vec3<f32>(0.025, 0.42, 0.57) * disk * arm * (1.0 - smooth(0.5, 0.95, r)) * 0.36;
+        color += vec3<f32>(0.025, 0.42, 0.57) * disk * arm * (1.0 - soft_edge(0.5, 0.95, r)) * 0.36;
         color += vec3<f32>(0.90, 0.36, 0.12) * bulge * 0.74;
         color += vec3<f32>(1.0, 0.83, 0.52) * core * 0.78;
         color -= vec3<f32>(0.09, 0.075, 0.045) * dust_lane;

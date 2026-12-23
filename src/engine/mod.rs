@@ -34,6 +34,12 @@ pub trait Animation {
     fn resize(&mut self, width: usize, height: usize);
     fn update(&mut self, delta: f32) -> Frame;
 
+    /// Write a frame into an existing allocation when an animation can reuse it.
+    /// The default preserves compatibility with animations that return fresh frames.
+    fn update_into(&mut self, delta: f32, frame: &mut Frame) {
+        *frame = self.update(delta);
+    }
+
     /// Some dense, real-time animations should drop stale simulation backlog
     /// instead of rendering several expensive catch-up frames in one UI frame.
     fn discard_catch_up_updates(&self) -> bool {

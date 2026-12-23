@@ -50,9 +50,9 @@ fn vs_main(
     let atlas_column = glyph_index % 5u;
     let atlas_row = glyph_index / 5u;
     let atlas_pixel = vec2<f32>(
-        f32(atlas_column * 8u + 1u),
-        f32(atlas_row * 12u + 2u)
-    ) + corner * vec2<f32>(5.0, 7.0);
+        f32(atlas_column * 8u) + 1.5,
+        f32(atlas_row * 12u) + 2.5
+    ) + corner * vec2<f32>(4.0, 6.0);
     let atlas_uv = atlas_pixel / vec2<f32>(40.0, 48.0);
 
     var output: VertexOutput;

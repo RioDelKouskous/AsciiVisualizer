@@ -144,6 +144,42 @@ pub struct CarmineEye {
     lid_open: f32,
     texture: IrisTexture,
     glows: Vec<Glow>,
+    // Geometry and gaze-independent noise are cached across frames. The cache
+    // is rebuilt only when the viewport or character-cell aspect changes.
+    geometry_cache: Vec<EyeCellGeometry>,
+    geometry_cache_key: Option<(usize, usize, u32, u32)>,
+}
+
+#[derive(Clone, Copy)]
+struct EyeCellGeometry {
+    ax: f32,
+    ay: f32,
+    tx: f32,
+    ty: f32,
+    abs_x: f32,
+    aperture_arch: f32,
+    outer_arch: f32,
+    organic_edge: f32,
+    screen_radius: f32,
+    screen_angle: f32,
+    noise: f32,
+    nx: f32,
+    ny: f32,
+    nz: f32,
+    skin_noise: [f32; 3],
+    fine_fibres: f32,
+    capillaries: f32,
+    speed_glyph: char,
+}
+
+#[derive(Clone, Copy)]
+struct EyeFrameParams {
+    cy: f32,
+    sy: f32,
+    cp: f32,
+    sp: f32,
+    rush_strength: f32,
+    pupil_radius: f32,
 }
 
 impl CarmineEye {
@@ -165,43 +201,135 @@ impl CarmineEye {
             lid_open: 0.76,
             texture: IrisTexture::procedural(TEXTURE_SIZE),
             glows: Vec::with_capacity(4),
+            geometry_cache: Vec::new(),
+            geometry_cache_key: None,
         }
     }
 
-    fn shade_cell(&self, x: usize, y: usize, ax: f32, ay: f32) -> Option<Cell> {
-        // The small rotation gives the eye a natural, asymmetric resting pose.
-        let tx = ax * 0.97 + ay * 0.20;
-        let ty = -ax * 0.20 + ay * 0.97;
-        let abs_x = tx.abs();
+    fn rebuild_geometry_cache(&mut self, aspect: f32, eye_scale: f32) {
+        let key = (
+            self.width,
+            self.height,
+            aspect.to_bits(),
+            eye_scale.to_bits(),
+        );
+        if self.geometry_cache_key == Some(key) {
+            return;
+        }
 
-        let aperture_q = (1.0 - (tx / EYE_APERTURE).powi(2)).clamp(0.0, 1.0);
-        let aperture_arch = aperture_q.sqrt() * aperture_q.sqrt().sqrt();
+        let width = self.width as f32;
+        let height = self.height as f32;
+        let mut cache = Vec::with_capacity(self.width.saturating_mul(self.height));
+
+        for y in 0..self.height {
+            let gy = 1.0 - 2.0 * (y as f32 + 0.5) / height;
+            let ay = gy / eye_scale;
+
+            for x in 0..self.width {
+                let gx = 2.0 * (x as f32 + 0.5) / width - 1.0;
+                let ax = gx * aspect / eye_scale;
+
+                // These coordinates never change until the viewport or cell
+                // aspect changes, so calculate their geometry once, not every
+                // simulation frame.
+                let tx = ax * 0.97 + ay * 0.20;
+                let ty = -ax * 0.20 + ay * 0.97;
+                let abs_x = tx.abs();
+                let aperture_q = (1.0 - (tx / EYE_APERTURE).powi(2)).clamp(0.0, 1.0);
+                let aperture_arch = aperture_q.sqrt() * aperture_q.sqrt().sqrt();
+
+                let outer_q = (1.0 - (tx / 1.72).powi(2)).clamp(0.0, 1.0);
+                let outer_arch = outer_q.sqrt() * outer_q.sqrt().sqrt();
+                let organic_edge = 0.026
+                    * ((tx * 31.0 + (ty * 9.0).sin() * 2.0).sin()
+                        + (tx * 67.0 - ty * 23.0).cos() * 0.42);
+
+                let radius_sq = ax * ax + ay * ay;
+                let nz = (SPHERE_RADIUS * SPHERE_RADIUS - radius_sq)
+                    .max(0.0)
+                    .sqrt()
+                    / SPHERE_RADIUS;
+                let nx = ax / SPHERE_RADIUS;
+                let ny = ay / SPHERE_RADIUS;
+
+                let screen_x = (x as f32 + 0.5) / width * 2.0 - 1.0;
+                let screen_y = (y as f32 + 0.5) / height * 2.0 - 1.0;
+                let screen_radius = (screen_x * screen_x + screen_y * screen_y).sqrt();
+                let screen_angle = screen_y.atan2(screen_x);
+                let speed_glyph = if screen_angle.cos().abs() > screen_angle.sin().abs() * 1.9 {
+                    '-'
+                } else if screen_angle.sin().abs() > screen_angle.cos().abs() * 1.9 {
+                    '|'
+                } else if screen_angle.sin() * screen_angle.cos() >= 0.0 {
+                    '\\'
+                } else {
+                    '/'
+                };
+
+                cache.push(EyeCellGeometry {
+                    ax,
+                    ay,
+                    tx,
+                    ty,
+                    abs_x,
+                    aperture_arch,
+                    outer_arch,
+                    organic_edge,
+                    screen_radius,
+                    screen_angle,
+                    noise: cell_noise(x, y),
+                    nx,
+                    ny,
+                    nz,
+                    skin_noise: [
+                        hash_noise(tx * 7.5, ty * 13.0, 1.7),
+                        hash_noise(tx * 19.0, ty * 27.0, 4.1),
+                        hash_noise(tx * 41.0, ty * 53.0, 8.2),
+                    ],
+                    fine_fibres: (tx * 82.0 + (ty * 21.0).sin() * 3.0).sin().abs().powf(13.0),
+                    capillaries: (tx * 47.0 - (ty * 17.0).cos() * 2.0).sin().abs().powf(18.0),
+                    speed_glyph,
+                });
+            }
+        }
+
+        self.geometry_cache = cache;
+        self.geometry_cache_key = Some(key);
+    }
+
+    fn shade_cell(
+        &self,
+        geometry: &EyeCellGeometry,
+        y: usize,
+        params: EyeFrameParams,
+    ) -> Option<Cell> {
+        let ax = geometry.ax;
+        let ay = geometry.ay;
+        let tx = geometry.tx;
+        let ty = geometry.ty;
+        let abs_x = geometry.abs_x;
+        let aperture_arch = geometry.aperture_arch;
         let lid_shift = self.gaze[1] * 0.32;
         let upper_lid = -self.lid_open * 0.92 * aperture_arch + lid_shift * 0.62;
         let lower_lid = self.lid_open * 0.80 * aperture_arch + lid_shift * 0.34;
         let inside_eye = ty > upper_lid && ty < lower_lid && abs_x < EYE_APERTURE;
 
-        let noise = cell_noise(x, y);
-        let rush_strength = self.rush.max(self.rush_flash);
+        let noise = geometry.noise;
+        let rush_strength = params.rush_strength;
         let mut speed_line = 0.0_f32;
         let mut color: [f32; 3];
 
         if inside_eye {
             // Rotate the front hemisphere of the eyeball instead of translating
             // a flat iris. The pupil therefore follows the gaze with perspective.
-            let sphere_radius = SPHERE_RADIUS;
-            let radius_sq = ax * ax + ay * ay;
-            let nz = (sphere_radius * sphere_radius - radius_sq)
-                .max(0.0)
-                .sqrt()
-                / sphere_radius;
-            let nx = ax / sphere_radius;
-            let ny = ay / sphere_radius;
+            let nz = geometry.nz;
+            let nx = geometry.nx;
+            let ny = geometry.ny;
 
-            let cy = (-self.gaze[0]).cos();
-            let sy = (-self.gaze[0]).sin();
-            let cp = self.gaze[1].cos();
-            let sp = self.gaze[1].sin();
+            let cy = params.cy;
+            let sy = params.sy;
+            let cp = params.cp;
+            let sp = params.sp;
             let x1 = nx * cy + nz * sy;
             let z1 = -nx * sy + nz * cy;
             let y2 = ny * cp - z1 * sp;
@@ -216,7 +344,7 @@ impl CarmineEye {
             let angle = dv.atan2(du);
 
             let iris_outer = 0.18;
-            let pupil_radius = 0.074 * (1.0 + self.dilation * 0.92);
+            let pupil_radius = params.pupil_radius;
             let round_pupil =
                 1.0 - smoothstep(pupil_radius - 0.012, pupil_radius + 0.012, radius);
             let slit_distance =
@@ -358,11 +486,8 @@ impl CarmineEye {
         } else {
             // Eyebrow and lower lid tissue extend beyond the opening. This is
             // deliberately a broad organic socket, not a clean almond outline.
-            let outer_q = (1.0 - (tx / 1.72).powi(2)).clamp(0.0, 1.0);
-            let outer_arch = outer_q.sqrt() * outer_q.sqrt().sqrt();
-            let organic_edge = 0.026
-                * ((tx * 31.0 + (ty * 9.0).sin() * 2.0).sin()
-                    + (tx * 67.0 - ty * 23.0).cos() * 0.42);
+            let outer_arch = geometry.outer_arch;
+            let organic_edge = geometry.organic_edge;
             let socket_top = -0.10 - 0.97 * outer_arch + organic_edge;
             let socket_bottom = 0.055 + 0.82 * outer_arch + organic_edge * 0.7;
             let inside_socket =
@@ -372,10 +497,8 @@ impl CarmineEye {
                 // Manga-style pressure streaks converge on the eye and race
                 // out toward the edges. They use a brighter pink-red than the
                 // eye itself so the effect reads as motion, not extra tissue.
-                let screen_x = (x as f32 + 0.5) / self.width.max(1) as f32 * 2.0 - 1.0;
-                let screen_y = (y as f32 + 0.5) / self.height.max(1) as f32 * 2.0 - 1.0;
-                let screen_radius = (screen_x * screen_x + screen_y * screen_y).sqrt();
-                let angle = screen_y.atan2(screen_x);
+                let screen_radius = geometry.screen_radius;
+                let angle = geometry.screen_angle;
                 let angular_wave = (angle * 29.0
                     + (screen_radius * 8.0 - self.time * 14.0).sin() * 0.46
                     + (angle * 7.0 + self.time * 2.8).sin() * 0.12)
@@ -408,10 +531,10 @@ impl CarmineEye {
                     return None;
                 }
             } else {
-                let n1 = hash_noise(tx * 7.5, ty * 13.0, 1.7);
-                let n2 = hash_noise(tx * 19.0, ty * 27.0, 4.1);
-                let n3 = hash_noise(tx * 41.0, ty * 53.0, 8.2);
-                let cloud = (0.48 * n1 + 0.34 * n2 + 0.18 * n3).clamp(0.0, 1.0);
+                let cloud = (0.48 * geometry.skin_noise[0]
+                    + 0.34 * geometry.skin_noise[1]
+                    + 0.18 * geometry.skin_noise[2])
+                    .clamp(0.0, 1.0);
 
                 let brow_ridge = (-((ty - (upper_lid - 0.20)).powi(2)) / 0.055).exp()
                     * smoothstep(1.65, 0.42, abs_x);
@@ -428,14 +551,8 @@ impl CarmineEye {
                 let lower_fold = (-((ty - (lower_lid + 0.052)).powi(2)) / 0.0048).exp()
                     * smoothstep(1.58, 0.45, abs_x);
 
-                let fine_fibres = (tx * 82.0 + (ty * 21.0).sin() * 3.0)
-                    .sin()
-                    .abs()
-                    .powf(13.0);
-                let capillaries = (tx * 47.0 - (ty * 17.0).cos() * 2.0)
-                    .sin()
-                    .abs()
-                    .powf(18.0);
+                let fine_fibres = geometry.fine_fibres;
+                let capillaries = geometry.capillaries;
                 let tissue_light = (0.19
                     + cloud * 0.46
                     + brow_ridge * 0.20
@@ -525,18 +642,7 @@ impl CarmineEye {
             .round()
             .clamp(0.0, (ASCII_RAMP.len() - 1) as f32) as usize;
         let glyph = if speed_line > 0.34 {
-            let screen_x = (x as f32 + 0.5) / self.width.max(1) as f32 * 2.0 - 1.0;
-            let screen_y = (y as f32 + 0.5) / self.height.max(1) as f32 * 2.0 - 1.0;
-            let angle = screen_y.atan2(screen_x);
-            if angle.cos().abs() > angle.sin().abs() * 1.9 {
-                '-'
-            } else if angle.sin().abs() > angle.cos().abs() * 1.9 {
-                '|'
-            } else if angle.sin() * angle.cos() >= 0.0 {
-                '\\'
-            } else {
-                '/'
-            }
+            geometry.speed_glyph
         } else {
             ASCII_RAMP[scaled]
         };
@@ -609,6 +715,8 @@ impl Animation for CarmineEye {
     fn resize(&mut self, width: usize, height: usize) {
         self.width = width.max(1);
         self.height = height.max(1);
+        self.geometry_cache.clear();
+        self.geometry_cache_key = None;
     }
 
     fn set_cell_aspect(&mut self, aspect: f32) {
@@ -658,6 +766,19 @@ impl Animation for CarmineEye {
             .clamp(0.35, 3.0);
         let eye_scale = (1.08_f32).max(1.48 / aspect).clamp(1.0, 3.0);
 
+        self.rebuild_geometry_cache(aspect, eye_scale);
+
+        // These trigonometric values are shared by every cell in this frame.
+        // Computing them once avoids repeating four sin/cos pairs per pixel.
+        let frame_params = EyeFrameParams {
+            cy: (-self.gaze[0]).cos(),
+            sy: (-self.gaze[0]).sin(),
+            cp: self.gaze[1].cos(),
+            sp: self.gaze[1].sin(),
+            rush_strength: self.rush.max(self.rush_flash),
+            pupil_radius: 0.074 * (1.0 + self.dilation * 0.92),
+        };
+
         let mut frame = vec![vec![None; self.width]; self.height];
         let width = self.width as f32;
         let height = self.height as f32;
@@ -668,19 +789,19 @@ impl Animation for CarmineEye {
             .min(self.height.max(1));
 
         if workers <= 1 || self.width * self.height < 4096 {
-            for y in 0..self.height {
-                let gy = 1.0 - 2.0 * (y as f32 + 0.5) / height;
-                let ay = gy / eye_scale;
-
-                for x in 0..self.width {
-                    let gx = 2.0 * (x as f32 + 0.5) / width - 1.0;
-                    let ax = gx * aspect / eye_scale;
-                    frame[y][x] = self.shade_cell(x, y, ax, ay);
+            for (y, row) in frame.iter_mut().enumerate() {
+                let row_start = y * self.width;
+                for (x, cell) in row.iter_mut().enumerate() {
+                    *cell = self.shade_cell(
+                        &self.geometry_cache[row_start + x],
+                        y,
+                        frame_params,
+                    );
                 }
             }
         } else {
             // The high-density image is CPU-rendered; split scanlines across
-            // available cores so the fine glyph grid stays responsive.
+            // available cores. Static geometry is shared read-only by workers.
             let rows_per_worker = self.height.div_ceil(workers);
             let this: &CarmineEye = self;
             std::thread::scope(|scope| {
@@ -689,12 +810,13 @@ impl Animation for CarmineEye {
                     scope.spawn(move || {
                         for (local_y, row) in rows.iter_mut().enumerate() {
                             let y = start_y + local_y;
-                            let gy = 1.0 - 2.0 * (y as f32 + 0.5) / height;
-                            let ay = gy / eye_scale;
-                            for x in 0..row.len() {
-                                let gx = 2.0 * (x as f32 + 0.5) / width - 1.0;
-                                let ax = gx * aspect / eye_scale;
-                                row[x] = this.shade_cell(x, y, ax, ay);
+                            let row_start = y * this.width;
+                            for (x, cell) in row.iter_mut().enumerate() {
+                                *cell = this.shade_cell(
+                                    &this.geometry_cache[row_start + x],
+                                    y,
+                                    frame_params,
+                                );
                             }
                         }
                     });

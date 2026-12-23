@@ -119,19 +119,19 @@ impl CarmineEye {
         let lower = -0.015 + 0.50 * arch * eye_open;
         let inside = ax < 1.0 && ny >= upper && ny <= lower;
 
-        let dx = nx - iris_x;
-        // Correct for the rectangular shape of terminal/monospace character cells.
-        let dy = (ny - iris_y) * 1.88;
-        let radius = (dx * dx + dy * dy).sqrt();
-        let angle = dy.atan2(dx);
         let grain = Self::hash(x as i32, y as i32);
-        let cloud = (0.5
-            + 0.22 * (nx * 19.0 + ny * 11.0 + self.time * 0.12).sin()
-            + 0.16 * (nx * 37.0 - ny * 23.0).cos()
-            + 0.12 * (nx * 71.0 + ny * 49.0 + 1.8).sin())
-            .clamp(0.0, 1.0);
 
         if inside {
+            let dx = nx - iris_x;
+            // Correct for the rectangular shape of terminal/monospace character cells.
+            let dy = (ny - iris_y) * 1.88;
+            let radius = (dx * dx + dy * dy).sqrt();
+            let angle = dy.atan2(dx);
+            let cloud = (0.5
+                + 0.22 * (nx * 19.0 + ny * 11.0 + self.time * 0.12).sin()
+                + 0.16 * (nx * 37.0 - ny * 23.0).cos()
+                + 0.12 * (nx * 71.0 + ny * 49.0 + 1.8).sin())
+                .clamp(0.0, 1.0);
             let iris_radius = 0.355;
             let pupil_radius = 0.142 + self.dilation * 0.105 - self.slit * 0.018;
             let round_pupil = 1.0 - Self::smoothstep(pupil_radius - 0.012, pupil_radius + 0.012, radius);

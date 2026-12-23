@@ -89,10 +89,29 @@ pub fn show(
         data.get_temp::<bool>(egui::Id::new("nexus_environment_plus_open"))
             .unwrap_or(false)
     });
-    let mut environment_plus_transition_started_at = ctx.data(|data| {
-        data.get_temp::<f64>(egui::Id::new("nexus_environment_plus_transition_started"))
-            .unwrap_or(-10.0)
+    let mut environment_plus_transition = ctx.data(|data| {
+        data.get_temp::<Option<(f64, bool)>>(egui::Id::new("nexus_environment_plus_transition"))
+            .unwrap_or(None)
     });
+    let mut environment_plus_transition_active = false;
+    if let Some((started_at, target_open)) = environment_plus_transition {
+        let elapsed = (time as f64 - started_at).max(0.0) as f32;
+        // The curtain fully covers the old page at the midpoint. Only then do
+        // we swap the page underneath, so both directions feel like one move.
+        if elapsed >= 0.44 && environment_plus_open != target_open {
+            environment_plus_open = target_open;
+            if !target_open {
+                current_page = 0;
+                transition_state = None;
+            }
+        }
+        if elapsed >= 0.88 {
+            environment_plus_transition = None;
+        } else {
+            environment_plus_transition_active = true;
+        }
+    }
+    let interaction_locked = interaction_locked || environment_plus_transition_active;
     let mut vault_open = ctx.data(|data| {
         data.get_temp::<bool>(egui::Id::new("nexus_vault_open"))
             .unwrap_or(false)
@@ -178,12 +197,13 @@ pub fn show(
                 let (back_requested, launch_requested) = show_environment_plus_page(ui, time);
                 let escape_requested = !interaction_locked
                     && ctx.input(|input| input.key_pressed(egui::Key::Escape));
-                if back_requested || escape_requested {
-                    environment_plus_open = false;
-                    current_page = 0;
-                    transition_state = None;
+                if (back_requested || escape_requested)
+                    && environment_plus_transition.is_none()
+                {
+                    environment_plus_transition = Some((time as f64, false));
+                    environment_plus_transition_active = true;
                 }
-                if launch_requested && !escape_requested {
+                if launch_requested && !escape_requested && !environment_plus_transition_active {
                     selected = Some(MenuAction::Launch(AnimationKind::CarmineEye));
                 }
                 return;
@@ -450,11 +470,10 @@ pub fn show(
                 }
 
                 ui.add_space(8.0);
-                if environment_plus_entry(ui, time) {
-                    environment_plus_open = true;
-                    current_page = 0;
-                    transition_state = None;
-                    environment_plus_transition_started_at = time as f64;
+                if environment_plus_entry(ui, time)
+                    && environment_plus_transition.is_none()
+                {
+                    environment_plus_transition = Some((time as f64, true));
                     ctx.request_repaint();
                 }
             });
@@ -1073,8 +1092,8 @@ pub fn show(
     ctx.data_mut(|data| {
         data.insert_temp(egui::Id::new("nexus_environment_plus_open"), environment_plus_open);
         data.insert_temp(
-            egui::Id::new("nexus_environment_plus_transition_started"),
-            environment_plus_transition_started_at,
+            egui::Id::new("nexus_environment_plus_transition"),
+            environment_plus_transition,
         );
     });
 
@@ -1560,19 +1579,9 @@ pub fn show(
         data.insert_temp(egui::Id::new("nexus_end_prompt_confirmed_at"), end_prompt_confirmed_at);
     });
 
-    if environment_plus_transition_started_at >= 0.0 {
-        let elapsed = (time as f64 - environment_plus_transition_started_at).max(0.0) as f32;
-        if elapsed < 1.08 {
-            paint_environment_plus_transition(&ctx, screen, elapsed);
-        } else {
-            environment_plus_transition_started_at = -10.0;
-            ctx.data_mut(|data| {
-                data.insert_temp(
-                    egui::Id::new("nexus_environment_plus_transition_started"),
-                    environment_plus_transition_started_at,
-                );
-            });
-        }
+    if let Some((started_at, to_deluxe)) = environment_plus_transition {
+        let elapsed = (time as f64 - started_at).max(0.0) as f32;
+        paint_environment_plus_transition(&ctx, screen, elapsed, to_deluxe);
     }
 
     show_matrix_access_denied_popup(&ctx, screen, time);
@@ -2343,87 +2352,97 @@ fn environment_plus_entry(ui: &mut egui::Ui, time: f32) -> bool {
     response.clicked()
 }
 
-fn paint_environment_plus_transition(ctx: &egui::Context, screen: egui::Rect, elapsed: f32) {
-    const DURATION: f32 = 1.08;
+fn paint_environment_plus_transition(
+    ctx: &egui::Context,
+    screen: egui::Rect,
+    elapsed: f32,
+    to_deluxe: bool,
+) {
+    const DURATION: f32 = 0.88;
     let progress = (elapsed / DURATION).clamp(0.0, 1.0);
     if progress >= 1.0 {
         return;
     }
     ctx.request_repaint();
 
-    let fade_in = (progress / 0.17).clamp(0.0, 1.0);
-    let fade_in = fade_in * fade_in * (3.0 - 2.0 * fade_in);
-    let fade_out = (1.0 - ((progress - 0.72) / 0.28).clamp(0.0, 1.0)).clamp(0.0, 1.0);
-    let fade_out = fade_out * fade_out * (3.0 - 2.0 * fade_out);
-    let envelope = fade_in * fade_out;
+    let phase = if progress < 0.5 {
+        progress * 2.0
+    } else {
+        (progress - 0.5) * 2.0
+    };
+    let boundary_x = if to_deluxe {
+        screen.left() + screen.width() * phase
+    } else {
+        screen.right() - screen.width() * phase
+    };
+
+    let covered = if to_deluxe {
+        if progress < 0.5 {
+            egui::Rect::from_min_max(
+                screen.min,
+                egui::pos2(boundary_x, screen.bottom()),
+            )
+        } else {
+            egui::Rect::from_min_max(
+                egui::pos2(boundary_x, screen.top()),
+                screen.max,
+            )
+        }
+    } else if progress < 0.5 {
+        egui::Rect::from_min_max(
+            egui::pos2(boundary_x, screen.top()),
+            screen.max,
+        )
+    } else {
+        egui::Rect::from_min_max(
+            screen.min,
+            egui::pos2(boundary_x, screen.bottom()),
+        )
+    };
 
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
-        egui::Id::new("nexus_deluxe_gold_transition"),
+        egui::Id::new("nexus_deluxe_page_wipe"),
     ));
 
-    let veil_alpha = (envelope * 42.0) as u8;
+    // Matte charcoal curtain, with a restrained champagne-gold leading edge.
+    painter.rect_filled(covered, 0.0, egui::Color32::from_rgb(8, 8, 12));
+
+    let edge_x = boundary_x.clamp(screen.left(), screen.right());
+    let edge_alpha = if progress < 0.5 {
+        (phase * 2.0).clamp(0.0, 1.0)
+    } else {
+        ((1.0 - phase) * 2.0).clamp(0.0, 1.0)
+    };
+    let glow_alpha = (edge_alpha * 72.0) as u8;
+    let core_alpha = (edge_alpha * 225.0) as u8;
+
     painter.rect_filled(
-        screen,
+        egui::Rect::from_min_max(
+            egui::pos2(edge_x - 8.0, screen.top()),
+            egui::pos2(edge_x + 8.0, screen.bottom()),
+        ),
         0.0,
-        egui::Color32::from_rgba_unmultiplied(91, 56, 13, veil_alpha),
+        egui::Color32::from_rgba_unmultiplied(205, 143, 62, glow_alpha / 3),
     );
-
-    let sweep_t = (progress / 0.88).clamp(0.0, 1.0);
-    let sweep_t = sweep_t * sweep_t * (3.0 - 2.0 * sweep_t);
-    let sweep_x = screen.left() - screen.width() * 0.62 + screen.width() * 2.25 * sweep_t;
-    let ribbon_start = egui::pos2(sweep_x, screen.top() - 30.0);
-    let ribbon_end = egui::pos2(sweep_x - screen.height() * 0.38, screen.bottom() + 30.0);
-
+    painter.rect_filled(
+        egui::Rect::from_min_max(
+            egui::pos2(edge_x - 2.0, screen.top()),
+            egui::pos2(edge_x + 2.0, screen.bottom()),
+        ),
+        0.0,
+        egui::Color32::from_rgba_unmultiplied(236, 187, 111, glow_alpha),
+    );
     painter.line_segment(
-        [ribbon_start, ribbon_end],
+        [
+            egui::pos2(edge_x, screen.top()),
+            egui::pos2(edge_x, screen.bottom()),
+        ],
         egui::Stroke::new(
-            screen.width().min(screen.height()) * 0.22,
-            egui::Color32::from_rgba_unmultiplied(255, 190, 81, (envelope * 22.0) as u8),
+            1.25,
+            egui::Color32::from_rgba_unmultiplied(255, 231, 183, core_alpha),
         ),
     );
-    for offset in [-2.0_f32, -1.0, 0.0, 1.0, 2.0] {
-        let shift = egui::vec2(offset * 13.0, 0.0);
-        let alpha = (envelope * if offset == 0.0 { 210.0 } else { 105.0 }) as u8;
-        painter.line_segment(
-            [ribbon_start + shift, ribbon_end + shift],
-            egui::Stroke::new(
-                if offset == 0.0 { 2.4 } else { 1.0 },
-                egui::Color32::from_rgba_unmultiplied(255, 224, 153, alpha),
-            ),
-        );
-    }
-
-    let ring_radius = screen.width().max(screen.height()) * (0.04 + progress * 0.78);
-    painter.circle_stroke(
-        screen.center(),
-        ring_radius,
-        egui::Stroke::new(
-            2.0 + envelope * 2.5,
-            egui::Color32::from_rgba_unmultiplied(255, 207, 119, (envelope * 150.0) as u8),
-        ),
-    );
-
-    // A quick shower of glints makes the page change feel like polished gold foil.
-    for index in 0..24 {
-        let seed = index as f32 * 2.399;
-        let phase = seed + progress * (5.0 + (index % 5) as f32);
-        let x = screen.center().x + phase.sin() * screen.width() * 0.46;
-        let y = screen.center().y + (phase * 1.37).cos() * screen.height() * 0.40;
-        let twinkle = (phase * 2.1).sin().abs();
-        let alpha = (envelope * (55.0 + twinkle * 175.0)) as u8;
-        let length = 2.0 + twinkle * 4.0;
-        let center = egui::pos2(x, y);
-        let color = egui::Color32::from_rgba_unmultiplied(255, 225, 161, alpha);
-        painter.line_segment(
-            [center - egui::vec2(length, 0.0), center + egui::vec2(length, 0.0)],
-            egui::Stroke::new(1.1, color),
-        );
-        painter.line_segment(
-            [center - egui::vec2(0.0, length), center + egui::vec2(0.0, length)],
-            egui::Stroke::new(1.1, color),
-        );
-    }
 }
 
 fn show_environment_plus_page(ui: &mut egui::Ui, time: f32) -> (bool, bool) {

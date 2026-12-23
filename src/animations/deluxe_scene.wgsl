@@ -140,7 +140,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let spiral = cos(angle * 4.0 - log(safe_r) * 4.7 + time * 0.035);
         let arm = pow(max(spiral * 0.5 + 0.5, 0.0), 5.0);
         let disk = exp(-pow((r - 0.43) / 0.32, 2.0));
-        let thin_disk = exp(-abs(ry) * 13.0) * smooth(0.96, 0.08, r);
+        let thin_disk = exp(-abs(ry) * 13.0) * (1.0 - smooth(0.08, 0.96, r));
         let core = exp(-r * 10.5);
         let bulge = exp(-pow(r / 0.17, 2.0));
         let dust_lane = pow(max(cos(angle * 4.0 - log(safe_r) * 4.7 + 1.1), 0.0), 10.0)

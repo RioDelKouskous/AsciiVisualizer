@@ -67,6 +67,7 @@ pub trait Animation {
         _render_state: &eframe::egui_wgpu::RenderState,
         _cell_width_points: f32,
         _cell_height_points: f32,
+        _color_scale: f32,
     ) -> bool {
         false
     }

@@ -719,29 +719,6 @@ impl CarmineEye {
             intensity: 0.38,
         });
     }
-}
-
-impl Animation for CarmineEye {
-    fn discard_catch_up_updates(&self) -> bool {
-        true
-    }
-
-    fn resize(&mut self, width: usize, height: usize) {
-        self.width = width.max(1);
-        self.height = height.max(1);
-        self.geometry_cache.clear();
-        self.geometry_cache_key = None;
-    }
-
-    fn set_cell_aspect(&mut self, aspect: f32) {
-        self.cell_aspect = aspect.clamp(0.25, 1.5);
-    }
-
-    fn update(&mut self, delta: f32) -> Frame {
-        let mut frame = Vec::new();
-        self.update_into(delta, &mut frame);
-        frame
-    }
 
     fn advance_state(&mut self, delta: f32) -> (f32, f32, EyeFrameParams) {
         let dt = delta.clamp(0.0, 0.05);
@@ -800,6 +777,29 @@ impl Animation for CarmineEye {
         };
 
         (aspect, eye_scale, frame_params)
+    }
+}
+
+impl Animation for CarmineEye {
+    fn discard_catch_up_updates(&self) -> bool {
+        true
+    }
+
+    fn resize(&mut self, width: usize, height: usize) {
+        self.width = width.max(1);
+        self.height = height.max(1);
+        self.geometry_cache.clear();
+        self.geometry_cache_key = None;
+    }
+
+    fn set_cell_aspect(&mut self, aspect: f32) {
+        self.cell_aspect = aspect.clamp(0.25, 1.5);
+    }
+
+    fn update(&mut self, delta: f32) -> Frame {
+        let mut frame = Vec::new();
+        self.update_into(delta, &mut frame);
+        frame
     }
 
     fn update_into(&mut self, delta: f32, frame: &mut Frame) {

@@ -1,6 +1,5 @@
 use eframe::egui;
 use eframe::egui_wgpu::{self, wgpu};
-use wgpu::util::DeviceExt;
 
 const ATLAS_COLUMNS: u32 = 5;
 const ATLAS_ROWS: u32 = 4;
@@ -390,10 +389,6 @@ fn build_atlas() -> Vec<u8> {
         }
     }
     pixels
-}
-
-fn _keep_atlas_generation_linked() -> usize {
-    build_atlas().len()
 }
 
 #[cfg(test)]

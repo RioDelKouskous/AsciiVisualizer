@@ -1,5 +1,5 @@
 struct DrawParams {
-    layout: vec4<f32>,
+    screen_metrics: vec4<f32>,
     grid: vec4<u32>,
     color: vec4<f32>,
 };
@@ -44,10 +44,10 @@ fn vs_main(
     let blue = (packed >> 21u) & 255u;
     let corner = corners[vertex_index];
 
-    let local_px = (vec2<f32>(f32(cell_x), f32(cell_y)) + corner) * draw.layout.zw;
+    let local_px = (vec2<f32>(f32(cell_x), f32(cell_y)) + corner) * draw.screen_metrics.zw;
     let ndc = vec2<f32>(
-        (local_px.x / max(draw.layout.x, 1.0)) * 2.0 - 1.0,
-        1.0 - (local_px.y / max(draw.layout.y, 1.0)) * 2.0
+        (local_px.x / max(draw.screen_metrics.x, 1.0)) * 2.0 - 1.0,
+        1.0 - (local_px.y / max(draw.screen_metrics.y, 1.0)) * 2.0
     );
 
     let atlas_column = glyph_index % 5u;

@@ -167,5 +167,11 @@ pub fn tags_for(kind: AnimationKind) -> &'static [Tag] {
         AnimationKind::DeadChannel => &[Dark, SciFi, Atmospheric, Night, Mystery],
         AnimationKind::Flood => &[Dark, Eerie, SciFi, Nature, Intense],
         AnimationKind::CarmineEye => &[Dark, Eerie, Artistic, Intense, Mystery],
+        AnimationKind::Rainline => &[City, Urban, Night, Atmospheric, Calm],
+        AnimationKind::SunkenCathedral => &[Underwater, Mystery, Calm, Dreamlike],
+        AnimationKind::Emberfall => &[Intense, Warm, Nature, Dark],
+        AnimationKind::BiolumeGrove => &[Nature, Dreamlike, Relaxing, Mystery],
+        AnimationKind::LiminalArchive => &[Dark, Eerie, Mystery, Atmospheric],
+        AnimationKind::MilkyWay => &[Space, Dreamlike, Calm, SciFi],
     }
 }

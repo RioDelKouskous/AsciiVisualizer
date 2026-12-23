@@ -36,6 +36,8 @@ pub trait Animation {
 
     /// Receive mouse interaction once per UI frame. Animations opt in by
     /// overriding this method; all existing environments remain unaffected.
+    fn set_cell_aspect(&mut self, _aspect: f32) {}
+
     fn handle_interaction(&mut self, _input: Interaction) {}
 
     /// Whether this animation temporarily owns the player screen's keyboard input.

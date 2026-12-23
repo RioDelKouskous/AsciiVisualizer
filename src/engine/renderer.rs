@@ -16,7 +16,7 @@ pub fn draw(
     let rect = ui.max_rect();
     let painter = ui.painter_at(rect);
 
-    let font = egui::FontId::monospace(cell_size.clamp(10.0, 24.0));
+    let font = egui::FontId::monospace(cell_size.clamp(9.0, 24.0));
 
     let (cw, ch) = ui.ctx().fonts_mut(|fonts| {
         (

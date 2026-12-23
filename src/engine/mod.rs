@@ -34,6 +34,12 @@ pub trait Animation {
     fn resize(&mut self, width: usize, height: usize);
     fn update(&mut self, delta: f32) -> Frame;
 
+    /// Some dense, real-time animations should drop stale simulation backlog
+    /// instead of rendering several expensive catch-up frames in one UI frame.
+    fn discard_catch_up_updates(&self) -> bool {
+        false
+    }
+
     /// Receive mouse interaction once per UI frame. Animations opt in by
     /// overriding this method; all existing environments remain unaffected.
     fn set_cell_aspect(&mut self, _aspect: f32) {}

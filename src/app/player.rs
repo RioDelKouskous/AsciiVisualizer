@@ -28,6 +28,8 @@ pub fn show(
     let width = (rect.width() / cw).floor() as usize;
     let height = (rect.height() / ch).floor() as usize;
 
+    animation.set_cell_aspect(cw / ch);
+
     if width == 0 || height == 0 {
         return;
     }

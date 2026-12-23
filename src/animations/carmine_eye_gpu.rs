@@ -1,4 +1,5 @@
 use super::{EyeCellGeometry, EyeFrameParams, IrisTexture};
+use eframe::egui;
 use eframe::egui_wgpu::{self, wgpu};
 use std::sync::Arc;
 use wgpu::util::DeviceExt;

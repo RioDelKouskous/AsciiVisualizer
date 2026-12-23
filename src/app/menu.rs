@@ -2402,10 +2402,8 @@ fn paint_environment_plus_transition(
         } else {
             screen.right() - screen.width() * phase
         }
-    } else if progress < 0.5 {
-        screen.right() - screen.width() * phase
     } else {
-        screen.left() + screen.width() * phase
+        screen.right() - screen.width() * phase
     };
 
     let covered = if to_deluxe {

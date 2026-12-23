@@ -135,7 +135,7 @@ pub fn show(
 
     #[cfg(not(target_os = "android"))]
     let gpu_painted = gpu_compute_enabled
-        && render_state.is_some_and(|state| animation.paint_with_gpu(&mut render_ui, state, cw, ch));
+        && render_state.is_some_and(|state| animation.paint_with_gpu(&mut render_ui, state, cw, ch, color_scale));
     #[cfg(target_os = "android")]
     let gpu_painted = false;
 

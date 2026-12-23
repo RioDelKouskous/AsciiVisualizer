@@ -204,8 +204,10 @@ pub fn show(
                     environment_plus_transition = Some((time as f64, false));
                     environment_plus_transition_active = true;
                 }
-                if launch_requested && !escape_requested && !environment_plus_transition_active {
-                    selected = Some(MenuAction::Launch(AnimationKind::CarmineEye));
+                if let Some(kind) = launch_requested {
+                    if !escape_requested && !environment_plus_transition_active {
+                        selected = Some(MenuAction::Launch(kind));
+                    }
                 }
                 return;
             }
@@ -240,6 +242,10 @@ pub fn show(
                 AnimationKind::Fallout,
                 AnimationKind::DeadChannel,
                 AnimationKind::Flood,
+                AnimationKind::Rainline,
+                AnimationKind::SunkenCathedral,
+                AnimationKind::Emberfall,
+                AnimationKind::BiolumeGrove,
             ];
             if super::game_2048::origin_is_unlocked() {
                 kinds.push(AnimationKind::Origin);
@@ -2388,12 +2394,8 @@ fn paint_environment_plus_transition(
     }
     ctx.request_repaint();
 
-    let raw_phase = if progress < 0.5 {
-        progress * 2.0
-    } else {
-        (progress - 0.5) * 2.0
-    };
-    let phase = raw_phase * raw_phase * (3.0 - 2.0 * raw_phase);
+    let raw = if progress < 0.5 { progress * 2.0 } else { (1.0 - progress) * 2.0 };
+    let phase = raw * raw * (3.0 - 2.0 * raw);
     let boundary_x = if to_deluxe {
         if progress < 0.5 {
             screen.left() + screen.width() * phase
@@ -2407,61 +2409,90 @@ fn paint_environment_plus_transition(
     };
 
     let covered = if to_deluxe {
-        egui::Rect::from_min_max(
-            screen.min,
-            egui::pos2(boundary_x, screen.bottom()),
-        )
+        egui::Rect::from_min_max(screen.min, egui::pos2(boundary_x, screen.bottom()))
     } else {
-        egui::Rect::from_min_max(
-            egui::pos2(boundary_x, screen.top()),
-            screen.max,
-        )
+        egui::Rect::from_min_max(egui::pos2(boundary_x, screen.top()), screen.max)
     };
 
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
-        egui::Id::new("nexus_deluxe_page_wipe"),
+        egui::Id::new("nexus_deluxe_vip_gate"),
     ));
+    painter.rect_filled(covered, 0.0, egui::Color32::from_rgb(7, 6, 8));
 
-    // Matte charcoal curtain, with a restrained champagne-gold leading edge.
-    painter.rect_filled(covered, 0.0, egui::Color32::from_rgb(8, 8, 12));
-
-    let edge_x = boundary_x.clamp(screen.left(), screen.right());
-    // The seam brightens as the curtain closes, stays bright at the
-    // midpoint page swap, then softens as the new page is revealed.
-    let edge_alpha = phase.clamp(0.0, 1.0);
-    let glow_alpha = (edge_alpha * 72.0) as u8;
-    let core_alpha = (edge_alpha * 225.0) as u8;
-
-    painter.rect_filled(
-        egui::Rect::from_min_max(
-            egui::pos2(edge_x - 8.0, screen.top()),
-            egui::pos2(edge_x + 8.0, screen.bottom()),
-        ),
-        0.0,
-        egui::Color32::from_rgba_unmultiplied(205, 143, 62, glow_alpha / 3),
-    );
-    painter.rect_filled(
-        egui::Rect::from_min_max(
-            egui::pos2(edge_x - 2.0, screen.top()),
-            egui::pos2(edge_x + 2.0, screen.bottom()),
-        ),
-        0.0,
-        egui::Color32::from_rgba_unmultiplied(236, 187, 111, glow_alpha),
-    );
+    // The moving seam is layered like a polished metal aperture, with a bright
+    // champagne core and a warmer outer bloom.
+    let x = boundary_x.clamp(screen.left(), screen.right());
+    let strength = (0.24 + phase * 0.76).clamp(0.0, 1.0);
+    let glow_alpha = (strength * 92.0) as u8;
+    let core_alpha = (strength * 235.0) as u8;
+    for (spread, alpha) in [(15.0, glow_alpha / 3), (7.0, glow_alpha), (2.0, core_alpha)] {
+        painter.rect_filled(
+            egui::Rect::from_min_max(
+                egui::pos2(x - spread, screen.top()),
+                egui::pos2(x + spread, screen.bottom()),
+            ),
+            0.0,
+            egui::Color32::from_rgba_unmultiplied(220, 163, 91, alpha),
+        );
+    }
     painter.line_segment(
-        [
-            egui::pos2(edge_x, screen.top()),
-            egui::pos2(edge_x, screen.bottom()),
-        ],
-        egui::Stroke::new(
-            1.25,
-            egui::Color32::from_rgba_unmultiplied(255, 231, 183, core_alpha),
-        ),
+        [egui::pos2(x, screen.top()), egui::pos2(x, screen.bottom())],
+        egui::Stroke::new(1.5, egui::Color32::from_rgba_unmultiplied(255, 239, 195, core_alpha)),
     );
+
+    // A circular seal and short radial cuts make the page change feel like
+    // entering a private collection rather than opening another menu tab.
+    let seal = egui::pos2(x, screen.center().y);
+    let seal_radius = screen.height() * (0.17 + phase * 0.15);
+    painter.circle_stroke(
+        seal,
+        seal_radius,
+        egui::Stroke::new(1.0 + phase * 1.3, egui::Color32::from_rgba_unmultiplied(245, 194, 119, (strength * 115.0) as u8)),
+    );
+    painter.circle_stroke(
+        seal,
+        seal_radius * 0.82,
+        egui::Stroke::new(0.65, egui::Color32::from_rgba_unmultiplied(255, 226, 173, (strength * 70.0) as u8)),
+    );
+    for index in 0..22 {
+        let t = index as f32 / 22.0;
+        let y = screen.top() + t * screen.height();
+        let phase_seed = t * 31.7 + elapsed * 8.0;
+        let drift = phase_seed.sin() * (4.0 + phase * 11.0);
+        let half = if index % 4 == 0 { 10.0 } else { 4.0 };
+        painter.line_segment(
+            [egui::pos2(x + drift - half, y), egui::pos2(x + drift + half, y)],
+            egui::Stroke::new(0.8, egui::Color32::from_rgba_unmultiplied(255, 218, 158, (strength * 88.0) as u8)),
+        );
+    }
+    for index in 0..34 {
+        let seed = index as f32;
+        let y_mix = (seed * 12.9898 + elapsed * 6.7).sin() * 0.5 + 0.5;
+        let y = screen.top() + y_mix * screen.height();
+        let side = if index % 2 == 0 { -1.0 } else { 1.0 };
+        let offset = side * (4.0 + (seed * 4.71 + elapsed * 9.0).sin().abs() * 22.0);
+        let size = if index % 5 == 0 { 2.0 } else { 1.1 };
+        painter.circle_filled(
+            egui::pos2(x + offset, y),
+            size,
+            egui::Color32::from_rgba_unmultiplied(255, 225, 175, (strength * 155.0) as u8),
+        );
+    }
+
+    if phase > 0.72 {
+        let alpha = (((phase - 0.72) / 0.28) * 170.0).clamp(0.0, 170.0) as u8;
+        painter.text(
+            egui::pos2(screen.center().x, screen.top() + screen.height() * 0.16),
+            egui::Align2::CENTER_CENTER,
+            if to_deluxe { "N E X U S   /   D E L U X E   A C C E S S" } else { "R E T U R N I N G   T O   T H E   L I B R A R Y" },
+            egui::FontId::monospace(9.0),
+            egui::Color32::from_rgba_unmultiplied(255, 221, 170, alpha),
+        );
+    }
 }
 
-fn show_environment_plus_page(ui: &mut egui::Ui, time: f32) -> (bool, bool) {
+fn show_environment_plus_page(ui: &mut egui::Ui, time: f32) -> (bool, Option<AnimationKind>) {
     ui.add_space(12.0);
     let back_width = 206.0_f32.min(ui.available_width());
     let (back_rect, back_response) = ui.allocate_exact_size(
@@ -2470,94 +2501,340 @@ fn show_environment_plus_page(ui: &mut egui::Ui, time: f32) -> (bool, bool) {
     );
     let back_painter = ui.painter();
     back_painter.rect_filled(back_rect, 8.0, egui::Color32::from_rgb(22, 16, 11));
-    back_painter.rect_stroke(back_rect, 8.0,
-        egui::Stroke::new(1.0, egui::Color32::from_rgb(130, 91, 42)),
-        egui::StrokeKind::Outside);
-    back_painter.text(back_rect.center(), egui::Align2::CENTER_CENTER,
-        "‹  BACK TO LIBRARY", egui::FontId::monospace(8.5),
-        egui::Color32::from_rgb(218, 183, 126));
+    back_painter.rect_stroke(
+        back_rect,
+        8.0,
+        egui::Stroke::new(1.0, egui::Color32::from_rgb(166, 119, 62)),
+        egui::StrokeKind::Outside,
+    );
+    back_painter.text(
+        back_rect.center(),
+        egui::Align2::CENTER_CENTER,
+        "‹  BACK TO LIBRARY",
+        egui::FontId::monospace(8.5),
+        egui::Color32::from_rgb(235, 197, 131),
+    );
     if back_response.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    if back_response.hovered() { ui.ctx().request_repaint(); }
-
-    ui.add_space(28.0);
-    ui.label(egui::RichText::new("N E X U S   /   ENVIRONMENT +")
-        .size(9.0).strong().color(egui::Color32::from_rgb(193, 148, 83)));
-    ui.add_space(8.0);
-    ui.label(egui::RichText::new("THE ARTISAN COLLECTION")
-        .size(31.0).strong().color(egui::Color32::from_rgb(250, 224, 181)));
-    ui.add_space(5.0);
-    ui.label(egui::RichText::new("EXTRAORDINARY WORLDS. FINER DETAIL. ALWAYS FREE.")
-        .size(9.0).color(egui::Color32::from_rgb(167, 133, 87)));
-    ui.add_space(24.0);
-
-    let width = ui.available_width().min(850.0).max(270.0);
-    let height = if ui.ctx().screen_rect().height() < 850.0 { 252.0 } else { 286.0 };
-    let (card_rect, card_response) = ui.allocate_exact_size(
-        egui::vec2(width, height),
-        egui::Sense::click(),
-    );
-    let hover = ui.ctx().animate_value_with_time(
-        egui::Id::new("nexus_environment_plus_carmine_hover"),
-        if card_response.hovered() { 1.0 } else { 0.0 },
-        0.18,
-    );
-    let painter = ui.painter();
-    painter.rect_filled(card_rect.expand(2.0 + hover * 3.0), 15.0,
-        egui::Color32::from_rgba_unmultiplied(175, 42, 34, (7.0 + hover * 14.0) as u8));
-    painter.rect_filled(card_rect, 14.0, egui::Color32::from_rgb(20, 10, 11));
-    painter.rect_stroke(card_rect, 14.0,
-        egui::Stroke::new(1.0 + hover * 0.7,
-            egui::Color32::from_rgb(134 + (hover * 74.0) as u8, 84 + (hover * 53.0) as u8, 43)),
-        egui::StrokeKind::Outside);
-    painter.line_segment(
-        [card_rect.left_top() + egui::vec2(18.0, 1.5), card_rect.right_top() + egui::vec2(-18.0, 1.5)],
-        egui::Stroke::new(1.2, egui::Color32::from_rgba_unmultiplied(249, 186, 115, (92.0 + hover * 80.0) as u8)),
-    );
-
-    let compact = width < 500.0;
-    let eye_width = if compact { 145.0 } else { 274.0 };
-    let eye_height = if compact { 112.0 } else { 194.0 };
-    let eye_center = egui::pos2(card_rect.right() - eye_width * 0.57 - 14.0, card_rect.center().y + 3.0);
-    let eye_rect = egui::Rect::from_center_size(eye_center, egui::vec2(eye_width, eye_height));
-    paint_carmine_preview(painter, eye_rect, time);
-
-    let left = card_rect.left() + 27.0;
-    let text_width = (eye_rect.left() - left - 18.0).max(140.0);
-    let _ = text_width;
-    painter.text(egui::pos2(left, card_rect.top() + 31.0), egui::Align2::LEFT_CENTER,
-        "01   /   FIRST RELEASE", egui::FontId::monospace(8.0),
-        egui::Color32::from_rgb(202, 151, 94));
-    painter.text(egui::pos2(left, card_rect.top() + 70.0), egui::Align2::LEFT_CENTER,
-        "CARMINE EYE", egui::FontId::monospace(if compact { 17.0 } else { 24.0 }),
-        egui::Color32::from_rgb(255, 221, 193));
-    painter.text(egui::pos2(left, card_rect.top() + 101.0), egui::Align2::LEFT_CENTER,
-        "IT IS WATCHING THE POINTER.", egui::FontId::monospace(8.0),
-        egui::Color32::from_rgb(192, 139, 112));
-    painter.text(egui::pos2(left, card_rect.top() + 121.0), egui::Align2::LEFT_CENTER,
-        "A LIVING EYE IN HIGH-DENSITY ASCII.", egui::FontId::monospace(7.0),
-        egui::Color32::from_rgb(157, 113, 95));
-    painter.text(egui::pos2(left, card_rect.bottom() - 39.0), egui::Align2::LEFT_CENTER,
-        "POINTER GAZE  ·  PUPIL MORPHS  ·  CRIMSON GLOW",
-        egui::FontId::monospace(if compact { 5.4 } else { 6.6 }),
-        egui::Color32::from_rgb(210, 165, 121));
-    painter.text(card_rect.right_bottom() + egui::vec2(-20.0, -18.0), egui::Align2::RIGHT_CENTER,
-        "CLICK TO ENTER", egui::FontId::monospace(7.0),
-        egui::Color32::from_rgb(246, 190, 125));
-
-    if card_response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         ui.ctx().request_repaint();
     }
-    ui.add_space(20.0);
-    ui.label(egui::RichText::new("NO PURCHASE. NO PAYWALL. JUST WORLDS BUILT WITH EXTRA CARE.")
-        .size(7.0).color(egui::Color32::from_rgb(116, 91, 65)));
-    ui.add_space(8.0);
-    ui.label(egui::RichText::new("MORE WORLDS WILL JOIN THE COLLECTION.")
-        .size(7.0).color(egui::Color32::from_rgb(91, 73, 56)));
 
-    (back_response.clicked(), card_response.clicked())
+    ui.add_space(24.0);
+    ui.label(
+        egui::RichText::new("N E X U S   /   D E L U X E   C O L L E C T I O N")
+            .size(9.0)
+            .strong()
+            .color(egui::Color32::from_rgb(206, 164, 100)),
+    );
+    ui.add_space(7.0);
+    ui.label(
+        egui::RichText::new("WORLDS BEYOND THE ORDINARY")
+            .size(29.0)
+            .strong()
+            .color(egui::Color32::from_rgb(250, 229, 193)),
+    );
+    ui.add_space(5.0);
+    ui.label(
+        egui::RichText::new("THREE SIGNATURE EXPERIENCES  ·  GPU-ACCELERATED DETAIL  ·  NO PAYWALL")
+            .size(8.0)
+            .color(egui::Color32::from_rgb(171, 137, 91)),
+    );
+    ui.add_space(22.0);
+
+    let available = ui.available_width();
+    let columns = if available >= 850.0 { 2 } else { 1 };
+    let gap = 14.0;
+    let card_width = if columns == 2 {
+        ((available - gap) * 0.5).clamp(320.0, 520.0)
+    } else {
+        available.min(760.0).max(270.0)
+    };
+    let card_height = if card_width < 390.0 { 212.0 } else { 238.0 };
+    let worlds = [
+        AnimationKind::CarmineEye,
+        AnimationKind::LiminalArchive,
+        AnimationKind::MilkyWay,
+    ];
+    let mut launch = None;
+
+    for start in (0..worlds.len()).step_by(columns) {
+        ui.horizontal(|ui| {
+            for index in start..(start + columns).min(worlds.len()) {
+                if let Some(kind) = deluxe_environment_card(ui, worlds[index], index, card_width, card_height, time) {
+                    launch = Some(kind);
+                }
+                ui.add_space(gap);
+            }
+        });
+        ui.add_space(12.0);
+    }
+
+    ui.add_space(12.0);
+    ui.label(
+        egui::RichText::new("THE DELUXE COLLECTION IS BUILT FOR THE FULL NEXUS EXPERIENCE.")
+            .size(7.5)
+            .color(egui::Color32::from_rgb(125, 102, 74)),
+    );
+
+    (back_response.clicked(), launch)
+}
+
+fn deluxe_environment_card(
+    ui: &mut egui::Ui,
+    kind: AnimationKind,
+    index: usize,
+    width: f32,
+    height: f32,
+    time: f32,
+) -> Option<AnimationKind> {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
+    let hover = ui.ctx().animate_value_with_time(
+        egui::Id::new(format!("nexus_deluxe_hover_{}", environment_key(kind))),
+        if response.hovered() { 1.0 } else { 0.0 },
+        0.2,
+    );
+    let palette = palette_for(kind);
+    let painter = ui.painter();
+
+    painter.rect_filled(
+        rect.expand(2.0 + hover * 3.0),
+        14.0,
+        egui::Color32::from_rgba_unmultiplied(
+            palette.middle[0],
+            palette.middle[1],
+            palette.middle[2],
+            (5.0 + hover * 17.0) as u8,
+        ),
+    );
+    painter.rect_filled(rect, 13.0, egui::Color32::from_rgb(12, 12, 17));
+    painter.rect_stroke(
+        rect,
+        13.0,
+        egui::Stroke::new(
+            0.9 + hover * 1.1,
+            egui::Color32::from_rgb(
+                (palette.end[0] as f32 * (0.34 + hover * 0.38)) as u8,
+                (palette.end[1] as f32 * (0.34 + hover * 0.38)) as u8,
+                (palette.end[2] as f32 * (0.34 + hover * 0.38)) as u8,
+            ),
+        ),
+        egui::StrokeKind::Outside,
+    );
+    painter.line_segment(
+        [rect.left_top() + egui::vec2(16.0, 1.0), rect.right_top() + egui::vec2(-16.0, 1.0)],
+        egui::Stroke::new(
+            1.1 + hover * 0.7,
+            egui::Color32::from_rgba_unmultiplied(palette.end[0], palette.end[1], palette.end[2], (95.0 + hover * 105.0) as u8),
+        ),
+    );
+
+    let compact = width < 390.0;
+    let preview_width = if compact { width * 0.43 } else { width * 0.47 };
+    let preview_height = (height * 0.75).min(186.0);
+    let preview_rect = egui::Rect::from_center_size(
+        egui::pos2(rect.right() - preview_width * 0.52 - 12.0, rect.center().y + 3.0),
+        egui::vec2(preview_width, preview_height),
+    );
+    match kind {
+        AnimationKind::CarmineEye => paint_carmine_preview(painter, preview_rect, time),
+        AnimationKind::LiminalArchive => paint_liminal_preview(painter, preview_rect, time),
+        AnimationKind::MilkyWay => paint_milky_way_preview(painter, preview_rect, time),
+        _ => {}
+    }
+
+    let left = rect.left() + 19.0;
+    let title_size = if compact { 15.0 } else { 18.0 };
+    let title_color = egui::Color32::from_rgb(248, 228, 198);
+    let muted = egui::Color32::from_rgb(176, 150, 117);
+    let index_label = match index {
+        0 => "01 / SIGNATURE",
+        1 => "02 / LIMINAL HORROR",
+        _ => "03 / DEEP SPACE",
+    };
+    let description = match kind {
+        AnimationKind::CarmineEye => "A LIVING EYE THAT TRACKS YOUR GAZE.",
+        AnimationKind::LiminalArchive => "AN ENDLESS CORRIDOR UNDER BUZZING LIGHTS.",
+        AnimationKind::MilkyWay => "A TILTED GALAXY WITH SPIRAL ARMS AND A LIVING CORE.",
+        _ => "",
+    };
+    let feature = match kind {
+        AnimationKind::CarmineEye => "POINTER GAZE  ·  MORPHING IRIS  ·  CRIMSON GLOW",
+        AnimationKind::LiminalArchive => "PERSPECTIVE DEPTH  ·  FLICKERING LIGHTS  ·  FILM GRAIN",
+        AnimationKind::MilkyWay => "3D DISK  ·  DUST LANES  ·  STELLAR CLUSTERS",
+        _ => "",
+    };
+    painter.text(
+        egui::pos2(left, rect.top() + 27.0),
+        egui::Align2::LEFT_CENTER,
+        index_label,
+        egui::FontId::monospace(7.2),
+        muted,
+    );
+    painter.text(
+        egui::pos2(left, rect.top() + 61.0),
+        egui::Align2::LEFT_CENTER,
+        kind.name().to_ascii_uppercase(),
+        egui::FontId::monospace(title_size),
+        title_color,
+    );
+    painter.text(
+        egui::pos2(left, rect.top() + 91.0),
+        egui::Align2::LEFT_CENTER,
+        description,
+        egui::FontId::monospace(if compact { 5.3 } else { 6.2 }),
+        muted,
+    );
+    painter.text(
+        egui::pos2(left, rect.bottom() - 34.0),
+        egui::Align2::LEFT_CENTER,
+        feature,
+        egui::FontId::monospace(if compact { 4.8 } else { 5.6 }),
+        egui::Color32::from_rgb(palette.end[0], palette.end[1], palette.end[2]),
+    );
+    painter.text(
+        egui::pos2(rect.right() - 15.0, rect.bottom() - 15.0),
+        egui::Align2::RIGHT_CENTER,
+        "ENTER  ›",
+        egui::FontId::monospace(6.5),
+        egui::Color32::from_rgb(237, 199, 144),
+    );
+
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        ui.ctx().request_repaint();
+    }
+    if response.clicked() { Some(kind) } else { None }
+}
+
+fn paint_liminal_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
+    painter.rect_filled(rect, 5.0, egui::Color32::from_rgb(18, 19, 13));
+    let cx = rect.center().x + (time * 0.3).sin() * 2.0;
+    let vanishing = egui::pos2(cx, rect.top() + rect.height() * 0.39);
+    let floor = vec![
+        egui::pos2(rect.left(), rect.bottom()),
+        egui::pos2(rect.right(), rect.bottom()),
+        egui::pos2(rect.right() - rect.width() * 0.12, vanishing.y),
+        egui::pos2(rect.left() + rect.width() * 0.12, vanishing.y),
+    ];
+    painter.add(egui::Shape::convex_polygon(
+        floor,
+        egui::Color32::from_rgb(63, 53, 32),
+        egui::Stroke::new(0.8, egui::Color32::from_rgb(128, 104, 60)),
+    ));
+    let ceiling = vec![
+        rect.left_top(),
+        rect.right_top(),
+        egui::pos2(rect.right() - rect.width() * 0.12, vanishing.y),
+        egui::pos2(rect.left() + rect.width() * 0.12, vanishing.y),
+    ];
+    painter.add(egui::Shape::convex_polygon(
+        ceiling,
+        egui::Color32::from_rgb(60, 55, 33),
+        egui::Stroke::new(0.7, egui::Color32::from_rgb(104, 91, 52)),
+    ));
+
+    for i in 0..9 {
+        let t = i as f32 / 8.0;
+        let x = rect.left() + t * rect.width();
+        let target_x = cx + (t - 0.5) * rect.width() * 0.24;
+        painter.line_segment(
+            [egui::pos2(target_x, vanishing.y), egui::pos2(x, rect.bottom())],
+            egui::Stroke::new(0.55, egui::Color32::from_rgba_unmultiplied(190, 163, 93, 70)),
+        );
+    }
+    for i in 1..8 {
+        let t = (i as f32 / 8.0).powi(2);
+        let y = vanishing.y + t * (rect.bottom() - vanishing.y);
+        painter.line_segment(
+            [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
+            egui::Stroke::new(0.6, egui::Color32::from_rgba_unmultiplied(192, 166, 102, 65)),
+        );
+    }
+    for side in [-1.0_f32, 1.0] {
+        let door_center = cx + side * rect.width() * 0.29;
+        let door_width = rect.width() * 0.18;
+        let door_rect = egui::Rect::from_min_max(
+            egui::pos2(door_center - door_width * 0.5, vanishing.y + rect.height() * 0.10),
+            egui::pos2(door_center + door_width * 0.5, rect.bottom() - rect.height() * 0.06),
+        );
+        painter.rect_filled(door_rect, 1.0, egui::Color32::from_rgb(33, 30, 20));
+        painter.rect_stroke(
+            door_rect,
+            1.0,
+            egui::Stroke::new(1.0, egui::Color32::from_rgb(143, 116, 67)),
+            egui::StrokeKind::Inside,
+        );
+        painter.circle_filled(
+            egui::pos2(door_rect.right() - 4.0, door_rect.center().y),
+            1.0,
+            egui::Color32::from_rgb(226, 188, 104),
+        );
+    }
+    let flicker = 0.75 + 0.25 * (time * 13.0).sin().abs();
+    let light = egui::Rect::from_center_size(
+        egui::pos2(cx, rect.top() + rect.height() * 0.17),
+        egui::vec2(rect.width() * 0.33, 5.0),
+    );
+    painter.rect_filled(light.expand(5.0), 2.0, egui::Color32::from_rgba_unmultiplied(255, 225, 147, (13.0 * flicker) as u8));
+    painter.rect_filled(light, 1.0, egui::Color32::from_rgba_unmultiplied(255, 241, 192, (155.0 * flicker) as u8));
+    painter.rect_stroke(rect, 5.0, egui::Stroke::new(0.7, egui::Color32::from_rgb(131, 115, 77)), egui::StrokeKind::Inside);
+}
+
+fn paint_milky_way_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
+    painter.rect_filled(rect, 5.0, egui::Color32::from_rgb(3, 5, 15));
+    let center = rect.center();
+    let scale = rect.width().min(rect.height()) * 0.43;
+    let tilt = -0.30 + (time * 0.09).sin() * 0.025;
+
+    for star in 0..92 {
+        let seed = star as f32;
+        let x = (seed * 47.17 + 3.0).sin() * 0.5 + 0.5;
+        let y = (seed * 91.31 + 9.0).cos() * 0.5 + 0.5;
+        let pulse = (time * (0.65 + seed.fract()) + seed).sin() * 0.5 + 0.5;
+        let point = egui::pos2(rect.left() + x * rect.width(), rect.top() + y * rect.height());
+        painter.circle_filled(
+            point,
+            if star % 17 == 0 { 1.2 } else { 0.55 + pulse * 0.35 },
+            egui::Color32::from_rgba_unmultiplied(179, 207, 255, (70.0 + pulse * 150.0) as u8),
+        );
+    }
+
+    for arm in 0..4 {
+        let mut previous = None;
+        for step in 0..70 {
+            let t = step as f32 / 69.0;
+            let radius = 0.045 + t * 0.94;
+            let angle = t * std::f32::consts::TAU * 1.18
+                + arm as f32 * std::f32::consts::TAU / 4.0
+                + time * 0.025;
+            let x = angle.cos() * radius * scale;
+            let y = angle.sin() * radius * scale * 0.42;
+            let px = x * tilt.cos() - y * tilt.sin();
+            let py = x * tilt.sin() + y * tilt.cos();
+            let point = center + egui::vec2(px, py);
+            if let Some(old) = previous {
+                let alpha = (116.0 * (1.0 - t * 0.62)) as u8;
+                let stroke = if arm % 2 == 0 {
+                    egui::Color32::from_rgba_unmultiplied(87, 136, 255, alpha)
+                } else {
+                    egui::Color32::from_rgba_unmultiplied(196, 101, 225, alpha)
+                };
+                painter.line_segment([old, point], egui::Stroke::new(1.0 + (1.0 - t) * 1.2, stroke));
+            }
+            previous = Some(point);
+        }
+    }
+    for layer in (0..7).rev() {
+        let t = layer as f32 / 7.0;
+        painter.circle_filled(
+            center,
+            scale * (0.19 - t * 0.015),
+            egui::Color32::from_rgba_unmultiplied(255, 171, 91, (5.0 + (1.0 - t) * 7.0) as u8),
+        );
+    }
+    painter.circle_filled(center, scale * 0.065, egui::Color32::from_rgb(255, 227, 177));
+    painter.circle_filled(center + egui::vec2(-scale * 0.025, -scale * 0.015), scale * 0.032, egui::Color32::from_rgb(255, 248, 225));
+    painter.rect_stroke(rect, 5.0, egui::Stroke::new(0.7, egui::Color32::from_rgb(73, 83, 125)), egui::StrokeKind::Inside);
 }
 
 fn paint_carmine_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
@@ -2624,122 +2901,170 @@ fn paint_carmine_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
 
 fn paint_background(ui: &egui::Ui, screen: egui::Rect, time: f32, gold_theme: bool) {
     let painter = ui.painter_at(screen);
-    let background = if gold_theme {
-        egui::Color32::from_rgb(10, 8, 7)
+    let (base_top, base_bottom, grid, stars, glow_a, glow_b) = if gold_theme {
+        (
+            [9, 7, 8],
+            [17, 12, 9],
+            [177, 123, 61],
+            [255, 202, 130],
+            [107, 57, 25],
+            [100, 34, 26],
+        )
     } else {
-        BG
+        (
+            [4, 7, 16],
+            [5, 12, 24],
+            [57, 157, 190],
+            [145, 211, 243],
+            [17, 79, 133],
+            [69, 42, 133],
+        )
     };
-    let grid_rgb = if gold_theme { [148, 104, 49] } else { [55, 145, 174] };
-    let ring_rgb = if gold_theme { [176, 127, 58] } else { [83, 137, 166] };
-    let particle_rgb = if gold_theme { [255, 195, 106] } else { [116, 206, 232] };
-    let cursor_rgb = if gold_theme { [226, 161, 67] } else { [64, 174, 206] };
-    painter.rect_filled(screen, 0.0, background);
+    painter.rect_filled(screen, 0.0, egui::Color32::from_rgb(base_top[0], base_top[1], base_top[2]));
 
-    // Broad, low-opacity ambient pools add depth without turning the menu into
-    // a particle-heavy screensaver.
-    let orb_1 = egui::pos2(
-        screen.left() + screen.width() * (0.18 + (time * 0.035).sin() * 0.025),
-        screen.top() + screen.height() * 0.22,
-    );
-    let orb_2 = egui::pos2(
-        screen.left() + screen.width() * (0.82 + (time * 0.028).cos() * 0.025),
-        screen.top() + screen.height() * 0.52,
-    );
-    for (center, base_radius, color) in [
-        (orb_1, screen.width() * 0.31, if gold_theme { [108, 61, 20] } else { [18, 104, 151] }),
-        (orb_2, screen.width() * 0.27, if gold_theme { [92, 40, 22] } else { [81, 49, 143] }),
-    ] {
-        for layer in (0..5).rev() {
-            let t = layer as f32 / 5.0;
+    // Layered translucent bands form a quiet vertical atmosphere without
+    // requiring textures, post-processing, or a costly particle simulation.
+    for band in 0..24 {
+        let t = band as f32 / 23.0;
+        let y = screen.top() + t * screen.height();
+        let next_y = screen.top() + (t + 1.0 / 23.0) * screen.height();
+        let blend = t * t * 0.8;
+        let color = egui::Color32::from_rgb(
+            (base_top[0] as f32 + (base_bottom[0] as f32 - base_top[0] as f32) * blend) as u8,
+            (base_top[1] as f32 + (base_bottom[1] as f32 - base_top[1] as f32) * blend) as u8,
+            (base_top[2] as f32 + (base_bottom[2] as f32 - base_top[2] as f32) * blend) as u8,
+        );
+        painter.rect_filled(
+            egui::Rect::from_min_max(egui::pos2(screen.left(), y), egui::pos2(screen.right(), next_y + 1.0)),
+            0.0,
+            color,
+        );
+    }
+
+    let drift = (time * 0.035).sin() * screen.width() * 0.025;
+    let pools = [
+        (
+            egui::pos2(screen.left() + screen.width() * 0.22 + drift, screen.top() + screen.height() * 0.28),
+            screen.width() * 0.31,
+            glow_a,
+        ),
+        (
+            egui::pos2(screen.left() + screen.width() * 0.79 - drift * 0.6, screen.top() + screen.height() * 0.49),
+            screen.width() * 0.28,
+            glow_b,
+        ),
+    ];
+    for (center, radius, color) in pools {
+        for layer in (0..9).rev() {
+            let t = layer as f32 / 9.0;
             painter.circle_filled(
                 center,
-                base_radius * (0.38 + t * 0.62),
+                radius * (0.28 + t * 0.72),
                 egui::Color32::from_rgba_unmultiplied(
                     color[0],
                     color[1],
                     color[2],
-                    (2.0 + (1.0 - t) * 2.0) as u8,
+                    (1.0 + (1.0 - t) * 2.4) as u8,
                 ),
             );
         }
     }
 
-    // A restrained perspective grid, converging toward a low horizon.
-    let horizon = screen.top() + screen.height() * 0.37;
+    // Constellation points and short cross-shaped glints.
+    for index in 0..38 {
+        let seed = index as f32;
+        let x = screen.left() + (seed * 173.0 + time * (0.8 + (index % 4) as f32 * 0.31))
+            .rem_euclid(screen.width().max(1.0));
+        let y = screen.top() + (seed * 97.0 + (time * 0.16 + seed * 0.73).sin() * 13.0)
+            .rem_euclid(screen.height().max(1.0));
+        let pulse = (time * (0.5 + (index % 5) as f32 * 0.12) + seed * 1.9).sin() * 0.5 + 0.5;
+        let alpha = (12.0 + pulse * 34.0) as u8;
+        let position = egui::pos2(x, y);
+        let radius = 0.55 + pulse * if index % 9 == 0 { 1.5 } else { 0.45 };
+        painter.circle_filled(
+            position,
+            radius,
+            egui::Color32::from_rgba_unmultiplied(stars[0], stars[1], stars[2], alpha),
+        );
+        if index % 9 == 0 && pulse > 0.64 {
+            let arm_alpha = (alpha as f32 * 0.56) as u8;
+            painter.line_segment(
+                [position - egui::vec2(3.0, 0.0), position + egui::vec2(3.0, 0.0)],
+                egui::Stroke::new(0.6, egui::Color32::from_rgba_unmultiplied(stars[0], stars[1], stars[2], arm_alpha)),
+            );
+            painter.line_segment(
+                [position - egui::vec2(0.0, 3.0), position + egui::vec2(0.0, 3.0)],
+                egui::Stroke::new(0.6, egui::Color32::from_rgba_unmultiplied(stars[0], stars[1], stars[2], arm_alpha)),
+            );
+        }
+    }
+
+    // A large, almost invisible orbital instrument frames the center of the library.
+    let orbit_center = egui::pos2(screen.center().x, screen.top() + screen.height() * 0.44);
+    for (radius, alpha, width) in [
+        (screen.height() * 0.24, 13, 0.75),
+        (screen.height() * 0.33, 8, 0.65),
+        (screen.height() * 0.44, 5, 0.55),
+    ] {
+        painter.circle_stroke(
+            orbit_center,
+            radius,
+            egui::Stroke::new(width, egui::Color32::from_rgba_unmultiplied(grid[0], grid[1], grid[2], alpha)),
+        );
+    }
+    let orbit_angle = time * 0.06;
+    let satellite = orbit_center + egui::vec2(orbit_angle.cos(), orbit_angle.sin() * 0.64) * screen.height() * 0.33;
+    painter.circle_filled(
+        satellite,
+        2.0,
+        egui::Color32::from_rgba_unmultiplied(stars[0], stars[1], stars[2], 100),
+    );
+    painter.circle_stroke(
+        satellite,
+        6.0,
+        egui::Stroke::new(0.65, egui::Color32::from_rgba_unmultiplied(stars[0], stars[1], stars[2], 32)),
+    );
+
+    // Perspective floor grid below a soft horizon line.
+    let horizon = screen.top() + screen.height() * 0.63;
     let center_x = screen.center().x;
-    let bottom = screen.bottom();
-    for i in -16..=16 {
-        let t = i as f32 / 16.0;
-        let bottom_x = center_x + t * screen.width() * 0.62;
-        let horizon_x = center_x + t * screen.width() * 0.055;
-        let alpha = if i % 4 == 0 { 19 } else { 10 };
+    for index in -18..=18 {
+        let spread = index as f32 / 18.0;
+        let bottom_x = center_x + spread * screen.width() * 0.67;
+        let horizon_x = center_x + spread * screen.width() * 0.035;
+        let alpha = if index % 3 == 0 { 23 } else { 10 };
         painter.line_segment(
-            [
-                egui::pos2(horizon_x, horizon),
-                egui::pos2(bottom_x, bottom),
-            ],
+            [egui::pos2(horizon_x, horizon), egui::pos2(bottom_x, screen.bottom())],
             egui::Stroke::new(
-                if i % 4 == 0 { 0.8_f32 } else { 0.55_f32 },
-                egui::Color32::from_rgba_unmultiplied(grid_rgb[0], grid_rgb[1], grid_rgb[2], alpha),
+                if index % 3 == 0 { 0.75 } else { 0.5 },
+                egui::Color32::from_rgba_unmultiplied(grid[0], grid[1], grid[2], alpha),
             ),
         );
     }
-    for i in 0..15 {
-        let p = (i as f32 + 1.0) / 15.0;
-        let eased = p * p * 0.92;
-        let y = horizon + eased * (bottom - horizon);
-        let alpha = (7.0 + p * 13.0) as u8;
+    for index in 0..13 {
+        let t = (index as f32 + 1.0) / 13.0;
+        let y = horizon + t * t * (screen.bottom() - horizon);
         painter.line_segment(
             [egui::pos2(screen.left(), y), egui::pos2(screen.right(), y)],
-            egui::Stroke::new(0.55_f32, egui::Color32::from_rgba_unmultiplied(grid_rgb[0], grid_rgb[1], grid_rgb[2], alpha)),
+            egui::Stroke::new(0.5, egui::Color32::from_rgba_unmultiplied(grid[0], grid[1], grid[2], (5.0 + t * 14.0) as u8)),
         );
     }
-
-    // Faint orbital rings sit behind the library content.
-    let ring_center = egui::pos2(
-        screen.left() + screen.width() * 0.50,
-        screen.top() + screen.height() * 0.45,
+    painter.line_segment(
+        [egui::pos2(screen.left(), horizon), egui::pos2(screen.right(), horizon)],
+        egui::Stroke::new(0.7, egui::Color32::from_rgba_unmultiplied(grid[0], grid[1], grid[2], 25)),
     );
-    for (radius, alpha) in [
-        (screen.height() * 0.25, 8),
-        (screen.height() * 0.34, 6),
-        (screen.height() * 0.43, 4),
-    ] {
-        painter.circle_stroke(
-            ring_center,
-            radius,
-            egui::Stroke::new(0.7_f32, egui::Color32::from_rgba_unmultiplied(ring_rgb[0], ring_rgb[1], ring_rgb[2], alpha)),
-        );
-    }
 
-    // A few deliberate points of light; no dense drifting particle field.
-    for i in 0..13 {
-        let seed = i as f32;
-        let x = screen.left() + (seed * 173.0 + time * (2.0 + seed % 3.0))
-            .rem_euclid(screen.width().max(1.0));
-        let y = screen.top() + (seed * 97.0 + (time * 1.8 + seed).sin() * 13.0)
-            .rem_euclid(screen.height().max(1.0));
-        let pulse = (time * 0.7 + seed * 1.7).sin() * 0.5 + 0.5;
-        let alpha = (17.0 + pulse * 25.0) as u8;
-        painter.circle_filled(
-            egui::pos2(x, y),
-            0.65 + pulse * 0.55,
-            egui::Color32::from_rgba_unmultiplied(particle_rgb[0], particle_rgb[1], particle_rgb[2], alpha),
-        );
-    }
-
-    // Cursor proximity softly wakes the background around the pointer.
     if let Some(pointer) = ui.ctx().input(|input| input.pointer.hover_pos()) {
         if screen.contains(pointer) {
             painter.circle_filled(
                 pointer,
-                112.0,
-                egui::Color32::from_rgba_unmultiplied(cursor_rgb[0], cursor_rgb[1], cursor_rgb[2], 5),
+                86.0,
+                egui::Color32::from_rgba_unmultiplied(stars[0], stars[1], stars[2], 5),
             );
-            painter.circle_filled(
+            painter.circle_stroke(
                 pointer,
-                62.0,
-                egui::Color32::from_rgba_unmultiplied(cursor_rgb[0], cursor_rgb[1], cursor_rgb[2], 5),
+                23.0,
+                egui::Stroke::new(0.55, egui::Color32::from_rgba_unmultiplied(stars[0], stars[1], stars[2], 18)),
             );
         }
     }

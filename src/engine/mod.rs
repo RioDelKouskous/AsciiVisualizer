@@ -58,6 +58,20 @@ pub trait Animation {
         false
     }
 
+    /// Add a native WGPU paint callback for animations that render directly
+    /// into egui's render pass instead of returning CPU-side character cells.
+    #[cfg(not(target_os = "android"))]
+    fn paint_with_gpu(
+        &self,
+        _ui: &mut eframe::egui::Ui,
+        _render_state: &eframe::egui_wgpu::RenderState,
+        _cell_width_points: f32,
+        _cell_height_points: f32,
+        _color_scale: f32,
+    ) -> bool {
+        false
+    }
+
     /// Receive mouse interaction once per UI frame. Animations opt in by
     /// overriding this method; all existing environments remain unaffected.
     fn set_cell_aspect(&mut self, _aspect: f32) {}

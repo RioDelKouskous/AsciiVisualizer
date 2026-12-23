@@ -23,23 +23,29 @@ pub fn show(
 
     let rect = ui.max_rect();
     let font = egui::FontId::monospace(cell_size.clamp(9.0, 24.0));
-
     let (cw, ch) = ui.ctx().fonts_mut(|fonts| {
         (fonts.glyph_width(&font, 'W'), fonts.row_height(&font))
     });
-
     let width = (rect.width() / cw).floor() as usize;
     let height = (rect.height() / ch).floor() as usize;
 
     animation.set_cell_aspect(cw / ch);
-
     if width == 0 || height == 0 {
         return;
     }
 
     if width != frame.first().map_or(0, |row| row.len()) || height != frame.len() {
         animation.resize(width, height);
-        animation.update_into(0.0, frame);
+
+        #[cfg(not(target_os = "android"))]
+        let gpu_initialized = gpu_compute_enabled
+            && render_state.is_some_and(|state| animation.update_with_gpu(0.0, frame, state));
+        #[cfg(target_os = "android")]
+        let gpu_initialized = false;
+
+        if !gpu_initialized {
+            animation.update_into(0.0, frame);
+        }
     }
 
     // Capture input over the animation viewport without drawing a cursor or
@@ -84,14 +90,9 @@ pub fn show(
     animation.handle_interaction(interaction);
 
     let target_fps = fps_limit.clamp(15, 240) as f32;
-    // Lower update quality runs the simulation less often while keeping the
-    // app's repaint rate intact, reducing CPU work on weaker machines.
     let simulation_fps = (target_fps * animation_quality.clamp(0.25, 1.0)).max(15.0);
     let frame_time = 1.0 / simulation_fps;
     if animation.discard_catch_up_updates() {
-        // Dense real-time scenes are more responsive when they render the
-        // latest state once, rather than spending multiple consecutive
-        // simulation passes catching up on frames the user never saw.
         if *accumulator >= frame_time {
             let update_delta = (*accumulator).min(0.05);
             #[cfg(not(target_os = "android"))]
@@ -124,15 +125,28 @@ pub fn show(
     let shaken_rect = rect.translate(egui::vec2(offset[0], offset[1]));
     let mut render_ui = ui.new_child(egui::UiBuilder::new().max_rect(shaken_rect));
 
-    renderer::draw(
+    renderer::draw_glows(
         &mut render_ui,
-        frame,
-        width,
-        height,
         animation.glows(),
         glow_layers,
         glow_scale,
         cell_size,
-        color_scale,
     );
+
+    #[cfg(not(target_os = "android"))]
+    let gpu_painted = gpu_compute_enabled
+        && render_state.is_some_and(|state| animation.paint_with_gpu(&mut render_ui, state, cw, ch, color_scale));
+    #[cfg(target_os = "android")]
+    let gpu_painted = false;
+
+    if !gpu_painted {
+        renderer::draw_cells(
+            &mut render_ui,
+            frame,
+            width,
+            height,
+            cell_size,
+            color_scale,
+        );
+    }
 }

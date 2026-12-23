@@ -13,18 +13,13 @@ struct IrisBuffer {
     texels: array<vec4<f32>>,
 };
 struct OutputBuffer {
-    cells: array<vec4<u32>>,
+    cells: array<u32>,
 };
 
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var<storage, read> geometry_buffer: GeometryBuffer;
 @group(0) @binding(2) var<storage, read> iris_buffer: IrisBuffer;
 @group(0) @binding(3) var<storage, read_write> output_buffer: OutputBuffer;
-
-const ASCII_RAMP: array<u32, 20> = array<u32, 20>(
-    32u, 46u, 44u, 58u, 59u, 33u, 124u, 47u, 92u, 126u,
-    45u, 61u, 43u, 42u, 120u, 111u, 88u, 37u, 35u, 64u
-);
 
 fn smoothstep_custom(edge_a: f32, edge_b: f32, value: f32) -> f32 {
     let span = edge_b - edge_a;
@@ -47,7 +42,7 @@ fn mix_color(a: vec3<f32>, b: vec3<f32>, amount: f32) -> vec3<f32> {
     return mix(a, b, clamp(amount, 0.0, 1.0));
 }
 
-fn shade_cell(index: u32, x: u32, y: u32) -> vec4<u32> {
+fn shade_cell(index: u32, x: u32, y: u32) -> u32 {
     let g0 = geometry_buffer.cells[index * 5u];
     let g1 = geometry_buffer.cells[index * 5u + 1u];
     let g2 = geometry_buffer.cells[index * 5u + 2u];
@@ -231,7 +226,7 @@ fn shade_cell(index: u32, x: u32, y: u32) -> vec4<u32> {
             } else if abs_x < 1.9 && abs(ty) < 1.25 && noise > 0.996 {
                 color = vec3<f32>(0.38, 0.009, 0.016);
             } else {
-                return vec4<u32>(0u, 0u, 0u, 0u);
+                return 0u;
             }
         } else {
             let cloud = clamp(0.48 * skin_noise0 + 0.34 * skin_noise1 + 0.18 * skin_noise2, 0.0, 1.0);
@@ -297,21 +292,29 @@ fn shade_cell(index: u32, x: u32, y: u32) -> vec4<u32> {
 
     let red_weighted_luma = clamp(0.70 * color.r + 0.22 * color.g + 0.08 * color.b, 0.0, 1.0);
     if red_weighted_luma < 0.040 {
-        return vec4<u32>(0u, 0u, 0u, 0u);
+        return 0u;
     }
 
-    let scaled = u32(clamp(round(red_weighted_luma * 19.0), 0.0, 19.0));
-    let glyph = select(ASCII_RAMP[scaled], speed_glyph, speed_line > 0.34);
-    if glyph == 32u {
-        return vec4<u32>(0u, 0u, 0u, 0u);
+    var glyph_index = u32(clamp(round(red_weighted_luma * 19.0), 0.0, 19.0));
+    if speed_line > 0.34 {
+        switch speed_glyph {
+            case 45u: { glyph_index = 10u; }
+            case 124u: { glyph_index = 6u; }
+            case 92u: { glyph_index = 8u; }
+            case 47u: { glyph_index = 7u; }
+            default: {}
+        }
+    }
+    if glyph_index == 0u {
+        return 0u;
     }
 
-    return vec4<u32>(
-        glyph,
-        u32(round(color.r * 255.0)),
-        u32(round(color.g * 255.0)),
-        u32(round(color.b * 255.0))
-    );
+    let red = u32(round(color.r * 255.0));
+    let green = u32(round(color.g * 255.0));
+    let blue = u32(round(color.b * 255.0));
+    // Five glyph bits plus three 8-bit colour channels fit in one u32.
+    // The packed output uses one quarter of the previous storage bandwidth.
+    return glyph_index | (red << 5u) | (green << 13u) | (blue << 21u);
 }
 
 @compute @workgroup_size(8, 8, 1)

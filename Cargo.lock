@@ -267,6 +267,7 @@ dependencies = [
  "eframe",
  "kira",
  "log",
+ "naga",
  "rand",
  "raw-window-handle",
  "serde_json",

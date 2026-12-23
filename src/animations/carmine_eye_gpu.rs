@@ -1,227 +1,99 @@
 use super::{EyeCellGeometry, EyeFrameParams, IrisTexture};
-use crate::engine::{Cell, Frame};
+use eframe::egui;
 use eframe::egui_wgpu::{self, wgpu};
+use std::sync::Arc;
 use wgpu::util::DeviceExt;
-use std::sync::{
-    mpsc::{self, Receiver, TryRecvError},
-    Mutex,
-};
 
-struct ReadbackSlot {
-    buffer: wgpu::Buffer,
-    receiver: Option<Mutex<Receiver<Result<(), wgpu::BufferAsyncError>>>>,
+const ATLAS_COLUMNS: u32 = 5;
+const ATLAS_ROWS: u32 = 4;
+const GLYPH_TILE_WIDTH: u32 = 8;
+const GLYPH_TILE_HEIGHT: u32 = 12;
+const GLYPH_WIDTH: u32 = 5;
+const GLYPH_HEIGHT: u32 = 7;
+
+#[derive(Clone, Copy)]
+struct GpuFrame {
+    width: usize,
+    height: usize,
+    time: f32,
+    gaze: [f32; 2],
+    slit: f32,
+    dilation: f32,
+    lid_open: f32,
+    aspect: f32,
+    eye_scale: f32,
+    params: EyeFrameParams,
     sequence: u64,
 }
 
 pub(super) struct CarmineEyeGpu {
-    pipeline: wgpu::ComputePipeline,
-    params_buffer: wgpu::Buffer,
-    texture_buffer: Option<wgpu::Buffer>,
-    geometry_buffer: Option<wgpu::Buffer>,
-    output_buffer: Option<wgpu::Buffer>,
-    bind_group: Option<wgpu::BindGroup>,
-    staging: Vec<ReadbackSlot>,
-    width: usize,
-    height: usize,
     geometry_key: Option<(usize, usize, u32, u32)>,
-    sequence: u64,
+    geometry_bytes: Arc<[u8]>,
+    iris_bytes: Arc<[u8]>,
+    frame: Option<GpuFrame>,
+    next_sequence: u64,
 }
 
 impl CarmineEyeGpu {
-    pub(super) fn new(render_state: &egui_wgpu::RenderState) -> Self {
-        let device = &render_state.device;
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("NEXUS Carmine Eye compute shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("carmine_eye.wgsl").into()),
-        });
-        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("NEXUS Carmine Eye compute pipeline"),
-            layout: None,
-            module: &shader,
-            entry_point: Some("main"),
-            compilation_options: Default::default(),
-            cache: None,
-        });
-        let params_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("Carmine Eye frame parameters"),
-            size: 80,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+    pub(super) fn new(texture: &IrisTexture) -> Self {
+        let mut iris_bytes = Vec::with_capacity(texture.rgb.len() * 16);
+        for rgb in &texture.rgb {
+            push_vec4(&mut iris_bytes, [rgb[0], rgb[1], rgb[2], 0.0]);
+        }
 
         Self {
-            pipeline,
-            params_buffer,
-            texture_buffer: None,
-            geometry_buffer: None,
-            output_buffer: None,
-            bind_group: None,
-            staging: Vec::new(),
-            width: 0,
-            height: 0,
             geometry_key: None,
-            sequence: 0,
+            geometry_bytes: Arc::from([]),
+            iris_bytes: Arc::from(iris_bytes.into_boxed_slice()),
+            frame: None,
+            next_sequence: 1,
         }
     }
 
-    fn ensure_scene(
+    pub(super) fn update_scene(
         &mut self,
-        render_state: &egui_wgpu::RenderState,
-        width: usize,
-        height: usize,
         geometry_key: (usize, usize, u32, u32),
         geometry: &[EyeCellGeometry],
-        texture: &IrisTexture,
     ) {
-        let device = &render_state.device;
-        let texture_changed = self.texture_buffer.is_none();
-        let geometry_changed = self.geometry_key != Some(geometry_key);
-        let dimensions_changed = self.width != width || self.height != height;
-
-        if texture_changed {
-            let mut bytes = Vec::with_capacity(texture.rgb.len() * 16);
-            for rgb in &texture.rgb {
-                push_vec4(&mut bytes, [rgb[0], rgb[1], rgb[2], 0.0]);
-            }
-            self.texture_buffer = Some(device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("Carmine Eye 256x256 iris texture"),
-                contents: &bytes,
-                usage: wgpu::BufferUsages::STORAGE,
-            }));
+        if self.geometry_key == Some(geometry_key) {
+            return;
         }
 
-        if geometry_changed {
-            let mut bytes = Vec::with_capacity(geometry.len() * 80);
-            for cell in geometry {
-                push_vec4(&mut bytes, [cell.ax, cell.ay, cell.tx, cell.ty]);
-                push_vec4(&mut bytes, [cell.abs_x, cell.aperture_arch, cell.outer_arch, cell.organic_edge]);
-                push_vec4(&mut bytes, [cell.screen_radius, cell.screen_angle, cell.noise, cell.nx]);
-                push_vec4(&mut bytes, [cell.ny, cell.nz, cell.skin_noise[0], cell.skin_noise[1]]);
-                push_vec4(&mut bytes, [cell.skin_noise[2], cell.fine_fibres, cell.capillaries, cell.speed_glyph as u32 as f32]);
-            }
-            self.geometry_buffer = Some(device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("Carmine Eye static per-cell geometry"),
-                contents: &bytes,
-                usage: wgpu::BufferUsages::STORAGE,
-            }));
-        }
-
-        if dimensions_changed {
-            let output_size = (width * height * 16) as u64;
-            self.output_buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("Carmine Eye GPU cell output"),
-                size: output_size,
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-                mapped_at_creation: false,
-            }));
-            self.staging = (0..3)
-                .map(|_| ReadbackSlot {
-                    buffer: device.create_buffer(&wgpu::BufferDescriptor {
-                        label: Some("Carmine Eye asynchronous readback"),
-                        size: output_size,
-                        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-                        mapped_at_creation: false,
-                    }),
-                    receiver: None,
-                    sequence: 0,
-                })
-                .collect();
-        }
-
-        if texture_changed || geometry_changed || dimensions_changed {
-            let bind_group_layout = self.pipeline.get_bind_group_layout(0);
-            self.bind_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("Carmine Eye compute bindings"),
-                layout: &bind_group_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: self.params_buffer.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: self.geometry_buffer.as_ref().expect("geometry buffer initialized").as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: self.texture_buffer.as_ref().expect("iris buffer initialized").as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: self.output_buffer.as_ref().expect("output buffer initialized").as_entire_binding(),
-                    },
+        let mut bytes = Vec::with_capacity(geometry.len() * 80);
+        for cell in geometry {
+            push_vec4(&mut bytes, [cell.ax, cell.ay, cell.tx, cell.ty]);
+            push_vec4(
+                &mut bytes,
+                [cell.abs_x, cell.aperture_arch, cell.outer_arch, cell.organic_edge],
+            );
+            push_vec4(
+                &mut bytes,
+                [cell.screen_radius, cell.screen_angle, cell.noise, cell.nx],
+            );
+            push_vec4(
+                &mut bytes,
+                [cell.ny, cell.nz, cell.skin_noise[0], cell.skin_noise[1]],
+            );
+            push_vec4(
+                &mut bytes,
+                [
+                    cell.skin_noise[2],
+                    cell.fine_fibres,
+                    cell.capillaries,
+                    cell.speed_glyph as u32 as f32,
                 ],
-            }));
+            );
         }
 
-        self.width = width;
-        self.height = height;
+        self.geometry_bytes = Arc::from(bytes.into_boxed_slice());
         self.geometry_key = Some(geometry_key);
     }
 
-    fn collect_readbacks(&mut self, device: &wgpu::Device, frame: &mut Frame) {
-        let _ = device.poll(wgpu::PollType::Poll);
-        let mut ready = Vec::<(u64, usize)>::new();
-
-        for (index, slot) in self.staging.iter_mut().enumerate() {
-            let result = slot.receiver.as_ref().map(|receiver| {
-                match receiver.lock() {
-                    Ok(receiver) => receiver.try_recv(),
-                    Err(_) => Err(TryRecvError::Disconnected),
-                }
-            });
-            match result {
-                Some(Ok(Ok(()))) => ready.push((slot.sequence, index)),
-                Some(Ok(Err(_))) | Some(Err(TryRecvError::Disconnected)) => {
-                    slot.receiver = None;
-                }
-                Some(Err(TryRecvError::Empty)) | None => {}
-            }
-        }
-
-        ready.sort_unstable_by_key(|(sequence, _)| *sequence);
-        let newest = ready.last().map(|(_, index)| *index);
-
-        if let Some(index) = newest {
-            let mapped = self.staging[index].buffer.slice(..).get_mapped_range();
-            frame.resize_with(self.height, || Vec::with_capacity(self.width));
-            for row in frame.iter_mut() {
-                row.resize(self.width, None);
-                row.fill(None);
-            }
-
-            for cell_index in 0..self.width * self.height {
-                let offset = cell_index * 16;
-                let glyph = read_u32(&mapped[offset..offset + 4]);
-                if glyph == 0 {
-                    continue;
-                }
-                let red = read_u32(&mapped[offset + 4..offset + 8]).min(255) as u8;
-                let green = read_u32(&mapped[offset + 8..offset + 12]).min(255) as u8;
-                let blue = read_u32(&mapped[offset + 12..offset + 16]).min(255) as u8;
-                frame[cell_index / self.width][cell_index % self.width] = Some(Cell {
-                    character: char::from_u32(glyph).unwrap_or(' '),
-                    color: [red, green, blue],
-                });
-            }
-            drop(mapped);
-        }
-
-        for (_, index) in ready {
-            let slot = &mut self.staging[index];
-            slot.buffer.unmap();
-            slot.receiver = None;
-        }
-    }
-
-    pub(super) fn render(
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn update_frame(
         &mut self,
-        render_state: &egui_wgpu::RenderState,
         width: usize,
         height: usize,
-        geometry_key: (usize, usize, u32, u32),
-        geometry: &[EyeCellGeometry],
-        texture: &IrisTexture,
         time: f32,
         gaze: [f32; 2],
         slit: f32,
@@ -230,60 +102,537 @@ impl CarmineEyeGpu {
         aspect: f32,
         eye_scale: f32,
         params: EyeFrameParams,
-        frame: &mut Frame,
     ) {
-        self.ensure_scene(render_state, width, height, geometry_key, geometry, texture);
-        self.collect_readbacks(&render_state.device, frame);
+        let sequence = self.next_sequence;
+        self.next_sequence = self.next_sequence.wrapping_add(1);
+        self.frame = Some(GpuFrame {
+            width,
+            height,
+            time,
+            gaze,
+            slit,
+            dilation,
+            lid_open,
+            aspect,
+            eye_scale,
+            params,
+            sequence,
+        });
+    }
 
-        let Some(slot_index) = self.staging.iter().position(|slot| slot.receiver.is_none()) else {
+    pub(super) fn paint(
+        &self,
+        ui: &mut egui::Ui,
+        target_format: wgpu::TextureFormat,
+        cell_width_points: f32,
+        cell_height_points: f32,
+        color_scale: f32,
+    ) -> bool {
+        let Some(frame) = self.frame else {
+            return false;
+        };
+
+        let rect = ui.max_rect();
+        let callback = CarmineEyeCallback {
+            rect,
+            target_format,
+            width: frame.width,
+            height: frame.height,
+            geometry_key: self.geometry_key.expect("GPU scene geometry was initialized"),
+            geometry_bytes: Arc::clone(&self.geometry_bytes),
+            iris_bytes: Arc::clone(&self.iris_bytes),
+            cell_width_points,
+            cell_height_points,
+            color_scale: color_scale.clamp(0.65, 1.35),
+            frame,
+        };
+
+        ui.painter()
+            .add(egui_wgpu::Callback::new_paint_callback(rect, callback));
+        true
+    }
+}
+
+struct CarmineEyeCallback {
+    rect: egui::Rect,
+    target_format: wgpu::TextureFormat,
+    width: usize,
+    height: usize,
+    geometry_key: (usize, usize, u32, u32),
+    geometry_bytes: Arc<[u8]>,
+    iris_bytes: Arc<[u8]>,
+    cell_width_points: f32,
+    cell_height_points: f32,
+    color_scale: f32,
+    frame: GpuFrame,
+}
+
+impl egui_wgpu::CallbackTrait for CarmineEyeCallback {
+    fn prepare(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        screen_descriptor: &egui_wgpu::ScreenDescriptor,
+        encoder: &mut wgpu::CommandEncoder,
+        callback_resources: &mut egui_wgpu::CallbackResources,
+    ) -> Vec<wgpu::CommandBuffer> {
+        let recreate = callback_resources
+            .get::<CarmineEyeRenderResources>()
+            .is_none_or(|resources| resources.target_format != self.target_format);
+
+        if recreate {
+            callback_resources.insert(CarmineEyeRenderResources::new(
+                device,
+                queue,
+                self.target_format,
+                &self.iris_bytes,
+            ));
+        }
+
+        let Some(resources) = callback_resources.get_mut::<CarmineEyeRenderResources>() else {
+            return Vec::new();
+        };
+
+        resources.ensure_scene(
+            device,
+            self.width,
+            self.height,
+            self.geometry_key,
+            &self.geometry_bytes,
+        );
+
+        let pixels_per_point = screen_descriptor.pixels_per_point;
+        let mut draw_uniform = Vec::with_capacity(48);
+        for value in [
+            self.rect.width() * pixels_per_point,
+            self.rect.height() * pixels_per_point,
+            self.cell_width_points * pixels_per_point,
+            self.cell_height_points * pixels_per_point,
+        ] {
+            draw_uniform.extend_from_slice(&value.to_ne_bytes());
+        }
+        for value in [self.width as u32, self.height as u32, 0, 0] {
+            draw_uniform.extend_from_slice(&value.to_ne_bytes());
+        }
+        for value in [self.color_scale, 0.0, 0.0, 0.0] {
+            draw_uniform.extend_from_slice(&value.to_ne_bytes());
+        }
+        queue.write_buffer(&resources.draw_params_buffer, 0, &draw_uniform);
+
+        if resources.last_sequence != Some(self.frame.sequence) {
+            let mut compute_uniform = Vec::with_capacity(80);
+            for value in [self.width as u32, self.height as u32, 0, 0] {
+                compute_uniform.extend_from_slice(&value.to_ne_bytes());
+            }
+            for value in [self.frame.time, self.frame.gaze[0], self.frame.gaze[1], self.frame.slit] {
+                compute_uniform.extend_from_slice(&value.to_ne_bytes());
+            }
+            for value in [
+                self.frame.dilation,
+                self.frame.params.rush_strength,
+                self.frame.lid_open,
+                0.0,
+            ] {
+                compute_uniform.extend_from_slice(&value.to_ne_bytes());
+            }
+            for value in [
+                self.frame.aspect,
+                self.frame.eye_scale,
+                self.frame.params.cy,
+                self.frame.params.sy,
+            ] {
+                compute_uniform.extend_from_slice(&value.to_ne_bytes());
+            }
+            for value in [
+                self.frame.params.cp,
+                self.frame.params.sp,
+                self.frame.params.pupil_radius,
+                0.0,
+            ] {
+                compute_uniform.extend_from_slice(&value.to_ne_bytes());
+            }
+            queue.write_buffer(&resources.compute_params_buffer, 0, &compute_uniform);
+
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("NEXUS Carmine Eye GPU shading"),
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(&resources.compute_pipeline);
+            pass.set_bind_group(0, &resources.compute_bind_group, &[]);
+            pass.dispatch_workgroups(
+                self.width.div_ceil(8) as u32,
+                self.height.div_ceil(8) as u32,
+                1,
+            );
+            drop(pass);
+            resources.last_sequence = Some(self.frame.sequence);
+        }
+
+        Vec::new()
+    }
+
+    fn paint(
+        &self,
+        _info: egui::PaintCallbackInfo,
+        render_pass: &mut wgpu::RenderPass<'static>,
+        callback_resources: &egui_wgpu::CallbackResources,
+    ) {
+        let Some(resources) = callback_resources.get::<CarmineEyeRenderResources>() else {
             return;
         };
 
-        let mut uniform = Vec::with_capacity(80);
-        for value in [width as u32, height as u32, 0, 0] {
-            uniform.extend_from_slice(&value.to_ne_bytes());
-        }
-        for value in [time, gaze[0], gaze[1], slit] {
-            uniform.extend_from_slice(&value.to_ne_bytes());
-        }
-        for value in [dilation, params.rush_strength, lid_open, 0.0] {
-            uniform.extend_from_slice(&value.to_ne_bytes());
-        }
-        for value in [aspect, eye_scale, params.cy, params.sy] {
-            uniform.extend_from_slice(&value.to_ne_bytes());
-        }
-        for value in [params.cp, params.sp, params.pupil_radius, 0.0] {
-            uniform.extend_from_slice(&value.to_ne_bytes());
-        }
-        render_state.queue.write_buffer(&self.params_buffer, 0, &uniform);
+        render_pass.set_pipeline(&resources.draw_pipeline);
+        render_pass.set_bind_group(0, &resources.draw_bind_group, &[]);
+        render_pass.draw(0..6, 0..(self.width * self.height) as u32);
+    }
+}
 
-        let output_buffer = self.output_buffer.as_ref().expect("output buffer initialized");
-        let bind_group = self.bind_group.as_ref().expect("compute bindings initialized");
-        let mut encoder = render_state.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("Carmine Eye compute commands"),
+struct CarmineEyeRenderResources {
+    target_format: wgpu::TextureFormat,
+    compute_pipeline: wgpu::ComputePipeline,
+    compute_params_buffer: wgpu::Buffer,
+    geometry_buffer: wgpu::Buffer,
+    iris_buffer: wgpu::Buffer,
+    output_buffer: wgpu::Buffer,
+    compute_bind_group: wgpu::BindGroup,
+    draw_pipeline: wgpu::RenderPipeline,
+    draw_params_buffer: wgpu::Buffer,
+    draw_bind_group: wgpu::BindGroup,
+    _glyph_atlas: wgpu::Texture,
+    glyph_sampler: wgpu::Sampler,
+    width: usize,
+    height: usize,
+    geometry_key: Option<(usize, usize, u32, u32)>,
+    last_sequence: Option<u64>,
+}
+
+impl CarmineEyeRenderResources {
+    fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        target_format: wgpu::TextureFormat,
+        iris_bytes: &[u8],
+    ) -> Self {
+        let compute_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("NEXUS Carmine Eye compute shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("carmine_eye.wgsl").into()),
         });
-        {
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("Carmine Eye shading pass"),
-                timestamp_writes: None,
+        let compute_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("NEXUS Carmine Eye compute pipeline"),
+            layout: None,
+            module: &compute_shader,
+            entry_point: Some("main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+
+        let draw_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("NEXUS Carmine Eye glyph draw shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("carmine_eye_draw.wgsl").into()),
+        });
+        let draw_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("NEXUS Carmine Eye batched glyph pipeline"),
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &draw_shader,
+                entry_point: Some("vs_main"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                strip_index_format: None,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &draw_shader,
+                entry_point: Some("fs_main"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: target_format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            multiview: None,
+            cache: None,
+        });
+
+        let compute_params_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Carmine Eye compute uniforms"),
+            size: 80,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let draw_params_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Carmine Eye glyph draw uniforms"),
+            size: 48,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let geometry_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Carmine Eye initial geometry"),
+            contents: &[0_u8; 80],
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        });
+        let iris_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Carmine Eye iris texture"),
+            contents: iris_bytes,
+            usage: wgpu::BufferUsages::STORAGE,
+        });
+        let output_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Carmine Eye GPU character buffer"),
+            size: 16,
+            usage: wgpu::BufferUsages::STORAGE,
+            mapped_at_creation: false,
+        });
+
+        let atlas_bytes = build_glyph_atlas();
+        let glyph_atlas = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("NEXUS 5x7 ASCII glyph atlas"),
+            size: wgpu::Extent3d {
+                width: ATLAS_COLUMNS * GLYPH_TILE_WIDTH,
+                height: ATLAS_ROWS * GLYPH_TILE_HEIGHT,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &glyph_atlas,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &atlas_bytes,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(ATLAS_COLUMNS * GLYPH_TILE_WIDTH),
+                rows_per_image: Some(ATLAS_ROWS * GLYPH_TILE_HEIGHT),
+            },
+            wgpu::Extent3d {
+                width: ATLAS_COLUMNS * GLYPH_TILE_WIDTH,
+                height: ATLAS_ROWS * GLYPH_TILE_HEIGHT,
+                depth_or_array_layers: 1,
+            },
+        );
+        let glyph_atlas_view = glyph_atlas.create_view(&wgpu::TextureViewDescriptor::default());
+        let glyph_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("NEXUS nearest-filter ASCII glyph sampler"),
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
+            mipmap_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        });
+
+        let compute_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Carmine Eye compute bindings"),
+            layout: &compute_pipeline.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: compute_params_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: geometry_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: iris_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: output_buffer.as_entire_binding(),
+                },
+            ],
+        });
+
+        let draw_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Carmine Eye glyph draw bindings"),
+            layout: &draw_pipeline.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: draw_params_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: output_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&glyph_atlas_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(&glyph_sampler),
+                },
+            ],
+        });
+
+        Self {
+            target_format,
+            compute_pipeline,
+            compute_params_buffer,
+            geometry_buffer,
+            iris_buffer,
+            output_buffer,
+            compute_bind_group,
+            draw_pipeline,
+            draw_params_buffer,
+            draw_bind_group,
+            _glyph_atlas: glyph_atlas,
+            glyph_sampler,
+            width: 0,
+            height: 0,
+            geometry_key: None,
+            last_sequence: None,
+        }
+    }
+
+    fn ensure_scene(
+        &mut self,
+        device: &wgpu::Device,
+        width: usize,
+        height: usize,
+        geometry_key: (usize, usize, u32, u32),
+        geometry_bytes: &[u8],
+    ) {
+        let geometry_changed = self.geometry_key != Some(geometry_key);
+        let dimensions_changed = self.width != width || self.height != height;
+
+        if geometry_changed {
+            self.geometry_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("Carmine Eye cached cell geometry"),
+                contents: geometry_bytes,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             });
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, bind_group, &[]);
-            pass.dispatch_workgroups(width.div_ceil(8) as u32, height.div_ceil(8) as u32, 1);
+            self.geometry_key = Some(geometry_key);
         }
 
-        let slot = &mut self.staging[slot_index];
-        encoder.copy_buffer_to_buffer(output_buffer, 0, &slot.buffer, 0, (width * height * 16) as u64);
-        render_state.queue.submit(Some(encoder.finish()));
+        if dimensions_changed {
+            self.output_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Carmine Eye GPU character buffer"),
+                size: (width * height * 4).max(4) as u64,
+                usage: wgpu::BufferUsages::STORAGE,
+                mapped_at_creation: false,
+            });
+            self.width = width;
+            self.height = height;
+        }
 
-        let (sender, receiver) = mpsc::channel();
-        slot.sequence = self.sequence;
-        self.sequence = self.sequence.wrapping_add(1);
-        slot.receiver = Some(Mutex::new(receiver));
-        slot.buffer.slice(..).map_async(wgpu::MapMode::Read, move |result| {
-            let _ = sender.send(result);
+        if geometry_changed || dimensions_changed {
+            self.rebuild_bind_groups(device);
+            self.last_sequence = None;
+        }
+    }
+
+    fn rebuild_bind_groups(&mut self, device: &wgpu::Device) {
+        self.compute_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Carmine Eye compute bindings"),
+            layout: &self.compute_pipeline.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.compute_params_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: self.geometry_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: self.iris_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: self.output_buffer.as_entire_binding(),
+                },
+            ],
+        });
+
+        self.draw_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Carmine Eye glyph draw bindings"),
+            layout: &self.draw_pipeline.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.draw_params_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: self.output_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(
+                        &self._glyph_atlas.create_view(&wgpu::TextureViewDescriptor::default()),
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(&self.glyph_sampler),
+                },
+            ],
         });
     }
+}
+
+fn build_glyph_atlas() -> Vec<u8> {
+    // The bitmap order matches ASCII_RAMP in carmine_eye.rs:
+    // space . , : ; ! | / \ ~ - = + * x o X % # @
+    const GLYPHS: [[u8; 7]; 20] = [
+        [0b00000; 7],
+        [0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00100, 0b00100],
+        [0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00110, 0b00100],
+        [0b00000, 0b00100, 0b00100, 0b00000, 0b00100, 0b00100, 0b00000],
+        [0b00000, 0b00100, 0b00100, 0b00000, 0b00110, 0b00100, 0b01000],
+        [0b00100, 0b00100, 0b00100, 0b00100, 0b00000, 0b00100, 0b00100],
+        [0b00100; 7],
+        [0b00001, 0b00010, 0b00010, 0b00100, 0b01000, 0b01000, 0b10000],
+        [0b10000, 0b01000, 0b01000, 0b00100, 0b00010, 0b00010, 0b00001],
+        [0b00000, 0b00000, 0b01001, 0b10110, 0b00000, 0b00000, 0b00000],
+        [0b00000, 0b00000, 0b00000, 0b11111, 0b00000, 0b00000, 0b00000],
+        [0b00000, 0b11111, 0b00000, 0b00000, 0b11111, 0b00000, 0b00000],
+        [0b00100, 0b00100, 0b00100, 0b11111, 0b00100, 0b00100, 0b00100],
+        [0b00000, 0b10101, 0b01110, 0b00100, 0b01110, 0b10101, 0b00000],
+        [0b00000, 0b10001, 0b01010, 0b00100, 0b01010, 0b10001, 0b00000],
+        [0b00000, 0b01110, 0b10001, 0b10001, 0b10001, 0b01110, 0b00000],
+        [0b10001, 0b01010, 0b00100, 0b00100, 0b00100, 0b01010, 0b10001],
+        [0b11001, 0b11010, 0b00100, 0b01000, 0b10110, 0b00110, 0b00000],
+        [0b01010, 0b11111, 0b01010, 0b01010, 0b11111, 0b01010, 0b01010],
+        [0b01110, 0b10001, 0b10111, 0b10101, 0b10111, 0b10000, 0b01110],
+    ];
+
+    let width = (ATLAS_COLUMNS * GLYPH_TILE_WIDTH) as usize;
+    let height = (ATLAS_ROWS * GLYPH_TILE_HEIGHT) as usize;
+    let mut pixels = vec![0_u8; width * height];
+
+    for (glyph_index, rows) in GLYPHS.iter().enumerate() {
+        let tile_x = (glyph_index as u32 % ATLAS_COLUMNS) * GLYPH_TILE_WIDTH;
+        let tile_y = (glyph_index as u32 / ATLAS_COLUMNS) * GLYPH_TILE_HEIGHT;
+        for (glyph_y, bits) in rows.iter().enumerate() {
+            for glyph_x in 0..GLYPH_WIDTH {
+                if *bits & (1_u8 << (GLYPH_WIDTH - 1 - glyph_x)) != 0 {
+                    let x = (tile_x + 1 + glyph_x) as usize;
+                    let y = (tile_y + 2 + glyph_y as u32) as usize;
+                    pixels[y * width + x] = 255;
+                }
+            }
+        }
+    }
+
+    pixels
 }
 
 fn push_vec4(output: &mut Vec<u8>, values: [f32; 4]) {
@@ -292,6 +641,26 @@ fn push_vec4(output: &mut Vec<u8>, values: [f32; 4]) {
     }
 }
 
-fn read_u32(bytes: &[u8]) -> u32 {
-    u32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
+
+#[cfg(test)]
+mod shader_validation_tests {
+    #[test]
+    fn carmine_eye_wgsl_shaders_validate() {
+        let shaders = [
+            ("compute", include_str!("carmine_eye.wgsl")),
+            ("glyph draw", include_str!("carmine_eye_draw.wgsl")),
+        ];
+
+        for (name, source) in shaders {
+            let module = naga::front::wgsl::parse_str(source)
+                .unwrap_or_else(|error| panic!("{name} WGSL parsing failed: {error:?}"));
+            let mut validator = naga::valid::Validator::new(
+                naga::valid::ValidationFlags::all(),
+                naga::valid::Capabilities::all(),
+            );
+            validator
+                .validate(&module)
+                .unwrap_or_else(|error| panic!("{name} WGSL validation failed: {error:?}"));
+        }
+    }
 }

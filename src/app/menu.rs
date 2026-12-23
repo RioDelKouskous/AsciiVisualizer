@@ -264,7 +264,7 @@ pub fn show(
             let rows = page_size.div_ceil(columns);
             let cards_height = rows as f32 * card_height
                 + (rows.saturating_sub(1)) as f32 * card_gap;
-            let content_height = 126.0 + 58.0 + cards_height + 78.0 + 140.0 + 34.0;
+            let content_height = 126.0 + 58.0 + 60.0 + cards_height + 78.0 + 140.0 + 34.0;
             let top_space = ((viewport_height - content_height) * 0.5)
                 .max(if compact_layout { 8.0 } else { 14.0 });
             ui.add_space(top_space);

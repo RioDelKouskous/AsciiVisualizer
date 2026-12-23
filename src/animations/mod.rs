@@ -28,6 +28,7 @@ pub mod cityfall;
 pub mod fallout;
 pub mod dead_channel;
 pub mod flood;
+pub mod carmine_eye;
 
 use crate::engine::Animation;
 
@@ -63,6 +64,7 @@ pub enum AnimationKind {
     Fallout,
     DeadChannel,
     Flood,
+    CarmineEye,
 }
 
 impl AnimationKind {
@@ -98,6 +100,7 @@ impl AnimationKind {
             Self::Fallout => "Nuclear Fallout",
             Self::DeadChannel => "Dead Channel",
             Self::Flood => "The Flood",
+            Self::CarmineEye => "Carmine Eye",
         }
     }
 
@@ -133,6 +136,7 @@ impl AnimationKind {
             Self::Fallout => "A dusty exclusion zone beneath faint radioactive haze",
             Self::DeadChannel => "An abandoned broadcast tower beneath a dying signal",
             Self::Flood => "A derelict installation swallowed by a living alien infestation",
+            Self::CarmineEye => "A living crimson eye that follows your gaze",
         }
     }
 
@@ -168,6 +172,7 @@ impl AnimationKind {
             Self::Fallout => Box::new(fallout::Fallout::new()),
             Self::DeadChannel => Box::new(dead_channel::DeadChannel::new()),
             Self::Flood => Box::new(flood::Flood::new()),
+            Self::CarmineEye => Box::new(carmine_eye::CarmineEye::new()),
         }
     }
 }

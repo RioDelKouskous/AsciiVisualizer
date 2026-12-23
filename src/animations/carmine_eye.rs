@@ -178,7 +178,7 @@ impl CarmineEye {
         let inside_eye = ty > upper_lid && ty < lower_lid && abs_x < EYE_APERTURE;
 
         let noise = cell_noise(x, y);
-        let color: [f32; 3];
+        let mut color: [f32; 3];
 
         if inside_eye {
             // Rotate the front hemisphere of the eyeball instead of translating
@@ -572,16 +572,45 @@ impl Animation for CarmineEye {
         let mut frame = vec![vec![None; self.width]; self.height];
         let width = self.width as f32;
         let height = self.height as f32;
+        let workers = std::thread::available_parallelism()
+            .map(|count| count.get())
+            .unwrap_or(1)
+            .min(8)
+            .min(self.height.max(1));
 
-        for y in 0..self.height {
-            let gy = 1.0 - 2.0 * (y as f32 + 0.5) / height;
-            let ay = gy / eye_scale;
+        if workers <= 1 || self.width * self.height < 4096 {
+            for y in 0..self.height {
+                let gy = 1.0 - 2.0 * (y as f32 + 0.5) / height;
+                let ay = gy / eye_scale;
 
-            for x in 0..self.width {
-                let gx = 2.0 * (x as f32 + 0.5) / width - 1.0;
-                let ax = gx * aspect / eye_scale;
-                frame[y][x] = self.shade_cell(x, y, ax, ay);
+                for x in 0..self.width {
+                    let gx = 2.0 * (x as f32 + 0.5) / width - 1.0;
+                    let ax = gx * aspect / eye_scale;
+                    frame[y][x] = self.shade_cell(x, y, ax, ay);
+                }
             }
+        } else {
+            // The high-density image is CPU-rendered; split scanlines across
+            // available cores so the fine glyph grid stays responsive.
+            let rows_per_worker = self.height.div_ceil(workers);
+            let this: &CarmineEye = self;
+            std::thread::scope(|scope| {
+                for (chunk_index, rows) in frame.chunks_mut(rows_per_worker).enumerate() {
+                    let start_y = chunk_index * rows_per_worker;
+                    scope.spawn(move || {
+                        for (local_y, row) in rows.iter_mut().enumerate() {
+                            let y = start_y + local_y;
+                            let gy = 1.0 - 2.0 * (y as f32 + 0.5) / height;
+                            let ay = gy / eye_scale;
+                            for x in 0..row.len() {
+                                let gx = 2.0 * (x as f32 + 0.5) / width - 1.0;
+                                let ax = gx * aspect / eye_scale;
+                                row[x] = this.shade_cell(x, y, ax, ay);
+                            }
+                        }
+                    });
+                }
+            });
         }
 
         self.update_glows(aspect, eye_scale);

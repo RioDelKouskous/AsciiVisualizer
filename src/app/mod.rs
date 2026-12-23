@@ -791,6 +791,413 @@ impl eframe::App for Visualizer {
         }
 
         if self.transition_active {
+            let previous = self.transition;
+            self.transition = (self.transition + delta / 0.8).min(1.0);
+
+            if previous < 0.5 && self.transition >= 0.5 {
+                if let Some(destination) = self.pending_screen.take() {
+                    self.screen = destination;
+                    self.update_discord_presence();
+                    if destination == Screen::Menu {
+                        self.animation = None;
+                        if let Some(audio) = &mut self.audio {
+                            audio.stop();
+                            audio.stop_2048_music();
+                        }
+                    }
+                }
+            }
+
+            if self.transition >= 1.0 {
+                self.transition_active = false;
+                self.transition = 0.0;
+            }
+            ctx.request_repaint();
+        }
+
+        let mut game_back_requested = false;
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(egui::Color32::from_rgb(5, 8, 14)))
+            .show(ctx, |ui| {
+                #[cfg(target_os = "android")]
+                ui.add_space(24.0);
+
+                if self.borderless && !self.fullscreen && self.screen != Screen::Interruption && self.screen != Screen::EndSequence
+                    && self.screen != Screen::NexusOs
+                    && !animation_blocks_escape
+                    && !cfg!(target_os = "android")
+                {
+                    borderless::show_titlebar(ui, ctx);
+                }
+
+                #[cfg(target_os = "android")]
+                let content_size = egui::vec2(
+                    ui.available_width(),
+                    (ui.available_height() - 60.0).max(0.0),
+                );
+                #[cfg(not(target_os = "android"))]
+                let content_size = ui.available_size();
+                ui.allocate_ui_with_layout(
+                    content_size,
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| match self.screen {
+                    Screen::Menu => {
+                        let previous_pin_state = self.always_on_top;
+                        let previous_borderless_state = self.borderless;
+                        let previous_discord_rpc_state = self.discord_rpc_enabled;
+                        if let Some(action) = menu::show(
+                            ui,
+                            self.audio.as_mut(),
+                            &mut self.ui_scale,
+                            &mut self.always_on_top,
+                            &mut self.borderless,
+                            &mut self.discord_rpc_enabled,
+                            &mut self.carmine_eye_gpu_enabled,
+                            self.matrix_hack_unlocked,
+                            self.matrix_hack_unlocked && !self.matrix_hack_seen,
+                            false,
+                        ) {
+                            match action {
+                                menu::MenuAction::Launch(kind) => self.launch(kind),
+                                menu::MenuAction::Open2048 => {
+                                    self.start_transition(Screen::Game2048);
+                                }
+                                menu::MenuAction::StartEndSequence => {
+                                    self.end_sequence.start(ctx.input(|input| input.time));
+                                    if let Some(audio) = &mut self.audio {
+                                        audio.stop();
+                                        audio.stop_cinematic_immediate();
+                                    }
+                                    self.screen = Screen::EndSequence;
+                                    self.update_discord_presence();
+                                }
+                                menu::MenuAction::OpenHackArchive => {
+                                    self.matrix_hack_seen = true;
+                                    crate::settings::set_matrix_hack_seen(true);
+                                    if let Some(audio) = &mut self.audio {
+                                        if let Err(error) = audio.play("assets/music/archive/archive.ogg") {
+                                            eprintln!("Could not play archive soundtrack: {error}");
+                                        }
+                                    }
+                                    self.start_transition(Screen::HackArchive);
+                                }
+                            }
+                        }
+
+                        if self.always_on_top != previous_pin_state {
+                            #[cfg(not(target_os = "android"))]
+                            {
+                                let level = if self.always_on_top {
+                                    egui::WindowLevel::AlwaysOnTop
+                                } else {
+                                    egui::WindowLevel::Normal
+                                };
+                                ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(level));
+                            }
+                            crate::settings::set_always_on_top(self.always_on_top);
+                        }
+
+                        if self.borderless != previous_borderless_state {
+                            crate::settings::set_borderless(self.borderless);
+                        }
+
+                        if self.discord_rpc_enabled != previous_discord_rpc_state {
+                            #[cfg(not(target_os = "android"))]
+                            {
+                                crate::settings::set_discord_rpc_enabled(self.discord_rpc_enabled);
+                                self.discord_rpc.set_enabled(self.discord_rpc_enabled);
+                                if self.discord_rpc_enabled {
+                                    self.update_discord_presence();
+                                }
+                            }
+                            #[cfg(target_os = "android")]
+                            {
+                                self.discord_rpc_enabled = false;
+                                crate::settings::set_discord_rpc_enabled(false);
+                            }
+                        }
+
+                        if self.nexus_os_unlocked {
+                            let (clicked, first_notice) = nexus_os::show_library_return_icon(
+                                ui,
+                                ctx,
+                                !self.nexus_os_icon_seen,
+                            );
+                            if first_notice {
+                                self.nexus_os_icon_seen = true;
+                                crate::settings::mark_nexus_os_icon_seen();
+                            }
+                            if clicked {
+                                self.nexus_os_icon_seen = true;
+                                crate::settings::mark_nexus_os_icon_seen();
+                                self.nexus_os_previous_fullscreen = self.fullscreen;
+                                self.fullscreen = true;
+                                self.nexus_os_fullscreen_pending = false;
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+                                self.nexus_os.start_boot();
+                                if let Some(audio) = &mut self.audio {
+                                    audio.play_os_sound("Windows XP Restore.wav");
+                                }
+                                self.start_transition(Screen::NexusOs);
+                            }
+                        }
+                    }
+                    Screen::Player => {
+                        let high_detail = self.selected == Some(AnimationKind::CarmineEye);
+                        #[cfg(not(target_os = "android"))]
+                        player::show(
+                            ui,
+                            &mut self.animation,
+                            &mut self.frame,
+                            &mut self.accumulator,
+                            if high_detail { 120 } else { PLAYER_FPS_LIMIT },
+                            PLAYER_ANIMATION_QUALITY,
+                            if high_detail { 9.5 } else { PLAYER_CELL_SIZE },
+                            PLAYER_GLOW_LAYERS,
+                            if high_detail { 1.22 } else { PLAYER_GLOW_SCALE },
+                            PLAYER_COLOR_SCALE,
+                            self.carmine_eye_gpu_enabled,
+                            _frame.wgpu_render_state(),
+                        );
+                        #[cfg(target_os = "android")]
+                        player::show(
+                            ui,
+                            &mut self.animation,
+                            &mut self.frame,
+                            &mut self.accumulator,
+                            if high_detail { 72 } else { PLAYER_FPS_LIMIT },
+                            PLAYER_ANIMATION_QUALITY,
+                            if high_detail { 9.5 } else { PLAYER_CELL_SIZE },
+                            PLAYER_GLOW_LAYERS,
+                            if high_detail { 1.22 } else { PLAYER_GLOW_SCALE },
+                            PLAYER_COLOR_SCALE,
+                            self.carmine_eye_gpu_enabled,
+                        );
+                    }
+                    Screen::HackArchive => {
+                        if hack_archive::show(
+                            ui,
+                            self.origin_knowledge_record_unlocked,
+                            self.cityfall_record_unlocked,
+                            self.hollow_record_unlocked,
+                            self.interruption_record_unlocked,
+                            self.singularity_record_unlocked,
+                        ) && !self.transition_active {
+                            self.start_transition(Screen::Menu);
+                        }
+                    }
+                    Screen::Interruption => {
+                        show_interruption_screen(
+                            ui,
+                            ctx,
+                            &self.frame,
+                            self.interruption_phase,
+                            self.interruption_message_index,
+                            self.interruption_elapsed,
+                        );
+                    }
+                    Screen::EndSequence => {
+                        // Repaint the real library beneath the cinematic. This
+                        // keeps every card and panel visible while the incoming
+                        // core destroys the scene; the frozen mode blocks input.
+                        let _ = ui.add_enabled_ui(false, |menu_ui| {
+                            menu::show(
+                                menu_ui,
+                                None,
+                                &mut self.ui_scale,
+                                &mut self.always_on_top,
+                                &mut self.borderless,
+                                &mut self.discord_rpc_enabled,
+                                &mut self.carmine_eye_gpu_enabled,
+                                self.matrix_hack_unlocked,
+                                self.matrix_hack_unlocked && !self.matrix_hack_seen,
+                                true,
+                            )
+                        });
+                        match self.end_sequence.show(
+                            ui,
+                            ctx,
+                            ctx.input(|input| input.time),
+                            self.audio.as_mut(),
+                        ) {
+                            end_sequence::Outcome::Running => {}
+                            end_sequence::Outcome::Restore => {
+                                self.screen = Screen::Menu;
+                                self.update_discord_presence();
+                            }
+                            end_sequence::Outcome::Exit => {
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            }
+                        }
+                    }
+                    Screen::NexusOs => {
+                        if self.nexus_os.show(ui, ctx, delta.min(0.1), self.audio.as_mut())
+                            && !self.transition_active
+                        {
+                            if !self.nexus_os_unlocked {
+                                crate::settings::unlock_nexus_os();
+                                self.nexus_os_unlocked = true;
+                            }
+                            self.fullscreen = self.nexus_os_previous_fullscreen;
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
+                            self.start_transition(Screen::Menu);
+                        }
+                    }
+                    Screen::Game2048 => {
+                        let exiting_to_menu = self.transition_active
+                            && self.pending_screen == Some(Screen::Menu);
+                        let game_audio = if exiting_to_menu {
+                            None
+                        } else {
+                            self.audio.as_mut()
+                        };
+                        game_back_requested = game_2048::show(
+                            ui,
+                            &mut self.game_2048,
+                            game_audio,
+                        );
+                    }
+                    },
+                );
+            });
+
+        // The transparent edge/corner handles sit above the app content but
+        // occupy only a few points along the outer border.
+        if self.borderless && !self.fullscreen && self.screen != Screen::Interruption && self.screen != Screen::EndSequence
+            && self.screen != Screen::NexusOs
+            && !animation_blocks_escape
+            && !cfg!(target_os = "android")
+        {
+            borderless::show_resize_handles(ctx);
+        }
+
+        if game_back_requested && !self.transition_active {
+            self.start_transition(Screen::Menu);
+        }
+
+        if self.screen == Screen::Interruption
+            && self.interruption_phase == InterruptionPhase::Vhs
+            && ctx.input(|input| input.pointer.any_click())
+        {
+            if self.interruption_message_index < 3 {
+                self.interruption_message_index += 1;
+                self.interruption_elapsed = 0.0;
+            } else {
+                if let Some(audio) = &mut self.audio {
+                    audio.stop_cinematic_immediate();
+                    audio.play_random_music_sting();
+                }
+                self.interruption_phase = InterruptionPhase::FinalSting;
+                self.interruption_elapsed = 0.0;
+            }
+        }
+
+        if self.screen == Screen::Player {
+            let (audio_stop_request, hack_unlock_request, origin_record_unlock_request, cityfall_record_unlock_request, hollow_record_unlock_request, singularity_record_unlock_request, midnight_sequence_request, music_request, exit_request) = self.animation
+                .as_mut()
+                .map(|animation| {
+                    (
+                        animation.take_audio_stop_request(),
+                        animation.take_hack_unlock_request(),
+                        animation.take_origin_knowledge_unlock_request(),
+                        animation.take_cityfall_record_unlock_request(),
+                        animation.take_hollow_record_unlock_request(),
+                        animation.take_singularity_record_unlock_request(),
+                        animation.take_midnight_sequence_request(),
+                        animation.take_music_request(),
+                        animation.take_exit_to_library(),
+                    )
+                })
+                .unwrap_or((false, false, false, false, false, false, false, None, None));
+
+            if audio_stop_request {
+                if let Some(audio) = &mut self.audio {
+                    // Hard-stop the environment music first, then play the
+                    // glass impact on its independent one-shot audio bus.
+                    audio.stop_immediate();
+                }
+            }
+
+            if hack_unlock_request {
+                if let Some(audio) = &mut self.audio {
+                    audio.play_glassbreak();
+                }
+            }
+
+            if hack_unlock_request && !self.matrix_hack_unlocked {
+                crate::settings::unlock_matrix_archive();
+                self.matrix_hack_unlocked = true;
+                self.matrix_hack_seen = false;
+            }
+
+            if origin_record_unlock_request && !self.origin_knowledge_record_unlocked {
+                crate::settings::unlock_origin_knowledge_record();
+                self.origin_knowledge_record_unlocked = true;
+            }
+
+            if cityfall_record_unlock_request && !self.cityfall_record_unlocked {
+                crate::settings::unlock_cityfall_record();
+                self.cityfall_record_unlocked = true;
+            }
+
+            if hollow_record_unlock_request && !self.hollow_record_unlocked {
+                crate::settings::unlock_hollow_record();
+                self.hollow_record_unlocked = true;
+            }
+
+            if singularity_record_unlock_request && !self.singularity_record_unlocked {
+                crate::settings::unlock_singularity_record();
+                self.singularity_record_unlocked = true;
+            }
+
+            if midnight_sequence_request
+                && self.selected == Some(AnimationKind::TrainStation)
+                && (!self.interruption_record_unlocked
+                    || crate::settings::load().train_station_midnight_glitch_enabled)
+            {
+                if let Some(audio) = &mut self.audio {
+                    audio.stop_immediate();
+                    self.interruption_glitch_duration = audio.play_interruption_glitch();
+                } else {
+                    self.interruption_glitch_duration = 3.5;
+                }
+                self.interruption_phase = InterruptionPhase::Glitch;
+                self.interruption_elapsed = 0.0;
+                self.interruption_message_index = 0;
+                self.screen = Screen::Interruption;
+                self.update_discord_presence();
+            }
+
+            if let Some(path) = music_request {
+                if let Some(audio) = &mut self.audio {
+                    if let Err(error) = audio.play(path) {
+                        eprintln!("Could not play Origin knowledge track {path}: {error}");
+                    }
+                }
+            }
+
+            if let Some(revoke_unlock) = exit_request {
+                if revoke_unlock {
+                    game_2048::consume_origin_unlock();
+                    self.game_2048.reset();
+                }
+                if !self.transition_active {
+                    self.start_transition(Screen::Menu);
+                }
+            }
+
+            let thunder_event = self.animation
+                .as_mut()
+                .map(|animation| animation.take_thunder_event())
+                .unwrap_or(false);
+            if thunder_event {
+                if let Some(audio) = &mut self.audio {
+                    audio.play_thunder();
+                }
+            }
+        }
+
+        if self.transition_active {
             let progress = self.transition.clamp(0.0, 1.0);
             let phase = if progress < 0.5 { progress * 2.0 } else { (1.0 - progress) * 2.0 };
             let coverage = phase * phase * (3.0 - 2.0 * phase);

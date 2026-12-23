@@ -173,10 +173,10 @@ impl Animation for DeluxeScene {
         let gpu_is_new = self.gpu.is_none();
         if frame_size_changed || gpu_is_new {
             frame.resize_with(self.height, Vec::new);
-            for row in frame.iter_mut() {
-                row.resize_with(self.width, || None);
-                row.fill(None);
-            }
+        }
+        for row in frame.iter_mut() {
+            row.resize_with(self.width, || None);
+            row.fill(None);
         }
 
         self.time += delta.clamp(0.0, 0.05);

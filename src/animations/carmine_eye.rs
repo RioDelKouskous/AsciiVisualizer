@@ -899,6 +899,7 @@ impl Animation for CarmineEye {
         render_state: &eframe::egui_wgpu::RenderState,
         cell_width_points: f32,
         cell_height_points: f32,
+        color_scale: f32,
     ) -> bool {
         self.gpu.as_ref().is_some_and(|gpu| {
             gpu.paint(
@@ -906,6 +907,7 @@ impl Animation for CarmineEye {
                 render_state.target_format,
                 cell_width_points,
                 cell_height_points,
+                color_scale,
             )
         })
     }

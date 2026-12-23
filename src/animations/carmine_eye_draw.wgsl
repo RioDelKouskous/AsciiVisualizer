@@ -5,7 +5,7 @@ struct DrawParams {
 };
 
 struct CellBuffer {
-    cells: array<vec4<u32>>,
+    cells: array<u32>,
 };
 
 @group(0) @binding(0) var<uniform> draw: DrawParams;
@@ -37,7 +37,11 @@ fn vs_main(
     let width = draw.grid.x;
     let cell_x = instance_index % width;
     let cell_y = instance_index / width;
-    let cell = output_buffer.cells[instance_index];
+    let packed = output_buffer.cells[instance_index];
+    let glyph_index = packed & 31u;
+    let red = (packed >> 5u) & 255u;
+    let green = (packed >> 13u) & 255u;
+    let blue = (packed >> 21u) & 255u;
     let corner = corners[vertex_index];
 
     let local_px = (vec2<f32>(f32(cell_x), f32(cell_y)) + corner) * draw.layout.zw;
@@ -46,7 +50,6 @@ fn vs_main(
         1.0 - (local_px.y / max(draw.layout.y, 1.0)) * 2.0
     );
 
-    let glyph_index = cell.x;
     let atlas_column = glyph_index % 5u;
     let atlas_row = glyph_index / 5u;
     let atlas_pixel = vec2<f32>(
@@ -58,7 +61,7 @@ fn vs_main(
     var output: VertexOutput;
     output.position = vec4<f32>(ndc, 0.0, 1.0);
     output.uv = atlas_uv;
-    output.color = vec3<f32>(f32(cell.y), f32(cell.z), f32(cell.w)) / 255.0;
+    output.color = vec3<f32>(f32(red), f32(green), f32(blue)) / 255.0;
     output.glyph_index = glyph_index;
     return output;
 }

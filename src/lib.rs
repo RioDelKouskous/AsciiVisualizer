@@ -15,7 +15,13 @@ mod android_asset_index {
 /// Desktop entry point. The Windows executable delegates to this shared app.
 #[cfg(not(target_os = "android"))]
 pub fn run_desktop() -> eframe::Result {
+    #[cfg(target_os = "windows")]
+    let renderer = eframe::Renderer::Wgpu;
+    #[cfg(not(target_os = "windows"))]
+    let renderer = eframe::Renderer::Glow;
+
     let options = eframe::NativeOptions {
+        renderer,
         viewport: eframe::egui::ViewportBuilder::default()
             .with_inner_size([1000.0, 700.0])
             .with_min_inner_size([600.0, 400.0]),

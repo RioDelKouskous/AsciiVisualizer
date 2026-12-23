@@ -405,6 +405,7 @@ impl Visualizer {
             AnimationKind::Fallout => "fallout",
             AnimationKind::DeadChannel => "dead_channel",
             AnimationKind::Flood => "flood",
+            AnimationKind::CarmineEye => "carmine_eye",
         };
 
         let default_path = format!("assets/music/{folder}/{folder}.ogg");
@@ -933,16 +934,17 @@ impl eframe::App for Visualizer {
                         }
                     }
                     Screen::Player => {
+                        let high_detail = self.selected == Some(AnimationKind::CarmineEye);
                         player::show(
                             ui,
                             &mut self.animation,
                             &mut self.frame,
                             &mut self.accumulator,
-                            PLAYER_FPS_LIMIT,
+                            if high_detail { 72 } else { PLAYER_FPS_LIMIT },
                             PLAYER_ANIMATION_QUALITY,
-                            PLAYER_CELL_SIZE,
+                            if high_detail { 9.5 } else { PLAYER_CELL_SIZE },
                             PLAYER_GLOW_LAYERS,
-                            PLAYER_GLOW_SCALE,
+                            if high_detail { 1.22 } else { PLAYER_GLOW_SCALE },
                             PLAYER_COLOR_SCALE,
                         );
                     }
@@ -1233,6 +1235,7 @@ impl eframe::App for Visualizer {
                 Some(AnimationKind::Fallout) => egui::Color32::from_rgb(135, 151, 94),
                 Some(AnimationKind::DeadChannel) => egui::Color32::from_rgb(205, 75, 84),
                 Some(AnimationKind::Flood) => egui::Color32::from_rgb(112, 190, 75),
+                Some(AnimationKind::CarmineEye) => egui::Color32::from_rgb(238, 65, 60),
                 None => egui::Color32::from_rgb(65, 220, 255),
                 }
             };

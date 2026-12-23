@@ -63,7 +63,7 @@ pub trait Animation {
     #[cfg(not(target_os = "android"))]
     fn paint_with_gpu(
         &self,
-        _ui: &mut egui::Ui,
+        _ui: &mut eframe::egui::Ui,
         _render_state: &eframe::egui_wgpu::RenderState,
         _cell_width_points: f32,
         _cell_height_points: f32,

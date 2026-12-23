@@ -2540,12 +2540,12 @@ fn show_environment_plus_page(ui: &mut egui::Ui, time: f32) -> (bool, Option<Ani
     ui.add_space(22.0);
 
     let available = ui.available_width();
-    let columns = if available >= 850.0 { 2 } else { 1 };
+    let columns = if available >= 1600.0 { 3 } else if available >= 850.0 { 2 } else { 1 };
     let gap = 14.0;
-    let card_width = if columns == 2 {
-        ((available - gap) * 0.5).clamp(320.0, 520.0)
-    } else {
+    let card_width = if columns == 1 {
         available.min(760.0).max(270.0)
+    } else {
+        ((available - gap * columns as f32) / columns as f32).clamp(320.0, 520.0)
     };
     let card_height = if card_width < 390.0 { 212.0 } else { 238.0 };
     let worlds = [

@@ -209,8 +209,8 @@ impl CarmineEye {
             let radius = (du * du + dv * dv).sqrt();
             let angle = dv.atan2(du);
 
-            let iris_outer = 0.34;
-            let pupil_radius = 0.135 * (1.0 + self.dilation * 0.78);
+            let iris_outer = 0.18;
+            let pupil_radius = 0.074 * (1.0 + self.dilation * 0.92);
             let round_pupil =
                 1.0 - smoothstep(pupil_radius - 0.012, pupil_radius + 0.012, radius);
             let slit_distance =
@@ -257,6 +257,20 @@ impl CarmineEye {
                 ];
                 let vein_color = [0.24, 0.008, 0.025];
                 let mut sclera = mix_color(base, vein_color, vein_strength * 0.76);
+
+                // Warm, almost ivory reflections on the exposed white of the eye.
+                // The broad off-axis sheen is a major part of the reference look.
+                let left_sheen = (-(((du + 0.235).powi(2)) / 0.008
+                    + (dv * dv) / 0.030))
+                    .exp();
+                let upper_sheen = (-(((du + 0.055).powi(2)) / 0.010
+                    + ((dv - 0.235).powi(2)) / 0.006))
+                    .exp();
+                sclera = mix_color(
+                    sclera,
+                    [1.0, 0.56, 0.27],
+                    (left_sheen * 0.74 + upper_sheen * 0.35).clamp(0.0, 0.88),
+                );
                 if speckle > 0.87 || scratch {
                     sclera = mix_color(sclera, [0.025, 0.001, 0.006], 0.75);
                 }

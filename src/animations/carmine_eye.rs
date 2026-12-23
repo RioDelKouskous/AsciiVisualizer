@@ -6,8 +6,6 @@
 
 use crate::engine::{Animation, Cell, Frame, Glow, Interaction};
 
-const BG_RED: [u8; 3] = [8, 0, 3];
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PupilMode {
     Natural,
@@ -47,7 +45,11 @@ impl CarmineEye {
     }
 
     fn smoothstep(a: f32, b: f32, value: f32) -> f32 {
-        let t = ((value - a) / (b - a).max(0.0001)).clamp(0.0, 1.0);
+        let difference = b - a;
+        if difference.abs() < 0.0001 {
+            return if value >= b { 1.0 } else { 0.0 };
+        }
+        let t = ((value - a) / difference).clamp(0.0, 1.0);
         t * t * (3.0 - 2.0 * t)
     }
 
@@ -239,8 +241,6 @@ impl CarmineEye {
             let color = [102 + (shimmer * 120.0) as u8, (2.0 + shimmer * 16.0) as u8, 7];
             let glyph = if grain > 0.996 { '*' } else { '.' };
             Self::put(frame, x, y, glyph, color);
-        } else if BG_RED[0] > 0 {
-            let _ = BG_RED;
         }
     }
 

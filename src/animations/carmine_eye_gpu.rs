@@ -653,14 +653,14 @@ mod shader_validation_tests {
 
         for (name, source) in shaders {
             let module = naga::front::wgsl::parse_str(source)
-                .unwrap_or_else(|error| panic!("{name} WGSL parsing failed: {error}"));
+                .unwrap_or_else(|error| panic!("{name} WGSL parsing failed: {error:?}"));
             let mut validator = naga::valid::Validator::new(
                 naga::valid::ValidationFlags::all(),
                 naga::valid::Capabilities::all(),
             );
             validator
                 .validate(&module)
-                .unwrap_or_else(|error| panic!("{name} WGSL validation failed: {error}"));
+                .unwrap_or_else(|error| panic!("{name} WGSL validation failed: {error:?}"));
         }
     }
 }

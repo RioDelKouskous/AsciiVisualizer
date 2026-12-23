@@ -481,7 +481,7 @@ impl Animation for BiolumeGrove {
             for x in 0..width {
                 let canopy = (x as f32 * 0.12 + self.time * 0.1).sin()
                     + (x as f32 * 0.035 - self.time * 0.07).cos();
-                let leaf = y as f32 < height as f32 * (0.12 + canopy.abs() * 0.055);
+                let leaf = (y as f32) < height as f32 * (0.12 + canopy.abs() * 0.055);
                 let color = if leaf { [8, 35, 35] } else { mix([3, 17, 26], [5, 37, 37], depth * 0.75) };
                 frame[y][x] = Some(Cell { character: if leaf && hash(x as i32, y as i32) % 5 == 0 { '*' } else { ' ' }, color });
             }

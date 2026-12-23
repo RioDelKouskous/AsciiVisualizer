@@ -2,7 +2,7 @@ name: Windows build verification
 
 on:
   push:
-    branches: [master]
+    branches: [master, feature/nexus-atmosphere-deluxe]
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
@@ -10,7 +10,7 @@ on:
       - "src/**"
       - ".github/workflows/windows-build-verification.yml"
   pull_request:
-    branches: [master]
+    branches: [master, feature/carmine-eye-gpu]
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
@@ -37,5 +37,5 @@ jobs:
       - name: Check all targets
         run: cargo check --all-targets --target x86_64-pc-windows-msvc
 
-      - name: Validate Carmine Eye WGSL shaders
-        run: cargo test --lib --target x86_64-pc-windows-msvc carmine_eye_wgsl_shaders_validate
+      - name: Validate GPU WGSL shaders
+        run: cargo test --lib --target x86_64-pc-windows-msvc wgsl_shaders_validate

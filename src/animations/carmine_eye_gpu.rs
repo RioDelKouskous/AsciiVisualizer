@@ -126,6 +126,7 @@ impl CarmineEyeGpu {
         target_format: wgpu::TextureFormat,
         cell_width_points: f32,
         cell_height_points: f32,
+        color_scale: f32,
     ) -> bool {
         let Some(frame) = self.frame else {
             return false;
@@ -142,6 +143,7 @@ impl CarmineEyeGpu {
             iris_bytes: Arc::clone(&self.iris_bytes),
             cell_width_points,
             cell_height_points,
+            color_scale: color_scale.clamp(0.65, 1.35),
             frame,
         };
 
@@ -161,6 +163,7 @@ struct CarmineEyeCallback {
     iris_bytes: Arc<[u8]>,
     cell_width_points: f32,
     cell_height_points: f32,
+    color_scale: f32,
     frame: GpuFrame,
 }
 
@@ -199,7 +202,7 @@ impl egui_wgpu::CallbackTrait for CarmineEyeCallback {
         );
 
         let pixels_per_point = screen_descriptor.pixels_per_point;
-        let mut draw_uniform = Vec::with_capacity(32);
+        let mut draw_uniform = Vec::with_capacity(48);
         for value in [
             self.rect.width() * pixels_per_point,
             self.rect.height() * pixels_per_point,
@@ -209,6 +212,9 @@ impl egui_wgpu::CallbackTrait for CarmineEyeCallback {
             draw_uniform.extend_from_slice(&value.to_ne_bytes());
         }
         for value in [self.width as u32, self.height as u32, 0, 0] {
+            draw_uniform.extend_from_slice(&value.to_ne_bytes());
+        }
+        for value in [self.color_scale, 0.0, 0.0, 0.0] {
             draw_uniform.extend_from_slice(&value.to_ne_bytes());
         }
         queue.write_buffer(&resources.draw_params_buffer, 0, &draw_uniform);
@@ -364,7 +370,7 @@ impl CarmineEyeRenderResources {
         });
         let draw_params_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Carmine Eye glyph draw uniforms"),
-            size: 32,
+            size: 48,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });

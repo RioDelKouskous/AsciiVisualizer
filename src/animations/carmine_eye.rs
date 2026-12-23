@@ -865,11 +865,25 @@ impl Animation for CarmineEye {
         frame: &mut Frame,
         render_state: &eframe::egui_wgpu::RenderState,
     ) -> bool {
-        let _ = frame;
         let _ = render_state;
+
+        // The direct GPU path intentionally does not populate CPU-side cells.
+        // Keep a correctly sized empty frame so Player does not mistake that
+        // for a resize and rebuild the static eye geometry on every repaint.
+        let frame_size_changed = frame.len() != self.height
+            || frame.first().map_or(0, |row| row.len()) != self.width;
+        let gpu_is_new = self.gpu.is_none();
+        if frame_size_changed || gpu_is_new {
+            frame.resize_with(self.height, Vec::new);
+            for row in frame.iter_mut() {
+                row.resize_with(self.width, || None);
+                row.fill(None);
+            }
+        }
+
         let (aspect, eye_scale, params) = self.advance_state(delta);
 
-        if self.gpu.is_none() {
+        if gpu_is_new {
             self.gpu = Some(CarmineEyeGpu::new(&self.texture));
         }
         let geometry_key = self.geometry_cache_key.expect("geometry cache was rebuilt");

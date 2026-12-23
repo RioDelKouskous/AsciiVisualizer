@@ -17,6 +17,7 @@ pub struct Interaction {
     pub primary_down: bool,
     pub primary_pressed: bool,
     pub secondary_pressed: bool,
+    pub secondary_down: bool,
 }
 
 // A soft graphical glow, independent from the ASCII characters.

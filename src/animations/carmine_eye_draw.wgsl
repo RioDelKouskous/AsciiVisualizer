@@ -1,6 +1,7 @@
 struct DrawParams {
     layout: vec4<f32>,
     grid: vec4<u32>,
+    color: vec4<f32>,
 };
 
 struct CellBuffer {
@@ -71,5 +72,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     if coverage < 0.5 {
         discard;
     }
-    return vec4<f32>(input.color, coverage);
+
+    let srgb = clamp(input.color * draw.color.x, vec3<f32>(0.0), vec3<f32>(1.0));
+    let linear = select(
+        srgb / 12.92,
+        pow((srgb + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4)),
+        srgb > vec3<f32>(0.04045)
+    );
+    return vec4<f32>(linear, coverage);
 }

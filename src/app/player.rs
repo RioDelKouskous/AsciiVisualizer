@@ -36,7 +36,7 @@ pub fn show(
 
     if width != frame.first().map_or(0, |row| row.len()) || height != frame.len() {
         animation.resize(width, height);
-        *frame = animation.update(0.0);
+        animation.update_into(0.0, frame);
     }
 
     // Capture input over the animation viewport without drawing a cursor or
@@ -91,13 +91,13 @@ pub fn show(
         // simulation passes catching up on frames the user never saw.
         if *accumulator >= frame_time {
             let update_delta = (*accumulator).min(0.05);
-            *frame = animation.update(update_delta);
+            animation.update_into(update_delta, frame);
             *accumulator = 0.0;
         }
     } else {
         let mut steps = 0;
         while *accumulator >= frame_time && steps < 8 {
-            *frame = animation.update(frame_time);
+            animation.update_into(frame_time, frame);
             *accumulator -= frame_time;
             steps += 1;
         }

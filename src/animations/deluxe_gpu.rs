@@ -77,7 +77,7 @@ impl egui_wgpu::CallbackTrait for DeluxeCallback {
             .get::<DeluxeResources>()
             .is_none_or(|resources| resources.target_format != self.target_format);
         if recreate {
-            callback_resources.insert(DeluxeResources::new(device, self.target_format));
+            callback_resources.insert(DeluxeResources::new(device, queue, self.target_format));
         }
         let Some(resources) = callback_resources.get_mut::<DeluxeResources>() else {
             return Vec::new();
@@ -161,7 +161,7 @@ struct DeluxeResources {
 }
 
 impl DeluxeResources {
-    fn new(device: &wgpu::Device, target_format: wgpu::TextureFormat) -> Self {
+    fn new(device: &wgpu::Device, queue: &wgpu::Queue, target_format: wgpu::TextureFormat) -> Self {
         let compute_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("NEXUS Deluxe scene compute shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("deluxe_scene.wgsl").into()),

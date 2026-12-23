@@ -2365,38 +2365,33 @@ fn paint_environment_plus_transition(
     }
     ctx.request_repaint();
 
-    let phase = if progress < 0.5 {
+    let raw_phase = if progress < 0.5 {
         progress * 2.0
     } else {
         (progress - 0.5) * 2.0
     };
+    let phase = raw_phase * raw_phase * (3.0 - 2.0 * raw_phase);
     let boundary_x = if to_deluxe {
-        screen.left() + screen.width() * phase
-    } else {
+        if progress < 0.5 {
+            screen.left() + screen.width() * phase
+        } else {
+            screen.right() - screen.width() * phase
+        }
+    } else if progress < 0.5 {
         screen.right() - screen.width() * phase
+    } else {
+        screen.left() + screen.width() * phase
     };
 
     let covered = if to_deluxe {
-        if progress < 0.5 {
-            egui::Rect::from_min_max(
-                screen.min,
-                egui::pos2(boundary_x, screen.bottom()),
-            )
-        } else {
-            egui::Rect::from_min_max(
-                egui::pos2(boundary_x, screen.top()),
-                screen.max,
-            )
-        }
-    } else if progress < 0.5 {
-        egui::Rect::from_min_max(
-            egui::pos2(boundary_x, screen.top()),
-            screen.max,
-        )
-    } else {
         egui::Rect::from_min_max(
             screen.min,
             egui::pos2(boundary_x, screen.bottom()),
+        )
+    } else {
+        egui::Rect::from_min_max(
+            egui::pos2(boundary_x, screen.top()),
+            screen.max,
         )
     };
 

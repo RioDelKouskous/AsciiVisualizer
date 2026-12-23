@@ -3450,6 +3450,12 @@ fn environment_key(kind: AnimationKind) -> &'static str {
         AnimationKind::DeadChannel => "dead_channel",
         AnimationKind::Flood => "flood",
         AnimationKind::CarmineEye => "carmine_eye",
+        AnimationKind::Rainline => "rainline",
+        AnimationKind::SunkenCathedral => "sunken_cathedral",
+        AnimationKind::Emberfall => "emberfall",
+        AnimationKind::BiolumeGrove => "biolume_grove",
+        AnimationKind::LiminalArchive => "liminal_archive",
+        AnimationKind::MilkyWay => "milky_way",
     }
 }
 
@@ -3486,6 +3492,12 @@ fn palette_for(kind: AnimationKind) -> CardPalette {
         AnimationKind::DeadChannel => CardPalette { start: [24, 31, 44], middle: [91, 76, 83], end: [195, 91, 94] },
         AnimationKind::Flood => CardPalette { start: [9, 29, 22], middle: [56, 117, 48], end: [156, 207, 93] },
         AnimationKind::CarmineEye => CardPalette { start: [31, 2, 8], middle: [148, 14, 30], end: [255, 104, 67] },
+        AnimationKind::Rainline => CardPalette { start: [8, 24, 43], middle: [28, 102, 143], end: [134, 218, 237] },
+        AnimationKind::SunkenCathedral => CardPalette { start: [5, 28, 50], middle: [19, 110, 132], end: [124, 220, 207] },
+        AnimationKind::Emberfall => CardPalette { start: [43, 13, 17], middle: [169, 47, 21], end: [255, 187, 83] },
+        AnimationKind::BiolumeGrove => CardPalette { start: [7, 37, 37], middle: [36, 144, 117], end: [192, 160, 255] },
+        AnimationKind::LiminalArchive => CardPalette { start: [36, 32, 18], middle: [132, 108, 57], end: [255, 224, 142] },
+        AnimationKind::MilkyWay => CardPalette { start: [13, 18, 60], middle: [103, 76, 182], end: [170, 223, 255] },
     }
 }
 
@@ -4044,6 +4056,85 @@ fn paint_environment_icon(
             }
             icon_dot(painter, center, -9.0, -11.0 + pulse * 1.2, 1.0, scale, accent);
             icon_dot(painter, center, 9.0, -12.0 - pulse * 0.8, 1.0, scale, main);
+        }
+        AnimationKind::Rainline => {
+            // Neon skyline under a quick diagonal curtain of rain.
+            for (x, top, bottom) in [(-9.0_f32, -2.0_f32, 10.0_f32), (-3.0, -8.0, 10.0), (4.0, -4.0, 10.0), (10.0, -1.0, 10.0)] {
+                icon_polyline(painter, center, &[(x - 2.0, bottom), (x - 2.0, top), (x + 2.0, top), (x + 2.0, bottom)], scale, thin);
+                icon_polyline(painter, center, &[(x - 1.0, top + 5.0), (x + 1.0, top + 5.0)], scale, stroke);
+            }
+            for i in 0..7 {
+                let x = -11.0 + i as f32 * 3.5;
+                let y = -11.0 + ((i as f32 * 2.7 + time * 2.0).sin() + 1.0) * 2.0;
+                icon_polyline(painter, center, &[(x + 1.0, y), (x - 1.5, y + 4.0)], scale, thin);
+            }
+        }
+        AnimationKind::SunkenCathedral => {
+            // Three pointed arches and a small altar light.
+            for radius in [6.0_f32, 10.0, 13.0] {
+                let mut arch = Vec::with_capacity(19);
+                for i in 0..19 {
+                    let t = i as f32 / 18.0;
+                    let x = -radius + t * radius * 2.0;
+                    let y = 10.0 - (1.0 - (x / radius).powi(2)).sqrt() * (radius * 1.25);
+                    arch.push((x, y));
+                }
+                icon_polyline(painter, center, &arch, scale, if radius == 10.0 { bold } else { thin });
+                icon_polyline(painter, center, &[(-radius, 10.0), (-radius, -2.0)], scale, stroke);
+                icon_polyline(painter, center, &[(radius, 10.0), (radius, -2.0)], scale, stroke);
+            }
+            icon_dot(painter, center, 0.0, 0.0, 2.0 + pulse, scale, accent);
+        }
+        AnimationKind::Emberfall => {
+            // A broken volcanic ridge with a molten river splitting the rock.
+            icon_polyline(painter, center, &[(-13.0, 9.0), (-8.0, -2.0), (-4.0, 3.0), (0.0, -11.0), (4.0, 2.0), (8.0, -3.0), (13.0, 9.0)], scale, bold);
+            icon_polyline(painter, center, &[(-2.0, -4.0), (1.0, 2.0), (-1.0, 7.0), (3.0, 12.0)], scale, stroke);
+            icon_polyline(painter, center, &[(4.0, 4.0), (2.0, 8.0), (5.0, 12.0)], scale, thin);
+            for i in 0..5 {
+                let x = -8.0 + i as f32 * 4.0;
+                icon_dot(painter, center, x, -11.0 + (time * 1.8 + i as f32).sin() * 1.8, 0.8, scale, accent);
+            }
+        }
+        AnimationKind::BiolumeGrove => {
+            // A branching tree, with three floating spores.
+            icon_polyline(painter, center, &[(0.0, 12.0), (0.0, -10.0), (-3.0, -4.0), (-8.0, -8.0)], scale, bold);
+            icon_polyline(painter, center, &[(0.0, -2.0), (5.0, -9.0), (10.0, -10.0)], scale, stroke);
+            icon_polyline(painter, center, &[(-3.0, 3.0), (-9.0, 1.0), (-12.0, -2.0)], scale, thin);
+            icon_circle(painter, center, -8.0, -8.0, 3.2, scale, thin);
+            icon_circle(painter, center, 8.0, -10.0, 3.6, scale, stroke);
+            icon_dot(painter, center, 7.0, 0.0, 1.0 + pulse, scale, accent);
+            icon_dot(painter, center, -9.0, -3.0, 1.0, scale, main);
+            icon_dot(painter, center, 11.0, 5.0, 0.9, scale, accent);
+        }
+        AnimationKind::LiminalArchive => {
+            // A doorway shrinking toward a far-off vanishing point.
+            icon_polyline(painter, center, &[(-13.0, 12.0), (-5.0, -11.0), (5.0, -11.0), (13.0, 12.0)], scale, bold);
+            icon_polyline(painter, center, &[(-9.0, 12.0), (-3.0, -7.0), (3.0, -7.0), (9.0, 12.0)], scale, stroke);
+            icon_polyline(painter, center, &[(-13.0, 5.0), (13.0, 5.0)], scale, thin);
+            icon_polyline(painter, center, &[(-11.0, 9.0), (11.0, 9.0)], scale, thin);
+            icon_rect(painter, center, 0.0, -2.0, 4.0, 9.0, scale, 0.5, stroke);
+            icon_dot(painter, center, 1.0, -2.0, 1.0, scale, accent);
+        }
+        AnimationKind::MilkyWay => {
+            // Spiral galaxy, tilted in perspective, with a bright central bulge.
+            for arm in 0..3 {
+                let mut points = Vec::with_capacity(33);
+                for step in 0..33 {
+                    let t = step as f32 / 32.0;
+                    let radius = 1.0 + t * 11.0;
+                    let angle = t * std::f32::consts::TAU * 1.05
+                        + arm as f32 * std::f32::consts::TAU / 3.0
+                        + time * 0.055;
+                    points.push((angle.cos() * radius, angle.sin() * radius * 0.46));
+                }
+                icon_polyline(painter, center, &points, scale, if arm == 0 { bold } else { stroke });
+            }
+            icon_circle(painter, center, 0.0, 0.0, 3.2, scale, bold);
+            icon_dot(painter, center, 0.0, 0.0, 1.8, scale, main);
+            for i in 0..5 {
+                let a = time * 0.1 + i as f32 * std::f32::consts::TAU / 5.0;
+                icon_dot(painter, center, a.cos() * 12.0, a.sin() * 5.0, 0.8, scale, accent);
+            }
         }
         AnimationKind::CarmineEye => {
             // Fine almond outline, radial iris and a dark central pupil.

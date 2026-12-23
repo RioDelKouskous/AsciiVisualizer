@@ -2,11 +2,14 @@ use super::{EyeCellGeometry, EyeFrameParams, IrisTexture};
 use crate::engine::{Cell, Frame};
 use eframe::egui_wgpu::{self, wgpu};
 use wgpu::util::DeviceExt;
-use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::{
+    mpsc::{self, Receiver, TryRecvError},
+    Mutex,
+};
 
 struct ReadbackSlot {
     buffer: wgpu::Buffer,
-    receiver: Option<Receiver<Result<(), wgpu::BufferAsyncError>>>,
+    receiver: Option<Mutex<Receiver<Result<(), wgpu::BufferAsyncError>>>>,
     sequence: u64,
 }
 
@@ -161,7 +164,12 @@ impl CarmineEyeGpu {
         let mut ready = Vec::<(u64, usize)>::new();
 
         for (index, slot) in self.staging.iter_mut().enumerate() {
-            let result = slot.receiver.as_ref().map(|receiver| receiver.try_recv());
+            let result = slot.receiver.as_ref().map(|receiver| {
+                match receiver.lock() {
+                    Ok(receiver) => receiver.try_recv(),
+                    Err(_) => Err(TryRecvError::Disconnected),
+                }
+            });
             match result {
                 Some(Ok(Ok(()))) => ready.push((slot.sequence, index)),
                 Some(Ok(Err(_))) | Some(Err(TryRecvError::Disconnected)) => {
@@ -271,7 +279,7 @@ impl CarmineEyeGpu {
         let (sender, receiver) = mpsc::channel();
         slot.sequence = self.sequence;
         self.sequence = self.sequence.wrapping_add(1);
-        slot.receiver = Some(receiver);
+        slot.receiver = Some(Mutex::new(receiver));
         slot.buffer.slice(..).map_async(wgpu::MapMode::Read, move |result| {
             let _ = sender.send(result);
         });

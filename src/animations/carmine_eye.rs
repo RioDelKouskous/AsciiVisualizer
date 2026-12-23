@@ -133,7 +133,7 @@ impl CarmineEye {
                 + 0.12 * (nx * 71.0 + ny * 49.0 + 1.8).sin())
                 .clamp(0.0, 1.0);
             let iris_radius = 0.355;
-            let pupil_radius = 0.142 + self.dilation * 0.105 - self.slit * 0.018;
+            let pupil_radius = 0.151 + self.dilation * 0.112 - self.slit * 0.020;
             let round_pupil = 1.0 - Self::smoothstep(pupil_radius - 0.012, pupil_radius + 0.012, radius);
 
             let slit_distance = ((dx / 0.043).powi(2) + (dy / 0.235).powi(2)).sqrt();
@@ -165,9 +165,9 @@ impl CarmineEye {
                 let brightness = (texture + inner_heat * 0.16).clamp(0.0, 1.0) * edge;
 
                 let iris_color = [
-                    (78.0 + brightness * 177.0 + inner_heat * 25.0).clamp(0.0, 255.0) as u8,
-                    (2.0 + brightness * 62.0 + rings * 18.0).clamp(0.0, 125.0) as u8,
-                    (5.0 + brightness * 30.0).clamp(0.0, 70.0) as u8,
+                    (62.0 + brightness * 159.0 + inner_heat * 26.0).clamp(0.0, 247.0) as u8,
+                    (2.0 + brightness * 47.0 + rings * 15.0).clamp(0.0, 92.0) as u8,
+                    (4.0 + brightness * 25.0).clamp(0.0, 52.0) as u8,
                 ];
                 let limbal = [49, 0, 7];
                 let iris_color = Self::mix(iris_color, limbal, outer_limbal * 0.88);
@@ -199,13 +199,13 @@ impl CarmineEye {
             let mottling = (cloud * 0.58 + grain * 0.42).clamp(0.0, 1.0);
             let warmth = (0.30 + mottling * 0.55 + sclera_veins * 0.16).clamp(0.0, 1.0);
             let mut color = [
-                (111.0 + warmth * 143.0).clamp(0.0, 255.0) as u8,
-                (3.0 + warmth * 67.0 + capillary * 43.0).clamp(0.0, 135.0) as u8,
-                (5.0 + warmth * 30.0 + capillary * 12.0).clamp(0.0, 80.0) as u8,
+                (145.0 + warmth * 110.0).clamp(0.0, 255.0) as u8,
+                (8.0 + warmth * 82.0 + capillary * 48.0).clamp(0.0, 150.0) as u8,
+                (10.0 + warmth * 38.0 + capillary * 18.0).clamp(0.0, 88.0) as u8,
             ];
             let wet_highlight = (1.0 - Self::smoothstep(0.94, 1.02, grain))
                 * (1.0 - Self::smoothstep(0.83, 1.03, radius));
-            color = Self::mix(color, [255, 126, 67], wet_highlight * 0.42);
+            color = Self::mix(color, [255, 174, 126], wet_highlight * 0.52);
             color = Self::mix(color, [67, 0, 9], sclera_veins * 0.62);
             let luminance = (color[0] as f32 * 0.72 + color[1] as f32 * 0.20 + color[2] as f32 * 0.08) / 255.0;
             let glyph = if capillary > 0.78 { '/' } else { Self::ramp(luminance * (0.78 + grain * 0.28), x % 2) };
@@ -219,12 +219,12 @@ impl CarmineEye {
         let lid_distance = upper_distance.min(lower_distance);
         if ax < 1.10 && lid_distance < 0.105 {
             let upper_lid = upper_distance <= lower_distance;
-            let line = 1.0 - Self::smoothstep(0.012, 0.082, lid_distance);
+            let line = 1.0 - Self::smoothstep(0.010, 0.095, lid_distance);
             let ember = (0.5 + 0.5 * (nx * 68.0 + self.time * 0.08).sin()).powf(5.0);
             let color = if line > 0.72 {
-                [255, (30.0 + ember * 42.0) as u8, 23]
+                [255, (42.0 + ember * 48.0) as u8, 29]
             } else {
-                [105, 2, 12]
+                [78, 1, 10]
             };
             let lash_wave = (nx * 117.0 + (nx * 21.0).sin() * 2.0).sin().abs();
             let lash = upper_lid && ny < upper - 0.018 && ny > upper - 0.11 && lash_wave > 0.64;

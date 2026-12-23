@@ -523,7 +523,7 @@ impl CarmineEyeRenderResources {
         if dimensions_changed {
             self.output_buffer = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("Carmine Eye GPU character buffer"),
-                size: (width * height * 16).max(16) as u64,
+                size: (width * height * 4).max(4) as u64,
                 usage: wgpu::BufferUsages::STORAGE,
                 mapped_at_creation: false,
             });

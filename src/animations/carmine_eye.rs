@@ -1,29 +1,146 @@
-//! CARMINE EYE — a high-density procedural ASCII environment.
+//! CARMINE EYE — dense, real-time procedural ASCII eye.
 //!
-//! Visual inspiration: excepterr/asciieye (MIT). This NEXUS implementation is
-//! written for the existing cell renderer and interaction model; it does not
-//! transplant the reference project's renderer or simulation code.
+//! The spherical eye projection, aspect-aware grid mapping and parts of the
+//! procedural iris/skin shading are adapted from excepterr/asciieye (MIT).
+//! This NEXUS implementation is integrated with the native Animation renderer
+//! and has its own carmine palette, eyelid treatment and mouse interactions.
+//! See licenses/ASCIIEYE-MIT.txt for the original MIT notice.
 
 use crate::engine::{Animation, Cell, Frame, Glow, Interaction};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum PupilMode {
-    Natural,
-    Slit,
-    Dilated,
+const TEXTURE_SIZE: usize = 256;
+const EYE_APERTURE: f32 = 1.46;
+const SPHERE_RADIUS: f32 = 1.42;
+const ASCII_RAMP: &[char] = &[
+    ' ', '.', ',', ':', ';', '!', '|', '/', '\\', '~', '-', '=', '+', '*',
+    'x', 'o', 'X', '%', '#', '@',
+];
+
+#[inline]
+fn smoothstep(edge_a: f32, edge_b: f32, value: f32) -> f32 {
+    let span = edge_b - edge_a;
+    if span.abs() < 0.00001 {
+        return if value >= edge_b { 1.0 } else { 0.0 };
+    }
+    let t = ((value - edge_a) / span).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+#[inline]
+fn hash_noise(x: f32, y: f32, seed: f32) -> f32 {
+    let n = (x * 2.3 + y * 3.1 + seed).sin() * 0.45
+        + (x * 5.7 - y * 4.9 + seed * 1.6).cos() * 0.30
+        + (x * 13.1 + y * 11.7 - seed * 2.1).sin() * 0.15
+        + (x * 27.3 - y * 23.9 + seed * 0.7).cos() * 0.10;
+    0.5 + 0.5 * n
+}
+
+#[inline]
+fn cell_noise(x: usize, y: usize) -> f32 {
+    let mut value = (x as u32).wrapping_mul(374_761_393)
+        .wrapping_add((y as u32).wrapping_mul(668_265_263));
+    value = (value ^ (value >> 13)).wrapping_mul(1_274_126_177);
+    value ^= value >> 16;
+    value as f32 / u32::MAX as f32
+}
+
+#[inline]
+fn mix_color(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+    let t = t.clamp(0.0, 1.0);
+    [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+    ]
+}
+
+struct IrisTexture {
+    size: usize,
+    rgb: Vec<[f32; 3]>,
+}
+
+impl IrisTexture {
+    fn procedural(size: usize) -> Self {
+        let mut rgb = vec![[0.0; 3]; size * size];
+        let inv = (size - 1).max(1) as f32;
+
+        for y in 0..size {
+            let v = y as f32 / inv;
+            for x in 0..size {
+                let u = x as f32 / inv;
+                let du = u - 0.5;
+                let dv = v - 0.5;
+                let radius = (du * du + dv * dv).sqrt();
+                let angle = dv.atan2(du);
+
+                let n1 = hash_noise(u * 6.5, v * 6.5, 1.3);
+                let n2 = hash_noise(u * 14.0, v * 14.0, 3.7);
+                let n3 = hash_noise(u * 29.0, v * 29.0, 7.1);
+                let fbm = 0.52 * n1 + 0.32 * n2 + 0.16 * n3;
+                let rays = 0.48 * (angle * 8.0 + n1 * 1.4).sin().abs().powi(3)
+                    + 0.36 * (angle * 15.0 - radius * 18.0).cos().abs().powi(4)
+                    + 0.28 * (angle * 27.0 + (radius * 22.0).sin() * 1.8)
+                        .sin()
+                        .abs()
+                        .powi(2);
+                let iris_value = (0.28 + 0.52 * fbm + 0.42 * rays
+                    - 0.38 * (-((radius - 0.17).powi(2)) / 0.008).exp())
+                    .clamp(0.0, 1.0);
+                let iris = [
+                    (0.42 + 0.58 * iris_value).clamp(0.0, 1.0),
+                    ((iris_value - 0.24) * 1.05).clamp(0.0, 1.0),
+                    ((iris_value - 0.22) * 1.08).clamp(0.0, 1.0),
+                ];
+
+                let cheek = (-(((u - 0.26).powi(2)) / 0.08
+                    + ((v - 0.78).powi(2)) / 0.06))
+                    .exp()
+                    * 0.42;
+                let brow = (-(((u - 0.72).powi(2)) / 0.10
+                    + ((v - 0.22).powi(2)) / 0.05))
+                    .exp()
+                    * 0.24;
+                let skin_value = (fbm * 0.88 + cheek + brow - 0.16).clamp(0.0, 1.0);
+                let skin = [
+                    (skin_value * 1.12).clamp(0.0, 1.0),
+                    ((skin_value - 0.28) * 1.25).clamp(0.0, 1.0),
+                    ((skin_value - 0.26) * 1.25).clamp(0.0, 1.0),
+                ];
+                let iris_mask = smoothstep(0.38, 0.30, radius);
+                rgb[y * size + x] = [
+                    iris[0] * iris_mask + skin[0] * (1.0 - iris_mask),
+                    iris[1] * iris_mask + skin[1] * (1.0 - iris_mask),
+                    iris[2] * iris_mask + skin[2] * (1.0 - iris_mask),
+                ];
+            }
+        }
+
+        Self { size, rgb }
+    }
+
+    #[inline]
+    fn sample(&self, u: f32, v: f32) -> [f32; 3] {
+        let max = (self.size - 1) as i32;
+        let x = ((u * max as f32) as i32).clamp(0, max) as usize;
+        let y = ((v * max as f32) as i32).clamp(0, max) as usize;
+        self.rgb[y * self.size + x]
+    }
 }
 
 pub struct CarmineEye {
     width: usize,
     height: usize,
+    cell_aspect: f32,
     time: f32,
     gaze: [f32; 2],
-    gaze_velocity: [f32; 2],
     gaze_target: [f32; 2],
+    gaze_velocity: [f32; 2],
     primary_down: bool,
     secondary_down: bool,
     slit: f32,
     dilation: f32,
+    lid_open: f32,
+    texture: IrisTexture,
     glows: Vec<Glow>,
 }
 
@@ -32,226 +149,377 @@ impl CarmineEye {
         Self {
             width: 120,
             height: 48,
+            cell_aspect: 0.56,
             time: 0.0,
             gaze: [0.0, 0.0],
-            gaze_velocity: [0.0, 0.0],
             gaze_target: [0.0, 0.0],
+            gaze_velocity: [0.0, 0.0],
             primary_down: false,
             secondary_down: false,
             slit: 0.0,
             dilation: 0.0,
+            lid_open: 0.76,
+            texture: IrisTexture::procedural(TEXTURE_SIZE),
             glows: Vec::with_capacity(4),
         }
     }
 
-    fn smoothstep(a: f32, b: f32, value: f32) -> f32 {
-        let difference = b - a;
-        if difference.abs() < 0.0001 {
-            return if value >= b { 1.0 } else { 0.0 };
-        }
-        let t = ((value - a) / difference).clamp(0.0, 1.0);
-        t * t * (3.0 - 2.0 * t)
-    }
+    fn shade_cell(&self, x: usize, y: usize, ax: f32, ay: f32) -> Option<Cell> {
+        // The small rotation gives the eye a natural, asymmetric resting pose.
+        let tx = ax * 0.97 + ay * 0.20;
+        let ty = -ax * 0.20 + ay * 0.97;
+        let abs_x = tx.abs();
 
-    fn hash(x: i32, y: i32) -> f32 {
-        let mut value = (x as u32).wrapping_mul(374_761_393)
-            .wrapping_add((y as u32).wrapping_mul(668_265_263));
-        value = (value ^ (value >> 13)).wrapping_mul(1_274_126_177);
-        value ^= value >> 16;
-        value as f32 / u32::MAX as f32
-    }
+        let aperture_q = (1.0 - (tx / EYE_APERTURE).powi(2)).clamp(0.0, 1.0);
+        let aperture_arch = aperture_q.sqrt() * aperture_q.sqrt().sqrt();
+        let lid_shift = self.gaze[1] * 0.32;
+        let upper_lid = -self.lid_open * 0.92 * aperture_arch + lid_shift * 0.62;
+        let lower_lid = self.lid_open * 0.80 * aperture_arch + lid_shift * 0.34;
+        let inside_eye = ty > upper_lid && ty < lower_lid && abs_x < EYE_APERTURE;
 
-    fn ramp(value: f32, variant: usize) -> char {
-        const DENSE: [char; 11] = ['.', ',', ':', ';', '+', '*', 'x', 'o', '%', '#', '@'];
-        const FIBRE: [char; 11] = [' ', '.', ':', '-', '=', '+', '*', 'x', '%', '#', '@'];
-        let index = (value.clamp(0.0, 1.0) * 10.0).round() as usize;
-        if variant % 2 == 0 { DENSE[index] } else { FIBRE[index] }
-    }
+        let noise = cell_noise(x, y);
+        let color: [f32; 3];
 
-    fn put(frame: &mut Frame, x: usize, y: usize, character: char, color: [u8; 3]) {
-        if let Some(row) = frame.get_mut(y) {
-            if let Some(cell) = row.get_mut(x) {
-                *cell = Some(Cell { character, color });
+        if inside_eye {
+            // Rotate the front hemisphere of the eyeball instead of translating
+            // a flat iris. The pupil therefore follows the gaze with perspective.
+            let sphere_radius = SPHERE_RADIUS;
+            let radius_sq = ax * ax + ay * ay;
+            let nz = (sphere_radius * sphere_radius - radius_sq)
+                .max(0.0)
+                .sqrt()
+                / sphere_radius;
+            let nx = ax / sphere_radius;
+            let ny = ay / sphere_radius;
+
+            let cy = (-self.gaze[0]).cos();
+            let sy = (-self.gaze[0]).sin();
+            let cp = self.gaze[1].cos();
+            let sp = self.gaze[1].sin();
+            let x1 = nx * cy + nz * sy;
+            let z1 = -nx * sy + nz * cy;
+            let y2 = ny * cp - z1 * sp;
+            let z2 = ny * sp + z1 * cp;
+
+            let projection = 0.54 / (z2 + 0.50).max(0.35);
+            let u = 0.50 + x1 * projection;
+            let v = 0.50 + y2 * projection;
+            let du = u - 0.50;
+            let dv = v - 0.50;
+            let radius = (du * du + dv * dv).sqrt();
+            let angle = dv.atan2(du);
+
+            let iris_outer = 0.34;
+            let pupil_radius = 0.135 * (1.0 + self.dilation * 0.78);
+            let round_pupil =
+                1.0 - smoothstep(pupil_radius - 0.012, pupil_radius + 0.012, radius);
+            let slit_distance =
+                ((du / 0.043).powi(2) + (dv / 0.235).powi(2)).sqrt();
+            let slit_pupil = 1.0 - smoothstep(0.82, 1.04, slit_distance);
+            let pupil = (round_pupil * (1.0 - self.slit) + slit_pupil * self.slit)
+                .clamp(0.0, 1.0);
+
+            let tex_radius = if radius < iris_outer {
+                let warp = smoothstep(iris_outer, 0.06, radius);
+                radius * (1.0 + warp * ((1.0 / (1.0 + self.dilation * 0.78)) - 1.0) * 0.52)
+            } else {
+                radius
+            };
+            let tex = self.texture.sample(
+                0.50 + angle.cos() * tex_radius,
+                0.50 + angle.sin() * tex_radius,
+            );
+            let tex_luma = 0.30 * tex[0] + 0.59 * tex[1] + 0.11 * tex[2];
+
+            let in_pupil = pupil > 0.50;
+            let in_sclera = radius >= iris_outer;
+
+            let veins = (angle * 14.0 + (radius * 22.0).sin() * 2.2)
+                .sin()
+                .abs()
+                .powi(9)
+                * smoothstep(iris_outer, iris_outer + 0.20, radius);
+            let speckle = hash_noise(u * 22.0, v * 22.0, 3.1);
+            let scratch = (v * 95.0 + (u * 12.0).cos()).sin().abs() > 0.96
+                && speckle > 0.62;
+            let surface_shade =
+                (0.97 - (radius - iris_outer) * 1.15 - 0.18 * (1.0 - nz))
+                    .clamp(0.22, 1.0);
+
+            let mut eye_color = if in_sclera {
+                let vein_strength = (veins * 0.92).clamp(0.0, 1.0);
+                let mottling = (0.62 * speckle + 0.38 * tex_luma).clamp(0.0, 1.0);
+                let sclera_light = (0.72 + mottling * 0.28) * surface_shade;
+                let base = [
+                    sclera_light * 0.98,
+                    sclera_light * (0.20 + mottling * 0.13),
+                    sclera_light * (0.075 + mottling * 0.07),
+                ];
+                let vein_color = [0.24, 0.008, 0.025];
+                let mut sclera = mix_color(base, vein_color, vein_strength * 0.76);
+                if speckle > 0.87 || scratch {
+                    sclera = mix_color(sclera, [0.025, 0.001, 0.006], 0.75);
+                }
+                sclera
+            } else if in_pupil {
+                [0.006, 0.001, 0.004]
+            } else {
+                let rotated_angle = angle + 0.08;
+                let radial = radius;
+                let fibre_noise = hash_noise(u * 9.0, v * 9.0, 5.3);
+                let rays = (rotated_angle * 61.0
+                    + (rotated_angle * 7.0).sin() * 2.1
+                    + radial * 19.0)
+                    .sin()
+                    .abs()
+                    .powf(10.0);
+                let hairline = (rotated_angle * 113.0
+                    + radial * 58.0
+                    + (rotated_angle * 13.0).sin())
+                    .sin()
+                    .abs()
+                    .powf(18.0);
+                let rings = (radial * 102.0
+                    + (rotated_angle * 8.0).sin() * 2.0
+                    + self.time * 0.08)
+                    .sin()
+                    .abs()
+                    .powf(5.0);
+                let radial_fibres =
+                    0.36 + 0.64 * (rotated_angle * 29.0 + radial * 17.0).sin().abs();
+                let inner_heat = 1.0 - smoothstep(0.055, 0.31, radius);
+                let iris_edge = smoothstep(iris_outer, iris_outer - 0.035, radius);
+                let texture_value = (0.14
+                    + rays * 0.58
+                    + hairline * 0.30
+                    + rings * 0.16)
+                    * radial_fibres
+                    * (0.72 + fibre_noise * 0.42);
+                let iris_value =
+                    (texture_value + inner_heat * 0.16).clamp(0.0, 1.0) * iris_edge;
+                let iris_red =
+                    (0.23 + iris_value * 0.72 + inner_heat * 0.06).clamp(0.0, 1.0);
+                let iris_green =
+                    (0.008 + iris_value * 0.19 + rings * 0.035).clamp(0.0, 0.25);
+                let iris_blue = (0.012 + iris_value * 0.08).clamp(0.0, 0.12);
+                let limbal = smoothstep(iris_outer - 0.045, iris_outer, radius);
+                mix_color(
+                    [iris_red, iris_green, iris_blue],
+                    [0.105, 0.002, 0.009],
+                    limbal * 0.88,
+                )
+            };
+
+            // Wet corneal highlights. They move with the eyeball, not the socket.
+            let h1 = ((ax + 0.18 - self.gaze[0] * 0.45).powi(2)
+                + (ay + 0.16 - self.gaze[1] * 0.45).powi(2))
+                / 0.0055;
+            let h2 = ((ax - 0.24 - self.gaze[0] * 0.35).powi(2)
+                + (ay - 0.12 - self.gaze[1] * 0.35).powi(2))
+                / 0.0025;
+            let glint = ((-h1).exp() + 0.85 * (-h2).exp()).clamp(0.0, 1.0);
+            eye_color = mix_color(eye_color, [1.0, 0.77, 0.49], glint * 0.94);
+
+            // The upper lid casts a deep shadow over the sclera and iris.
+            let lid_shadow = smoothstep(0.0, 0.14, ty - upper_lid)
+                * smoothstep(0.0, 0.06, lower_lid - ty);
+            eye_color[0] *= 0.28 + 0.72 * lid_shadow;
+            eye_color[1] *= 0.16 + 0.84 * lid_shadow;
+            eye_color[2] *= 0.16 + 0.84 * lid_shadow;
+
+            let upper_rim = (ty - upper_lid).abs();
+            let lower_rim = (ty - lower_lid).abs();
+            if upper_rim < 0.027 {
+                eye_color = mix_color(eye_color, [0.035, 0.001, 0.006], 0.94);
+            } else if lower_rim < 0.020 {
+                eye_color = mix_color(eye_color, [0.23, 0.008, 0.018], 0.72);
+            }
+            color = eye_color;
+        } else {
+            // Eyebrow and lower lid tissue extend beyond the opening. This is
+            // deliberately a broad organic socket, not a clean almond outline.
+            let outer_q = (1.0 - (tx / 1.72).powi(2)).clamp(0.0, 1.0);
+            let outer_arch = outer_q.sqrt() * outer_q.sqrt().sqrt();
+            let organic_edge = 0.026
+                * ((tx * 31.0 + (ty * 9.0).sin() * 2.0).sin()
+                    + (tx * 67.0 - ty * 23.0).cos() * 0.42);
+            let socket_top = -0.10 - 0.97 * outer_arch + organic_edge;
+            let socket_bottom = 0.055 + 0.82 * outer_arch + organic_edge * 0.7;
+            let inside_socket =
+                abs_x < 1.75 && ty > socket_top && ty < socket_bottom;
+
+            if !inside_socket {
+                // A few detached red flecks disappear into the black void.
+                if abs_x < 1.9 && ty.abs() < 1.25 && noise > 0.996 {
+                    color = [0.38, 0.009, 0.016];
+                } else {
+                    return None;
+                }
+            } else {
+                let n1 = hash_noise(tx * 7.5, ty * 13.0, 1.7);
+                let n2 = hash_noise(tx * 19.0, ty * 27.0, 4.1);
+                let n3 = hash_noise(tx * 41.0, ty * 53.0, 8.2);
+                let cloud = (0.48 * n1 + 0.34 * n2 + 0.18 * n3).clamp(0.0, 1.0);
+
+                let brow_ridge = (-((ty - (upper_lid - 0.20)).powi(2)) / 0.055).exp()
+                    * smoothstep(1.65, 0.42, abs_x);
+                let lower_ridge = (-((ty - (lower_lid + 0.17)).powi(2)) / 0.070).exp()
+                    * smoothstep(1.65, 0.50, abs_x);
+                let left_hotspot = (-(((tx + 0.78).powi(2)) / 0.15
+                    + ((ty + 0.07).powi(2)) / 0.11))
+                    .exp();
+                let right_hotspot = (-(((tx - 0.94).powi(2)) / 0.09
+                    + ((ty - 0.08).powi(2)) / 0.13))
+                    .exp();
+                let fold = (-((ty - (upper_lid - 0.075)).powi(2)) / 0.0035).exp()
+                    * smoothstep(1.58, 0.40, abs_x);
+                let lower_fold = (-((ty - (lower_lid + 0.052)).powi(2)) / 0.0048).exp()
+                    * smoothstep(1.58, 0.45, abs_x);
+
+                let fine_fibres = (tx * 82.0 + (ty * 21.0).sin() * 3.0)
+                    .sin()
+                    .abs()
+                    .powf(13.0);
+                let capillaries = (tx * 47.0 - (ty * 17.0).cos() * 2.0)
+                    .sin()
+                    .abs()
+                    .powf(18.0);
+                let tissue_light = (0.19
+                    + cloud * 0.46
+                    + brow_ridge * 0.20
+                    + lower_ridge * 0.12
+                    + left_hotspot * 0.43
+                    + right_hotspot * 0.19
+                    + fine_fibres * 0.12)
+                    .clamp(0.0, 1.0);
+
+                let dark_base = [0.115, 0.002, 0.010];
+                let warm_base = [
+                    0.28 + tissue_light * 0.70,
+                    0.004 + tissue_light * 0.17,
+                    0.008 + tissue_light * 0.075,
+                ];
+                color = mix_color(dark_base, warm_base, 0.24 + cloud * 0.76);
+                color = mix_color(
+                    color,
+                    [1.0, 0.34, 0.10],
+                    (left_hotspot * 0.72).clamp(0.0, 0.82),
+                );
+                color = mix_color(
+                    color,
+                    [0.23, 0.003, 0.012],
+                    (fold * 0.76).clamp(0.0, 0.82),
+                );
+                color = mix_color(
+                    color,
+                    [0.11, 0.001, 0.008],
+                    (lower_fold * 0.52).clamp(0.0, 0.66),
+                );
+                color = mix_color(
+                    color,
+                    [0.10, 0.001, 0.008],
+                    (capillaries * 0.48).clamp(0.0, 0.70),
+                );
+
+                let edge_distance = (ty - socket_top).min(socket_bottom - ty);
+                let edge_fade = smoothstep(0.0, 0.13, edge_distance);
+                color[0] *= 0.30 + 0.70 * edge_fade;
+                color[1] *= 0.24 + 0.76 * edge_fade;
+                color[2] *= 0.24 + 0.76 * edge_fade;
+
+                // Upper lash roots and irregular lashes break the silhouette.
+                let lash_wave = (tx * 91.0 + (tx * 18.0).sin() * 2.2)
+                    .sin()
+                    .abs();
+                let lash_zone = ty < upper_lid - 0.015
+                    && ty > upper_lid - 0.16
+                    && abs_x < 1.43;
+                if lash_zone && lash_wave > 0.70 && noise > 0.30 {
+                    color = mix_color(color, [0.055, 0.001, 0.006], 0.92);
+                }
             }
         }
+
+        // Two fine creases give the lid edges depth without replacing the tissue.
+        if !inside_eye && abs_x < 1.60 {
+            let upper_crease = (ty - upper_lid + 0.115).abs();
+            let lower_crease = (ty - lower_lid - 0.085).abs();
+            if upper_crease < 0.018 {
+                color = mix_color(color, [0.10, 0.001, 0.006], 0.65);
+            } else if lower_crease < 0.016 {
+                color = mix_color(color, [0.45, 0.012, 0.018], 0.45);
+            }
+        }
+
+        // A faint horizontal phosphor pattern gives the ASCII a little of the
+        // original monitor texture without overwhelming the generated detail.
+        let scanline = if y % 2 == 0 { 0.91 } else { 1.0 };
+        let grain = 0.94 + noise * 0.10;
+        let color = [
+            (color[0] * scanline * grain).clamp(0.0, 1.0),
+            (color[1] * scanline * grain).clamp(0.0, 1.0),
+            (color[2] * scanline * grain).clamp(0.0, 1.0),
+        ];
+
+        let red_weighted_luma =
+            (0.70 * color[0] + 0.22 * color[1] + 0.08 * color[2]).clamp(0.0, 1.0);
+        if red_weighted_luma < 0.055 {
+            return None;
+        }
+
+        let scaled = (red_weighted_luma * (ASCII_RAMP.len() - 1) as f32)
+            .round()
+            .clamp(0.0, (ASCII_RAMP.len() - 1) as f32) as usize;
+        let glyph = ASCII_RAMP[scaled];
+        if glyph == ' ' {
+            return None;
+        }
+
+        Some(Cell {
+            character: glyph,
+            color: [
+                (color[0] * 255.0).round() as u8,
+                (color[1] * 255.0).round() as u8,
+                (color[2] * 255.0).round() as u8,
+            ],
+        })
     }
 
-    fn mix(a: [u8; 3], b: [u8; 3], t: f32) -> [u8; 3] {
-        let t = t.clamp(0.0, 1.0);
-        [
-            (a[0] as f32 + (b[0] as f32 - a[0] as f32) * t) as u8,
-            (a[1] as f32 + (b[1] as f32 - a[1] as f32) * t) as u8,
-            (a[2] as f32 + (b[2] as f32 - a[2] as f32) * t) as u8,
-        ]
-    }
-
-    fn update_glows(&mut self, iris_x: f32, iris_y: f32) {
+    fn update_glows(&mut self, aspect: f32, eye_scale: f32) {
         self.glows.clear();
         let width = self.width as f32;
         let height = self.height as f32;
+
+        let yaw = self.gaze[0];
+        let pitch = self.gaze[1];
+        let forward_z = pitch.cos() * yaw.cos();
+        let iris_offset_x = -yaw.sin() * 0.54 / (forward_z + 0.50).max(0.35);
+        let iris_offset_y = pitch.sin() * 0.54 / (forward_z + 0.50).max(0.35);
+
+        let iris_x = (0.5 + iris_offset_x * eye_scale / aspect.max(0.1) * 0.5) * width;
+        let iris_y = (0.5 - iris_offset_y * eye_scale * 0.5) * height;
+
         self.glows.push(Glow {
             x: width * 0.50,
             y: height * 0.50,
-            radius: height * 0.31,
-            color: [170, 5, 18],
-            intensity: 0.16,
+            radius: height * 0.42,
+            color: [128, 3, 12],
+            intensity: 0.12,
         });
         self.glows.push(Glow {
             x: iris_x,
             y: iris_y,
-            radius: height * 0.135,
-            color: [255, 18, 12],
+            radius: height * 0.115,
+            color: [255, 13, 8],
             intensity: 0.62,
         });
         self.glows.push(Glow {
-            x: iris_x - height * 0.045,
-            y: iris_y - height * 0.065,
+            x: iris_x - height * 0.035,
+            y: iris_y - height * 0.052,
             radius: height * 0.045,
-            color: [255, 105, 50],
-            intensity: 0.38,
+            color: [255, 104, 49],
+            intensity: 0.30,
         });
-    }
-
-    fn draw_cell(&self, frame: &mut Frame, x: usize, y: usize, nx: f32, ny: f32, eye_open: f32, iris_x: f32, iris_y: f32) {
-        let ax = nx.abs();
-        let arch = (1.0 - ax * ax).max(0.0).sqrt();
-        let upper = -0.025 - 0.61 * arch * eye_open;
-        let lower = -0.015 + 0.50 * arch * eye_open;
-        let inside = ax < 1.0 && ny >= upper && ny <= lower;
-
-        let grain = Self::hash(x as i32, y as i32);
-
-        if inside {
-            let dx = nx - iris_x;
-            // Correct for the rectangular shape of terminal/monospace character cells.
-            let dy = (ny - iris_y) * 1.88;
-            let radius = (dx * dx + dy * dy).sqrt();
-            let angle = dy.atan2(dx);
-            let cloud = (0.5
-                + 0.22 * (nx * 19.0 + ny * 11.0 + self.time * 0.12).sin()
-                + 0.16 * (nx * 37.0 - ny * 23.0).cos()
-                + 0.12 * (nx * 71.0 + ny * 49.0 + 1.8).sin())
-                .clamp(0.0, 1.0);
-            let iris_radius = 0.355;
-            let pupil_radius = 0.151 + self.dilation * 0.112 - self.slit * 0.020;
-            let round_pupil = 1.0 - Self::smoothstep(pupil_radius - 0.012, pupil_radius + 0.012, radius);
-
-            let slit_distance = ((dx / 0.043).powi(2) + (dy / 0.235).powi(2)).sqrt();
-            let slit_pupil = 1.0 - Self::smoothstep(0.82, 1.04, slit_distance);
-            let pupil = (round_pupil * (1.0 - self.slit) + slit_pupil * self.slit).clamp(0.0, 1.0);
-
-            if radius < iris_radius {
-                let edge = Self::smoothstep(iris_radius, iris_radius - 0.035, radius);
-                let spokes = (angle * 61.0
-                    + (angle * 7.0 + self.time * 0.055).sin() * 2.1
-                    + radius * 19.0)
-                    .sin()
-                    .abs()
-                    .powf(10.0);
-                let hairline = (angle * 113.0 + radius * 58.0 + (angle * 13.0).sin())
-                    .sin()
-                    .abs()
-                    .powf(18.0);
-                let rings = (radius * 102.0 + (angle * 8.0).sin() * 2.0 + self.time * 0.08)
-                    .sin()
-                    .abs()
-                    .powf(5.0);
-                let radial_fibres = (0.36 + 0.64 * (angle * 29.0 + radius * 17.0).sin().abs());
-                let texture = (0.14 + spokes * 0.58 + hairline * 0.30 + rings * 0.16)
-                    * radial_fibres
-                    * (0.72 + grain * 0.42);
-                let inner_heat = 1.0 - Self::smoothstep(0.055, 0.31, radius);
-                let outer_limbal = Self::smoothstep(iris_radius - 0.045, iris_radius, radius);
-                let brightness = (texture + inner_heat * 0.16).clamp(0.0, 1.0) * edge;
-
-                let iris_color = [
-                    (62.0 + brightness * 159.0 + inner_heat * 26.0).clamp(0.0, 247.0) as u8,
-                    (2.0 + brightness * 47.0 + rings * 15.0).clamp(0.0, 92.0) as u8,
-                    (4.0 + brightness * 25.0).clamp(0.0, 52.0) as u8,
-                ];
-                let limbal = [49, 0, 7];
-                let iris_color = Self::mix(iris_color, limbal, outer_limbal * 0.88);
-
-                let highlight_a = ((dx + 0.115).powi(2) / 0.0032 + (dy + 0.155).powi(2) / 0.0024).sqrt();
-                let highlight_b = ((dx - 0.105).powi(2) / 0.0012 + (dy - 0.085).powi(2) / 0.0010).sqrt();
-                let glint = (1.0 - Self::smoothstep(0.75, 1.10, highlight_a))
-                    .max((1.0 - Self::smoothstep(0.82, 1.12, highlight_b)) * 0.62);
-                let pupil_color = [5, 0, 2];
-                let base = Self::mix(iris_color, pupil_color, pupil);
-                let color = Self::mix(base, [255, 204, 158], glint * (1.0 - pupil * 0.45));
-                let luminance = (color[0] as f32 * 0.72 + color[1] as f32 * 0.19 + color[2] as f32 * 0.09) / 255.0;
-                let glyph = if pupil > 0.82 { ' ' } else if glint > 0.42 { '@' } else { Self::ramp(luminance, 1) };
-                Self::put(frame, x, y, glyph, color);
-                return;
-            }
-
-            // The sclera is deliberately carmine rather than white: marbled reds,
-            // hot vermilion highlights, fine capillaries and darker wet folds.
-            let sclera_veins = (angle * 17.0 + radius * 32.0 + (radius * 13.0).sin() * 1.7)
-                .sin()
-                .abs()
-                .powf(19.0)
-                * Self::smoothstep(iris_radius + 0.02, 0.76, radius);
-            let capillary = (angle * 43.0 + radius * 59.0 + (angle * 5.0).sin())
-                .sin()
-                .abs()
-                .powf(28.0);
-            let mottling = (cloud * 0.78 + grain * 0.22).clamp(0.0, 1.0);
-            let warmth = (0.30 + mottling * 0.55 + sclera_veins * 0.16).clamp(0.0, 1.0);
-            let mut color = [
-                (145.0 + warmth * 110.0).clamp(0.0, 255.0) as u8,
-                (8.0 + warmth * 82.0 + capillary * 48.0).clamp(0.0, 150.0) as u8,
-                (10.0 + warmth * 38.0 + capillary * 18.0).clamp(0.0, 88.0) as u8,
-            ];
-            let wet_highlight = Self::smoothstep(0.94, 1.02, grain)
-                * (1.0 - Self::smoothstep(0.83, 1.03, radius));
-            color = Self::mix(color, [255, 174, 126], wet_highlight * 0.52);
-            color = Self::mix(color, [67, 0, 9], sclera_veins * 0.62);
-            let luminance = (color[0] as f32 * 0.72 + color[1] as f32 * 0.20 + color[2] as f32 * 0.08) / 255.0;
-            let glyph = if capillary > 0.78 { '/' } else { Self::ramp(luminance * (0.78 + grain * 0.28), x % 2) };
-            Self::put(frame, x, y, glyph, color);
-            return;
-        }
-
-        // Sculpted upper and lower lids, with a smoky socket that falls back into black.
-        let upper_distance = (ny - upper).abs();
-        let lower_distance = (ny - lower).abs();
-        let lid_distance = upper_distance.min(lower_distance);
-        if ax < 1.10 && lid_distance < 0.105 {
-            let upper_lid = upper_distance <= lower_distance;
-            let line = 1.0 - Self::smoothstep(0.010, 0.095, lid_distance);
-            let ember = (0.5 + 0.5 * (nx * 68.0 + self.time * 0.08).sin()).powf(5.0);
-            let color = if line > 0.72 {
-                [255, (42.0 + ember * 48.0) as u8, 29]
-            } else {
-                [78, 1, 10]
-            };
-            let lash_wave = (nx * 117.0 + (nx * 21.0).sin() * 2.0).sin().abs();
-            let lash = upper_lid && ny < upper - 0.018 && ny > upper - 0.11 && lash_wave > 0.64;
-            let glyph = if lash { if nx > 0.0 { '/' } else { '\\' } }
-                else if line > 0.55 { if upper_lid { '_' } else { '-' } }
-                else { '.' };
-            Self::put(frame, x, y, glyph, color);
-            return;
-        }
-
-        // Sparse drifting embers keep the silhouette alive without filling the void.
-        if ax < 1.28 && ny.abs() < 1.18 && grain > 0.986 {
-            let shimmer = (0.5 + 0.5 * (self.time * 1.2 + nx * 9.0 + ny * 5.0).sin()).clamp(0.0, 1.0);
-            let color = [102 + (shimmer * 120.0) as u8, (2.0 + shimmer * 16.0) as u8, 7];
-            let glyph = if grain > 0.996 { '*' } else { '.' };
-            Self::put(frame, x, y, glyph, color);
-        }
-    }
-
-    fn mode(&self) -> PupilMode {
-        if self.primary_down {
-            PupilMode::Slit
-        } else if self.secondary_down {
-            PupilMode::Dilated
-        } else {
-            PupilMode::Natural
-        }
     }
 }
 
@@ -261,61 +529,72 @@ impl Animation for CarmineEye {
         self.height = height.max(1);
     }
 
+    fn set_cell_aspect(&mut self, aspect: f32) {
+        self.cell_aspect = aspect.clamp(0.25, 1.5);
+    }
+
     fn update(&mut self, delta: f32) -> Frame {
         let dt = delta.clamp(0.0, 0.05);
         self.time += dt;
 
-        // A damped spring gives the iris weight and overshoot rather than
-        // snapping directly to the pointer position.
-        for axis in 0..2 {
-            let acceleration = (self.gaze_target[axis] - self.gaze[axis]) * 48.0
-                - self.gaze_velocity[axis] * 13.5;
-            self.gaze_velocity[axis] += acceleration * dt;
-            self.gaze[axis] += self.gaze_velocity[axis] * dt;
-            self.gaze[axis] = self.gaze[axis].clamp(-0.48, 0.48);
-        }
+        // Spring-damped gaze with tiny independent saccades.
+        let saccade_x = 0.014 * (self.time * 7.3).sin()
+            + 0.008 * (self.time * 17.1).cos();
+        let saccade_y = 0.010 * (self.time * 6.1).cos()
+            + 0.006 * (self.time * 14.9).sin();
+        let target_x = (self.gaze_target[0] + saccade_x).clamp(-0.62, 0.62);
+        let target_y = (self.gaze_target[1] + saccade_y).clamp(-0.46, 0.46);
 
-        let mode = self.mode();
-        let slit_target = if mode == PupilMode::Slit { 1.0 } else { 0.0 };
-        let dilation_target = if mode == PupilMode::Dilated { 1.0 } else { 0.0 };
-        let blend = 1.0 - (-dt * 13.0).exp();
-        self.slit += (slit_target - self.slit) * blend;
-        self.dilation += (dilation_target - self.dilation) * blend;
+        self.gaze_velocity[0] +=
+            ((target_x - self.gaze[0]) * 78.0 - self.gaze_velocity[0] * 14.5) * dt;
+        self.gaze_velocity[1] +=
+            ((target_y - self.gaze[1]) * 78.0 - self.gaze_velocity[1] * 14.5) * dt;
+        self.gaze[0] += self.gaze_velocity[0] * dt;
+        self.gaze[1] += self.gaze_velocity[1] * dt;
 
-        let phase = (self.time / 6.7).fract();
-        let blink = Self::smoothstep(0.925, 0.944, phase)
-            * (1.0 - Self::smoothstep(0.953, 0.974, phase));
-        let eye_open = 1.0 - blink;
+        let slit_target = if self.primary_down { 1.0 } else { 0.0 };
+        let dilation_target = if self.secondary_down { 1.0 } else { 0.0 };
+        let pupil_blend = 1.0 - (-dt * 11.0).exp();
+        self.slit += (slit_target - self.slit) * pupil_blend;
+        self.dilation += (dilation_target - self.dilation) * pupil_blend;
 
-        let micro_x = (self.time * 0.47).sin() * 0.006 + (self.time * 1.13).sin() * 0.002;
-        let micro_y = (self.time * 0.39 + 1.4).sin() * 0.004;
-        // The image-space gaze is normalized to the same coordinate system as
-        // each character cell; the glow coordinates are converted back below.
-        let iris_nx = self.gaze[0] * 0.235 + micro_x;
-        let iris_ny = self.gaze[1] * 0.115 + micro_y;
+        // An occasional full blink, with a fast close and softer reopen.
+        let blink_phase = (self.time / 6.7).fract();
+        let blink = smoothstep(0.925, 0.944, blink_phase)
+            * (1.0 - smoothstep(0.953, 0.974, blink_phase));
+        self.lid_open = 0.76 * (1.0 - blink);
+
+        // Character cells are not square: convert the grid into physical space.
+        let aspect = (self.width as f32 * self.cell_aspect / self.height.max(1) as f32)
+            .clamp(0.35, 3.0);
+        let eye_scale = (1.08_f32).max(1.48 / aspect).clamp(1.0, 3.0);
 
         let mut frame = vec![vec![None; self.width]; self.height];
-        let w = self.width as f32;
-        let h = self.height as f32;
+        let width = self.width as f32;
+        let height = self.height as f32;
+
         for y in 0..self.height {
-            let ny = (y as f32 + 0.5 - h * 0.5) / (h * 0.40);
+            let gy = 1.0 - 2.0 * (y as f32 + 0.5) / height;
+            let ay = gy / eye_scale;
+
             for x in 0..self.width {
-                let nx = (x as f32 + 0.5 - w * 0.5) / (w * 0.47);
-                self.draw_cell(&mut frame, x, y, nx, ny, eye_open, iris_nx, iris_ny);
+                let gx = 2.0 * (x as f32 + 0.5) / width - 1.0;
+                let ax = gx * aspect / eye_scale;
+                frame[y][x] = self.shade_cell(x, y, ax, ay);
             }
         }
 
-        let iris_screen_x = w * (0.50 + iris_nx * 0.47);
-        let iris_screen_y = h * (0.50 + iris_ny * 0.40);
-        self.update_glows(iris_screen_x, iris_screen_y);
+        self.update_glows(aspect, eye_scale);
         frame
     }
 
     fn handle_interaction(&mut self, input: Interaction) {
         if let Some(cursor) = input.cursor {
+            let mx = (cursor[0] / self.width.max(1) as f32) * 2.0 - 1.0;
+            let my = (cursor[1] / self.height.max(1) as f32) * 2.0 - 1.0;
             self.gaze_target = [
-                ((cursor[0] / self.width.max(1) as f32) * 2.0 - 1.0) * 0.46,
-                ((cursor[1] / self.height.max(1) as f32) * 2.0 - 1.0) * 0.40,
+                (mx * 0.56).clamp(-0.62, 0.62),
+                (-my * 0.44).clamp(-0.46, 0.46),
             ];
         }
         self.primary_down = input.primary_down;

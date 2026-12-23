@@ -29,6 +29,8 @@ pub mod fallout;
 pub mod dead_channel;
 pub mod flood;
 pub mod carmine_eye;
+pub mod new_worlds;
+pub mod deluxe;
 
 use crate::engine::Animation;
 
@@ -65,6 +67,12 @@ pub enum AnimationKind {
     DeadChannel,
     Flood,
     CarmineEye,
+    Rainline,
+    SunkenCathedral,
+    Emberfall,
+    BiolumeGrove,
+    LiminalArchive,
+    MilkyWay,
 }
 
 impl AnimationKind {
@@ -101,6 +109,12 @@ impl AnimationKind {
             Self::DeadChannel => "Dead Channel",
             Self::Flood => "The Flood",
             Self::CarmineEye => "Carmine Eye",
+            Self::Rainline => "Rainline",
+            Self::SunkenCathedral => "Sunken Cathedral",
+            Self::Emberfall => "Emberfall",
+            Self::BiolumeGrove => "Biolume Grove",
+            Self::LiminalArchive => "Liminal Archive",
+            Self::MilkyWay => "The Milky Way",
         }
     }
 
@@ -137,6 +151,12 @@ impl AnimationKind {
             Self::DeadChannel => "An abandoned broadcast tower beneath a dying signal",
             Self::Flood => "A derelict installation swallowed by a living alien infestation",
             Self::CarmineEye => "A living crimson eye that follows your gaze",
+            Self::Rainline => "A neon city after rain, seen through silver falling rain",
+            Self::SunkenCathedral => "A drowned stone cathedral with drifting fish and shafts of light",
+            Self::Emberfall => "A volcanic valley where rivers of lava cut through black glass",
+            Self::BiolumeGrove => "A quiet forest alive with luminous mushrooms and fireflies",
+            Self::LiminalArchive => "An endless yellow-lit corridor beyond the familiar internet",
+            Self::MilkyWay => "A vast, tilted spiral galaxy with glowing arms and a living core",
         }
     }
 
@@ -173,6 +193,12 @@ impl AnimationKind {
             Self::DeadChannel => Box::new(dead_channel::DeadChannel::new()),
             Self::Flood => Box::new(flood::Flood::new()),
             Self::CarmineEye => Box::new(carmine_eye::CarmineEye::new()),
+            Self::Rainline => Box::new(new_worlds::Rainline::new(80, 40)),
+            Self::SunkenCathedral => Box::new(new_worlds::SunkenCathedral::new(80, 40)),
+            Self::Emberfall => Box::new(new_worlds::Emberfall::new(80, 40)),
+            Self::BiolumeGrove => Box::new(new_worlds::BiolumeGrove::new(80, 40)),
+            Self::LiminalArchive => Box::new(deluxe::DeluxeScene::new(0)),
+            Self::MilkyWay => Box::new(deluxe::DeluxeScene::new(1)),
         }
     }
 }

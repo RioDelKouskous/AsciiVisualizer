@@ -182,6 +182,7 @@ impl CarmineEye {
         let inside_eye = ty > upper_lid && ty < lower_lid && abs_x < EYE_APERTURE;
 
         let noise = cell_noise(x, y);
+        let rush_strength = self.rush.max(self.rush_flash);
         let mut color: [f32; 3];
 
         if inside_eye {

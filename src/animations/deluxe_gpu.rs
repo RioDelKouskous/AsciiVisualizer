@@ -1,10 +1,12 @@
 use eframe::egui;
 use eframe::egui_wgpu::{self, wgpu};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const ATLAS_COLUMNS: u32 = 5;
 const ATLAS_ROWS: u32 = 4;
 const TILE_WIDTH: u32 = 8;
 const TILE_HEIGHT: u32 = 12;
+static NEXT_DELUXE_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Copy)]
 struct FrameState {
@@ -17,17 +19,15 @@ struct FrameState {
 
 pub(super) struct DeluxeGpu {
     frame: Option<FrameState>,
-    next_sequence: u64,
 }
 
 impl DeluxeGpu {
     pub(super) fn new() -> Self {
-        Self { frame: None, next_sequence: 1 }
+        Self { frame: None }
     }
 
     pub(super) fn update_frame(&mut self, width: usize, height: usize, time: f32, scene: u32) {
-        let sequence = self.next_sequence;
-        self.next_sequence = self.next_sequence.wrapping_add(1);
+        let sequence = NEXT_DELUXE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         self.frame = Some(FrameState { width, height, time, scene, sequence });
     }
 

@@ -196,14 +196,14 @@ impl CarmineEye {
                 .sin()
                 .abs()
                 .powf(28.0);
-            let mottling = (cloud * 0.58 + grain * 0.42).clamp(0.0, 1.0);
+            let mottling = (cloud * 0.78 + grain * 0.22).clamp(0.0, 1.0);
             let warmth = (0.30 + mottling * 0.55 + sclera_veins * 0.16).clamp(0.0, 1.0);
             let mut color = [
                 (145.0 + warmth * 110.0).clamp(0.0, 255.0) as u8,
                 (8.0 + warmth * 82.0 + capillary * 48.0).clamp(0.0, 150.0) as u8,
                 (10.0 + warmth * 38.0 + capillary * 18.0).clamp(0.0, 88.0) as u8,
             ];
-            let wet_highlight = (1.0 - Self::smoothstep(0.94, 1.02, grain))
+            let wet_highlight = Self::smoothstep(0.94, 1.02, grain)
                 * (1.0 - Self::smoothstep(0.83, 1.03, radius));
             color = Self::mix(color, [255, 174, 126], wet_highlight * 0.52);
             color = Self::mix(color, [67, 0, 9], sclera_veins * 0.62);

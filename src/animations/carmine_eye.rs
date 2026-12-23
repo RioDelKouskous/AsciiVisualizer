@@ -712,6 +712,10 @@ impl CarmineEye {
 }
 
 impl Animation for CarmineEye {
+    fn discard_catch_up_updates(&self) -> bool {
+        true
+    }
+
     fn resize(&mut self, width: usize, height: usize) {
         self.width = width.max(1);
         self.height = height.max(1);

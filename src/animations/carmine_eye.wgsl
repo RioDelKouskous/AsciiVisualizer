@@ -21,11 +21,6 @@ struct OutputBuffer {
 @group(0) @binding(2) var<storage, read> iris_buffer: IrisBuffer;
 @group(0) @binding(3) var<storage, read_write> output_buffer: OutputBuffer;
 
-const ASCII_RAMP: array<u32, 20> = array<u32, 20>(
-    32u, 46u, 44u, 58u, 59u, 33u, 124u, 47u, 92u, 126u,
-    45u, 61u, 43u, 42u, 120u, 111u, 88u, 37u, 35u, 64u
-);
-
 fn smoothstep_custom(edge_a: f32, edge_b: f32, value: f32) -> f32 {
     let span = edge_b - edge_a;
     if abs(span) < 0.00001 {
@@ -300,14 +295,22 @@ fn shade_cell(index: u32, x: u32, y: u32) -> vec4<u32> {
         return vec4<u32>(0u, 0u, 0u, 0u);
     }
 
-    let scaled = u32(clamp(round(red_weighted_luma * 19.0), 0.0, 19.0));
-    let glyph = select(ASCII_RAMP[scaled], speed_glyph, speed_line > 0.34);
-    if glyph == 32u {
+    var glyph_index = u32(clamp(round(red_weighted_luma * 19.0), 0.0, 19.0));
+    if speed_line > 0.34 {
+        switch speed_glyph {
+            case 45u: { glyph_index = 10u; }
+            case 124u: { glyph_index = 6u; }
+            case 92u: { glyph_index = 8u; }
+            case 47u: { glyph_index = 7u; }
+            default: {}
+        }
+    }
+    if glyph_index == 0u {
         return vec4<u32>(0u, 0u, 0u, 0u);
     }
 
     return vec4<u32>(
-        glyph,
+        glyph_index,
         u32(round(color.r * 255.0)),
         u32(round(color.g * 255.0)),
         u32(round(color.b * 255.0))

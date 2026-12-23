@@ -2404,11 +2404,9 @@ fn paint_environment_plus_transition(
     painter.rect_filled(covered, 0.0, egui::Color32::from_rgb(8, 8, 12));
 
     let edge_x = boundary_x.clamp(screen.left(), screen.right());
-    let edge_alpha = if progress < 0.5 {
-        (phase * 2.0).clamp(0.0, 1.0)
-    } else {
-        ((1.0 - phase) * 2.0).clamp(0.0, 1.0)
-    };
+    // The seam brightens as the curtain closes, stays bright at the
+    // midpoint page swap, then softens as the new page is revealed.
+    let edge_alpha = phase.clamp(0.0, 1.0);
     let glow_alpha = (edge_alpha * 72.0) as u8;
     let core_alpha = (edge_alpha * 225.0) as u8;
 

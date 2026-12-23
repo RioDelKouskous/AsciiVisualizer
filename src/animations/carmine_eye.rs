@@ -183,6 +183,7 @@ impl CarmineEye {
 
         let noise = cell_noise(x, y);
         let rush_strength = self.rush.max(self.rush_flash);
+        let mut speed_line = 0.0_f32;
         let mut color: [f32; 3];
 
         if inside_eye {
@@ -368,22 +369,39 @@ impl CarmineEye {
                 abs_x < 1.75 && ty > socket_top && ty < socket_bottom;
 
             if !inside_socket {
-                // A few detached red flecks disappear into the black void.
+                // Manga-style pressure streaks converge on the eye and race
+                // out toward the edges. They use a brighter pink-red than the
+                // eye itself so the effect reads as motion, not extra tissue.
                 let screen_x = (x as f32 + 0.5) / self.width.max(1) as f32 * 2.0 - 1.0;
                 let screen_y = (y as f32 + 0.5) / self.height.max(1) as f32 * 2.0 - 1.0;
                 let screen_radius = (screen_x * screen_x + screen_y * screen_y).sqrt();
-                let edge = smoothstep(0.50, 1.12, screen_radius);
-                let pulse = (screen_radius * 10.0 - self.time * 7.0).sin() * 0.5 + 0.5;
-                let vignette = edge * rush_strength * (0.68 + pulse * 0.32);
+                let angle = screen_y.atan2(screen_x);
+                let angular_wave = (angle * 29.0
+                    + (screen_radius * 8.0 - self.time * 14.0).sin() * 0.46
+                    + (angle * 7.0 + self.time * 2.8).sin() * 0.12)
+                    .sin()
+                    .abs();
+                let ray_core = 1.0 - smoothstep(0.018, 0.092, angular_wave);
+                let radial_fade = smoothstep(0.22, 0.48, screen_radius)
+                    * (1.0 - smoothstep(0.98, 1.32, screen_radius));
+                let broken_streak = 0.48
+                    + 0.52 * ((screen_radius * 17.0 - self.time * 17.0 + angle * 3.0)
+                        .sin()
+                        * 0.5
+                        + 0.5);
+                speed_line = (ray_core * radial_fade * broken_streak * rush_strength)
+                    .clamp(0.0, 1.0);
 
-                if vignette > 0.035 {
-                    // The pressure effect is rendered as actual red phosphor
-                    // characters at the edges, rather than only as a soft glow.
-                    color = [
-                        0.06 + vignette * 0.58,
-                        0.001 + vignette * 0.008,
-                        0.006 + vignette * 0.026,
-                    ];
+                if speed_line > 0.075 {
+                    let line_light = smoothstep(0.075, 0.80, speed_line);
+                    color = mix_color(
+                        [0.045, 0.001, 0.008],
+                        [1.0, 0.035, 0.13],
+                        line_light,
+                    );
+                    if noise > 0.82 && speed_line > 0.35 {
+                        color = mix_color(color, [1.0, 0.48, 0.58], (noise - 0.82) * 0.72);
+                    }
                 } else if abs_x < 1.9 && ty.abs() < 1.25 && noise > 0.996 {
                     color = [0.38, 0.009, 0.016];
                 } else {
@@ -474,19 +492,6 @@ impl CarmineEye {
             }
         }
 
-        // A red pressure wave gathers around the frame when either pupil mode
-        // is engaged. A moving ring keeps the vignette from feeling static.
-        if rush_strength > 0.001 {
-            let screen_x = (x as f32 + 0.5) / self.width.max(1) as f32 * 2.0 - 1.0;
-            let screen_y = (y as f32 + 0.5) / self.height.max(1) as f32 * 2.0 - 1.0;
-            let screen_radius = (screen_x * screen_x + screen_y * screen_y).sqrt();
-            let edge = smoothstep(0.34, 1.14, screen_radius);
-            let ring_radius = 0.68 + 0.16 * (self.time * 2.2).sin();
-            let ring = (-((screen_radius - ring_radius).powi(2)) / 0.026).exp();
-            let tint = (rush_strength * (edge * 0.48 + ring * 0.20)).clamp(0.0, 0.72);
-            color = mix_color(color, [1.0, 0.006, 0.035], tint);
-        }
-
         // Two fine creases give the lid edges depth without replacing the tissue.
         if !inside_eye && abs_x < 1.60 {
             let upper_crease = (ty - upper_lid + 0.115).abs();
@@ -519,7 +524,22 @@ impl CarmineEye {
         let scaled = (red_weighted_luma * (ASCII_RAMP.len() - 1) as f32)
             .round()
             .clamp(0.0, (ASCII_RAMP.len() - 1) as f32) as usize;
-        let glyph = ASCII_RAMP[scaled];
+        let glyph = if speed_line > 0.34 {
+            let screen_x = (x as f32 + 0.5) / self.width.max(1) as f32 * 2.0 - 1.0;
+            let screen_y = (y as f32 + 0.5) / self.height.max(1) as f32 * 2.0 - 1.0;
+            let angle = screen_y.atan2(screen_x);
+            if angle.cos().abs() > angle.sin().abs() * 1.9 {
+                '-'
+            } else if angle.sin().abs() > angle.cos().abs() * 1.9 {
+                '|'
+            } else if angle.sin() * angle.cos() >= 0.0 {
+                '\\'
+            } else {
+                '/'
+            }
+        } else {
+            ASCII_RAMP[scaled]
+        };
         if glyph == ' ' {
             return None;
         }
@@ -555,6 +575,19 @@ impl CarmineEye {
             color: [128, 3, 12],
             intensity: 0.18,
         });
+        // A short, brighter bloom behind the eye flashes on click. The
+        // surrounding speed lines remain sharp because the bloom is drawn
+        // underneath the character frame by the renderer.
+        let pressure_flash = (self.rush_flash * 1.0 + self.rush * 0.32).clamp(0.0, 1.0);
+        if pressure_flash > 0.002 {
+            self.glows.push(Glow {
+                x: width * 0.50,
+                y: height * 0.50,
+                radius: height * 0.78,
+                color: [255, 0, 28],
+                intensity: pressure_flash,
+            });
+        }
         self.glows.push(Glow {
             x: iris_x,
             y: iris_y,
@@ -591,7 +624,7 @@ impl Animation for CarmineEye {
         let pressure_rate = if pressure_held { 10.0 } else { 3.8 };
         let pressure_blend = 1.0 - (-dt * pressure_rate).exp();
         self.rush += (pressure_target - self.rush) * pressure_blend;
-        self.rush_flash = (self.rush_flash - dt * 2.6).max(0.0);
+        self.rush_flash = (self.rush_flash - dt * 4.2).max(0.0);
 
         // Spring-damped gaze with tiny independent saccades.
         let saccade_x = 0.014 * (self.time * 7.3).sin()

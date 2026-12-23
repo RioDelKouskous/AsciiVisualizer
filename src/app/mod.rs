@@ -791,420 +791,9 @@ impl eframe::App for Visualizer {
         }
 
         if self.transition_active {
-            let previous = self.transition;
-            self.transition = (self.transition + delta / 0.8).min(1.0);
-
-            if previous < 0.5 && self.transition >= 0.5 {
-                if let Some(destination) = self.pending_screen.take() {
-                    self.screen = destination;
-                    self.update_discord_presence();
-                    if destination == Screen::Menu {
-                        self.animation = None;
-                        if let Some(audio) = &mut self.audio {
-                            audio.stop();
-                            audio.stop_2048_music();
-                        }
-                    }
-                }
-            }
-
-            if self.transition >= 1.0 {
-                self.transition_active = false;
-                self.transition = 0.0;
-            }
-            ctx.request_repaint();
-        }
-
-        let mut game_back_requested = false;
-        egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(egui::Color32::from_rgb(5, 8, 14)))
-            .show(ctx, |ui| {
-                #[cfg(target_os = "android")]
-                ui.add_space(24.0);
-
-                if self.borderless && !self.fullscreen && self.screen != Screen::Interruption && self.screen != Screen::EndSequence
-                    && self.screen != Screen::NexusOs
-                    && !animation_blocks_escape
-                    && !cfg!(target_os = "android")
-                {
-                    borderless::show_titlebar(ui, ctx);
-                }
-
-                #[cfg(target_os = "android")]
-                let content_size = egui::vec2(
-                    ui.available_width(),
-                    (ui.available_height() - 60.0).max(0.0),
-                );
-                #[cfg(not(target_os = "android"))]
-                let content_size = ui.available_size();
-                ui.allocate_ui_with_layout(
-                    content_size,
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| match self.screen {
-                    Screen::Menu => {
-                        let previous_pin_state = self.always_on_top;
-                        let previous_borderless_state = self.borderless;
-                        let previous_discord_rpc_state = self.discord_rpc_enabled;
-                        if let Some(action) = menu::show(
-                            ui,
-                            self.audio.as_mut(),
-                            &mut self.ui_scale,
-                            &mut self.always_on_top,
-                            &mut self.borderless,
-                            &mut self.discord_rpc_enabled,
-                            &mut self.carmine_eye_gpu_enabled,
-                            self.matrix_hack_unlocked,
-                            self.matrix_hack_unlocked && !self.matrix_hack_seen,
-                            false,
-                        ) {
-                            match action {
-                                menu::MenuAction::Launch(kind) => self.launch(kind),
-                                menu::MenuAction::Open2048 => {
-                                    self.start_transition(Screen::Game2048);
-                                }
-                                menu::MenuAction::StartEndSequence => {
-                                    self.end_sequence.start(ctx.input(|input| input.time));
-                                    if let Some(audio) = &mut self.audio {
-                                        audio.stop();
-                                        audio.stop_cinematic_immediate();
-                                    }
-                                    self.screen = Screen::EndSequence;
-                                    self.update_discord_presence();
-                                }
-                                menu::MenuAction::OpenHackArchive => {
-                                    self.matrix_hack_seen = true;
-                                    crate::settings::set_matrix_hack_seen(true);
-                                    if let Some(audio) = &mut self.audio {
-                                        if let Err(error) = audio.play("assets/music/archive/archive.ogg") {
-                                            eprintln!("Could not play archive soundtrack: {error}");
-                                        }
-                                    }
-                                    self.start_transition(Screen::HackArchive);
-                                }
-                            }
-                        }
-
-                        if self.always_on_top != previous_pin_state {
-                            #[cfg(not(target_os = "android"))]
-                            {
-                                let level = if self.always_on_top {
-                                    egui::WindowLevel::AlwaysOnTop
-                                } else {
-                                    egui::WindowLevel::Normal
-                                };
-                                ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(level));
-                            }
-                            crate::settings::set_always_on_top(self.always_on_top);
-                        }
-
-                        if self.borderless != previous_borderless_state {
-                            crate::settings::set_borderless(self.borderless);
-                        }
-
-                        if self.discord_rpc_enabled != previous_discord_rpc_state {
-                            #[cfg(not(target_os = "android"))]
-                            {
-                                crate::settings::set_discord_rpc_enabled(self.discord_rpc_enabled);
-                                self.discord_rpc.set_enabled(self.discord_rpc_enabled);
-                                if self.discord_rpc_enabled {
-                                    self.update_discord_presence();
-                                }
-                            }
-                            #[cfg(target_os = "android")]
-                            {
-                                self.discord_rpc_enabled = false;
-                                crate::settings::set_discord_rpc_enabled(false);
-                            }
-                        }
-
-                        if self.nexus_os_unlocked {
-                            let (clicked, first_notice) = nexus_os::show_library_return_icon(
-                                ui,
-                                ctx,
-                                !self.nexus_os_icon_seen,
-                            );
-                            if first_notice {
-                                self.nexus_os_icon_seen = true;
-                                crate::settings::mark_nexus_os_icon_seen();
-                            }
-                            if clicked {
-                                self.nexus_os_icon_seen = true;
-                                crate::settings::mark_nexus_os_icon_seen();
-                                self.nexus_os_previous_fullscreen = self.fullscreen;
-                                self.fullscreen = true;
-                                self.nexus_os_fullscreen_pending = false;
-                                ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
-                                self.nexus_os.start_boot();
-                                if let Some(audio) = &mut self.audio {
-                                    audio.play_os_sound("Windows XP Restore.wav");
-                                }
-                                self.start_transition(Screen::NexusOs);
-                            }
-                        }
-                    }
-                    Screen::Player => {
-                        let high_detail = self.selected == Some(AnimationKind::CarmineEye);
-                        #[cfg(not(target_os = "android"))]
-                        player::show(
-                            ui,
-                            &mut self.animation,
-                            &mut self.frame,
-                            &mut self.accumulator,
-                            if high_detail { 120 } else { PLAYER_FPS_LIMIT },
-                            PLAYER_ANIMATION_QUALITY,
-                            if high_detail { 9.5 } else { PLAYER_CELL_SIZE },
-                            PLAYER_GLOW_LAYERS,
-                            if high_detail { 1.22 } else { PLAYER_GLOW_SCALE },
-                            PLAYER_COLOR_SCALE,
-                            self.carmine_eye_gpu_enabled,
-                            _frame.wgpu_render_state(),
-                        );
-                        #[cfg(target_os = "android")]
-                        player::show(
-                            ui,
-                            &mut self.animation,
-                            &mut self.frame,
-                            &mut self.accumulator,
-                            if high_detail { 72 } else { PLAYER_FPS_LIMIT },
-                            PLAYER_ANIMATION_QUALITY,
-                            if high_detail { 9.5 } else { PLAYER_CELL_SIZE },
-                            PLAYER_GLOW_LAYERS,
-                            if high_detail { 1.22 } else { PLAYER_GLOW_SCALE },
-                            PLAYER_COLOR_SCALE,
-                            self.carmine_eye_gpu_enabled,
-                        );
-                    }
-                    Screen::HackArchive => {
-                        if hack_archive::show(
-                            ui,
-                            self.origin_knowledge_record_unlocked,
-                            self.cityfall_record_unlocked,
-                            self.hollow_record_unlocked,
-                            self.interruption_record_unlocked,
-                            self.singularity_record_unlocked,
-                        ) && !self.transition_active {
-                            self.start_transition(Screen::Menu);
-                        }
-                    }
-                    Screen::Interruption => {
-                        show_interruption_screen(
-                            ui,
-                            ctx,
-                            &self.frame,
-                            self.interruption_phase,
-                            self.interruption_message_index,
-                            self.interruption_elapsed,
-                        );
-                    }
-                    Screen::EndSequence => {
-                        // Repaint the real library beneath the cinematic. This
-                        // keeps every card and panel visible while the incoming
-                        // core destroys the scene; the frozen mode blocks input.
-                        let _ = ui.add_enabled_ui(false, |menu_ui| {
-                            menu::show(
-                                menu_ui,
-                                None,
-                                &mut self.ui_scale,
-                                &mut self.always_on_top,
-                                &mut self.borderless,
-                                &mut self.discord_rpc_enabled,
-                                &mut self.carmine_eye_gpu_enabled,
-                                self.matrix_hack_unlocked,
-                                self.matrix_hack_unlocked && !self.matrix_hack_seen,
-                                true,
-                            )
-                        });
-                        match self.end_sequence.show(
-                            ui,
-                            ctx,
-                            ctx.input(|input| input.time),
-                            self.audio.as_mut(),
-                        ) {
-                            end_sequence::Outcome::Running => {}
-                            end_sequence::Outcome::Restore => {
-                                self.screen = Screen::Menu;
-                                self.update_discord_presence();
-                            }
-                            end_sequence::Outcome::Exit => {
-                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                            }
-                        }
-                    }
-                    Screen::NexusOs => {
-                        if self.nexus_os.show(ui, ctx, delta.min(0.1), self.audio.as_mut())
-                            && !self.transition_active
-                        {
-                            if !self.nexus_os_unlocked {
-                                crate::settings::unlock_nexus_os();
-                                self.nexus_os_unlocked = true;
-                            }
-                            self.fullscreen = self.nexus_os_previous_fullscreen;
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
-                            self.start_transition(Screen::Menu);
-                        }
-                    }
-                    Screen::Game2048 => {
-                        let exiting_to_menu = self.transition_active
-                            && self.pending_screen == Some(Screen::Menu);
-                        let game_audio = if exiting_to_menu {
-                            None
-                        } else {
-                            self.audio.as_mut()
-                        };
-                        game_back_requested = game_2048::show(
-                            ui,
-                            &mut self.game_2048,
-                            game_audio,
-                        );
-                    }
-                    },
-                );
-            });
-
-        // The transparent edge/corner handles sit above the app content but
-        // occupy only a few points along the outer border.
-        if self.borderless && !self.fullscreen && self.screen != Screen::Interruption && self.screen != Screen::EndSequence
-            && self.screen != Screen::NexusOs
-            && !animation_blocks_escape
-            && !cfg!(target_os = "android")
-        {
-            borderless::show_resize_handles(ctx);
-        }
-
-        if game_back_requested && !self.transition_active {
-            self.start_transition(Screen::Menu);
-        }
-
-        if self.screen == Screen::Interruption
-            && self.interruption_phase == InterruptionPhase::Vhs
-            && ctx.input(|input| input.pointer.any_click())
-        {
-            if self.interruption_message_index < 3 {
-                self.interruption_message_index += 1;
-                self.interruption_elapsed = 0.0;
-            } else {
-                if let Some(audio) = &mut self.audio {
-                    audio.stop_cinematic_immediate();
-                    audio.play_random_music_sting();
-                }
-                self.interruption_phase = InterruptionPhase::FinalSting;
-                self.interruption_elapsed = 0.0;
-            }
-        }
-
-        if self.screen == Screen::Player {
-            let (audio_stop_request, hack_unlock_request, origin_record_unlock_request, cityfall_record_unlock_request, hollow_record_unlock_request, singularity_record_unlock_request, midnight_sequence_request, music_request, exit_request) = self.animation
-                .as_mut()
-                .map(|animation| {
-                    (
-                        animation.take_audio_stop_request(),
-                        animation.take_hack_unlock_request(),
-                        animation.take_origin_knowledge_unlock_request(),
-                        animation.take_cityfall_record_unlock_request(),
-                        animation.take_hollow_record_unlock_request(),
-                        animation.take_singularity_record_unlock_request(),
-                        animation.take_midnight_sequence_request(),
-                        animation.take_music_request(),
-                        animation.take_exit_to_library(),
-                    )
-                })
-                .unwrap_or((false, false, false, false, false, false, false, None, None));
-
-            if audio_stop_request {
-                if let Some(audio) = &mut self.audio {
-                    // Hard-stop the environment music first, then play the
-                    // glass impact on its independent one-shot audio bus.
-                    audio.stop_immediate();
-                }
-            }
-
-            if hack_unlock_request {
-                if let Some(audio) = &mut self.audio {
-                    audio.play_glassbreak();
-                }
-            }
-
-            if hack_unlock_request && !self.matrix_hack_unlocked {
-                crate::settings::unlock_matrix_archive();
-                self.matrix_hack_unlocked = true;
-                self.matrix_hack_seen = false;
-            }
-
-            if origin_record_unlock_request && !self.origin_knowledge_record_unlocked {
-                crate::settings::unlock_origin_knowledge_record();
-                self.origin_knowledge_record_unlocked = true;
-            }
-
-            if cityfall_record_unlock_request && !self.cityfall_record_unlocked {
-                crate::settings::unlock_cityfall_record();
-                self.cityfall_record_unlocked = true;
-            }
-
-            if hollow_record_unlock_request && !self.hollow_record_unlocked {
-                crate::settings::unlock_hollow_record();
-                self.hollow_record_unlocked = true;
-            }
-
-            if singularity_record_unlock_request && !self.singularity_record_unlocked {
-                crate::settings::unlock_singularity_record();
-                self.singularity_record_unlocked = true;
-            }
-
-            if midnight_sequence_request
-                && self.selected == Some(AnimationKind::TrainStation)
-                && (!self.interruption_record_unlocked
-                    || crate::settings::load().train_station_midnight_glitch_enabled)
-            {
-                if let Some(audio) = &mut self.audio {
-                    audio.stop_immediate();
-                    self.interruption_glitch_duration = audio.play_interruption_glitch();
-                } else {
-                    self.interruption_glitch_duration = 3.5;
-                }
-                self.interruption_phase = InterruptionPhase::Glitch;
-                self.interruption_elapsed = 0.0;
-                self.interruption_message_index = 0;
-                self.screen = Screen::Interruption;
-                self.update_discord_presence();
-            }
-
-            if let Some(path) = music_request {
-                if let Some(audio) = &mut self.audio {
-                    if let Err(error) = audio.play(path) {
-                        eprintln!("Could not play Origin knowledge track {path}: {error}");
-                    }
-                }
-            }
-
-            if let Some(revoke_unlock) = exit_request {
-                if revoke_unlock {
-                    game_2048::consume_origin_unlock();
-                    self.game_2048.reset();
-                }
-                if !self.transition_active {
-                    self.start_transition(Screen::Menu);
-                }
-            }
-
-            let thunder_event = self.animation
-                .as_mut()
-                .map(|animation| animation.take_thunder_event())
-                .unwrap_or(false);
-            if thunder_event {
-                if let Some(audio) = &mut self.audio {
-                    audio.play_thunder();
-                }
-            }
-        }
-
-        if self.transition_active {
             let progress = self.transition.clamp(0.0, 1.0);
-            let coverage = if progress < 0.5 {
-                progress * 2.0
-            } else {
-                (1.0 - progress) * 2.0
-            };
-
+            let phase = if progress < 0.5 { progress * 2.0 } else { (1.0 - progress) * 2.0 };
+            let coverage = phase * phase * (3.0 - 2.0 * phase);
             let screen = ctx.content_rect();
             let center_y = screen.center().y;
             let half_height = screen.height() * 0.5 * coverage;
@@ -1215,8 +804,7 @@ impl eframe::App for Visualizer {
                 egui::Order::Foreground,
                 egui::Id::new("nexus_shutter"),
             ));
-            let panel_color = egui::Color32::from_rgb(3, 7, 12);
-
+            let panel_color = egui::Color32::from_rgb(2, 5, 11);
             painter.rect_filled(
                 egui::Rect::from_min_max(screen.min, egui::pos2(screen.right(), top_edge)),
                 0.0,
@@ -1232,72 +820,104 @@ impl eframe::App for Visualizer {
                 egui::Color32::from_rgb(255, 55, 72)
             } else {
                 match self.selected {
-                Some(AnimationKind::Matrix) => egui::Color32::from_rgb(65, 255, 145),
-                Some(AnimationKind::Fire) => egui::Color32::from_rgb(255, 145, 65),
-                Some(AnimationKind::Waves) => egui::Color32::from_rgb(65, 190, 255),
-                Some(AnimationKind::Plasma) => egui::Color32::from_rgb(190, 105, 255),
-                Some(AnimationKind::Christmas) => egui::Color32::from_rgb(100, 220, 180),
-                Some(AnimationKind::Aurora) => egui::Color32::from_rgb(90, 235, 190),
-                Some(AnimationKind::Nebula) => egui::Color32::from_rgb(185, 95, 255),
-                Some(AnimationKind::Starfall) => egui::Color32::from_rgb(105, 155, 255),
-                Some(AnimationKind::Hollow) => egui::Color32::from_rgb(117, 117, 139),
-                Some(AnimationKind::Singularity) => egui::Color32::from_rgb(245, 139, 5),
-                Some(AnimationKind::Solstice) => egui::Color32::from_rgb(255, 215, 0),
-                Some(AnimationKind::Abyss) => egui::Color32::from_rgb(88, 60, 247),
-                Some(AnimationKind::Metropolis) => egui::Color32::from_rgb(166, 166, 188),
-                Some(AnimationKind::Cloudspire) => egui::Color32::from_rgb(255, 205, 117),
-                Some(AnimationKind::Pressure) => egui::Color32::from_rgb(240, 35, 55),
-                Some(AnimationKind::Paleoreef) => egui::Color32::from_rgb(72, 196, 190),
-                Some(AnimationKind::Tempest) => egui::Color32::from_rgb(214, 180, 128),
-                Some(AnimationKind::Reach) => egui::Color32::from_rgb(255, 65, 65),
-                Some(AnimationKind::Bloom) => egui::Color32::from_rgb(201, 159, 227),
-                Some(AnimationKind::Yokai) => egui::Color32::from_rgb(181, 78, 120),
-                Some(AnimationKind::Rooftops) => egui::Color32::from_rgb(173, 151, 118),
-                Some(AnimationKind::Amethyst) => egui::Color32::from_rgb(170, 105, 225),
-                Some(AnimationKind::TrainStation) => egui::Color32::from_rgb(165, 185, 205),
-                Some(AnimationKind::Balatro) => egui::Color32::from_rgb(148, 67, 151),
-                Some(AnimationKind::Origin) => egui::Color32::from_rgb(255, 232, 190),
-                Some(AnimationKind::Eclipse) => egui::Color32::from_rgb(255, 66, 34),
-                Some(AnimationKind::Cityfall) => egui::Color32::from_rgb(255, 190, 122),
-                Some(AnimationKind::Fallout) => egui::Color32::from_rgb(135, 151, 94),
-                Some(AnimationKind::DeadChannel) => egui::Color32::from_rgb(205, 75, 84),
-                Some(AnimationKind::Flood) => egui::Color32::from_rgb(112, 190, 75),
-                Some(AnimationKind::CarmineEye) => egui::Color32::from_rgb(238, 65, 60),
-                None => egui::Color32::from_rgb(65, 220, 255),
+                    Some(AnimationKind::Matrix) => egui::Color32::from_rgb(65, 255, 145),
+                    Some(AnimationKind::Fire) => egui::Color32::from_rgb(255, 145, 65),
+                    Some(AnimationKind::Waves) => egui::Color32::from_rgb(65, 190, 255),
+                    Some(AnimationKind::Plasma) => egui::Color32::from_rgb(190, 105, 255),
+                    Some(AnimationKind::Christmas) => egui::Color32::from_rgb(100, 220, 180),
+                    Some(AnimationKind::Aurora) => egui::Color32::from_rgb(90, 235, 190),
+                    Some(AnimationKind::Nebula) => egui::Color32::from_rgb(185, 95, 255),
+                    Some(AnimationKind::Starfall) => egui::Color32::from_rgb(105, 155, 255),
+                    Some(AnimationKind::Hollow) => egui::Color32::from_rgb(117, 117, 139),
+                    Some(AnimationKind::Singularity) => egui::Color32::from_rgb(245, 139, 5),
+                    Some(AnimationKind::Solstice) => egui::Color32::from_rgb(255, 215, 0),
+                    Some(AnimationKind::Abyss) => egui::Color32::from_rgb(88, 160, 247),
+                    Some(AnimationKind::Metropolis) => egui::Color32::from_rgb(166, 166, 188),
+                    Some(AnimationKind::Cloudspire) => egui::Color32::from_rgb(255, 205, 117),
+                    Some(AnimationKind::Pressure) => egui::Color32::from_rgb(240, 35, 55),
+                    Some(AnimationKind::Paleoreef) => egui::Color32::from_rgb(72, 196, 190),
+                    Some(AnimationKind::Tempest) => egui::Color32::from_rgb(214, 180, 128),
+                    Some(AnimationKind::Reach) => egui::Color32::from_rgb(255, 65, 65),
+                    Some(AnimationKind::Bloom) => egui::Color32::from_rgb(201, 159, 227),
+                    Some(AnimationKind::Yokai) => egui::Color32::from_rgb(181, 78, 120),
+                    Some(AnimationKind::Rooftops) => egui::Color32::from_rgb(173, 151, 118),
+                    Some(AnimationKind::Amethyst) => egui::Color32::from_rgb(170, 105, 225),
+                    Some(AnimationKind::TrainStation) => egui::Color32::from_rgb(165, 185, 205),
+                    Some(AnimationKind::Balatro) => egui::Color32::from_rgb(148, 67, 151),
+                    Some(AnimationKind::Origin) => egui::Color32::from_rgb(255, 232, 190),
+                    Some(AnimationKind::Eclipse) => egui::Color32::from_rgb(255, 66, 34),
+                    Some(AnimationKind::Cityfall) => egui::Color32::from_rgb(255, 190, 122),
+                    Some(AnimationKind::Fallout) => egui::Color32::from_rgb(135, 151, 94),
+                    Some(AnimationKind::DeadChannel) => egui::Color32::from_rgb(205, 75, 84),
+                    Some(AnimationKind::Flood) => egui::Color32::from_rgb(112, 190, 75),
+                    Some(AnimationKind::CarmineEye) => egui::Color32::from_rgb(238, 65, 60),
+                    Some(AnimationKind::Rainline) => egui::Color32::from_rgb(72, 184, 232),
+                    Some(AnimationKind::SunkenCathedral) => egui::Color32::from_rgb(74, 221, 204),
+                    Some(AnimationKind::Emberfall) => egui::Color32::from_rgb(255, 126, 54),
+                    Some(AnimationKind::BiolumeGrove) => egui::Color32::from_rgb(100, 240, 174),
+                    Some(AnimationKind::LiminalArchive) => egui::Color32::from_rgb(232, 197, 112),
+                    Some(AnimationKind::MilkyWay) => egui::Color32::from_rgb(149, 139, 255),
+                    None => egui::Color32::from_rgb(65, 220, 255),
                 }
             };
 
-            let seam_strength = (1.0 - ((progress - 0.5).abs() / 0.25)).clamp(0.0, 1.0);
+            let seam_strength = (1.0 - ((progress - 0.5).abs() / 0.5)).clamp(0.0, 1.0);
             let alpha = |strength: f32| -> u8 {
-                (seam_strength * strength * 255.0) as u8
+                (seam_strength * strength * 255.0).clamp(0.0, 255.0) as u8
             };
             let seam_start = egui::pos2(screen.left(), center_y);
             let seam_end = egui::pos2(screen.right(), center_y);
 
+            // The dark shutter is edged by a broad chromatic bloom and a crisp
+            // luminous seam, giving each environment a short cinematic arrival.
+            for (thickness, strength) in [(34.0, 0.055), (22.0, 0.11), (12.0, 0.22), (5.0, 0.52), (1.8, 1.0)] {
+                painter.line_segment(
+                    [seam_start, seam_end],
+                    egui::Stroke::new(
+                        thickness,
+                        egui::Color32::from_rgba_unmultiplied(
+                            accent.r(), accent.g(), accent.b(), alpha(strength),
+                        ),
+                    ),
+                );
+            }
             painter.line_segment(
-                [seam_start, seam_end],
-                egui::Stroke::new(22.0_f32, egui::Color32::from_rgba_unmultiplied(
-                    accent.r(), accent.g(), accent.b(), alpha(0.10),
-                )),
+                [egui::pos2(screen.left(), top_edge), egui::pos2(screen.right(), top_edge)],
+                egui::Stroke::new(0.9, egui::Color32::from_rgba_unmultiplied(220, 235, 255, alpha(0.7))),
             );
             painter.line_segment(
-                [seam_start, seam_end],
-                egui::Stroke::new(12.0_f32, egui::Color32::from_rgba_unmultiplied(
-                    accent.r(), accent.g(), accent.b(), alpha(0.22),
-                )),
+                [egui::pos2(screen.left(), bottom_edge), egui::pos2(screen.right(), bottom_edge)],
+                egui::Stroke::new(0.9, egui::Color32::from_rgba_unmultiplied(220, 235, 255, alpha(0.7))),
             );
-            painter.line_segment(
-                [seam_start, seam_end],
-                egui::Stroke::new(6.0_f32, egui::Color32::from_rgba_unmultiplied(
-                    accent.r(), accent.g(), accent.b(), alpha(0.55),
-                )),
-            );
-            painter.line_segment(
-                [seam_start, seam_end],
-                egui::Stroke::new(2.0_f32, egui::Color32::from_rgba_unmultiplied(
-                    accent.r(), accent.g(), accent.b(), alpha(1.0),
-                )),
-            );
+
+            // Fast data-like glints travel across the aperture only during its
+            // bright midpoint; the count is fixed and deliberately lightweight.
+            for index in 0..44 {
+                let seed = index as f32;
+                let x = screen.left() + (seed * 83.0 + progress * screen.width() * 1.8)
+                    .rem_euclid(screen.width().max(1.0));
+                let drift = (seed * 2.31 + progress * 18.0).sin();
+                let y = center_y + drift * (7.0 + seam_strength * 27.0);
+                let sparkle = (seam_strength * (0.25 + (seed * 1.71 + progress * 24.0).sin().abs() * 0.75) * 180.0) as u8;
+                if sparkle > 5 {
+                    let point = egui::pos2(x, y);
+                    painter.circle_filled(
+                        point,
+                        if index % 7 == 0 { 1.7 } else { 0.8 },
+                        egui::Color32::from_rgba_unmultiplied(218, 237, 255, sparkle),
+                    );
+                }
+            }
+
+            // Brief center flash at the exact screen hand-off.
+            if seam_strength > 0.9 {
+                let flash = ((seam_strength - 0.9) * 10.0 * 40.0) as u8;
+                painter.rect_filled(
+                    screen,
+                    0.0,
+                    egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), flash),
+                );
+            }
             ctx.request_repaint();
         }
 

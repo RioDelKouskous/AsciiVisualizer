@@ -408,6 +408,12 @@ impl Visualizer {
             AnimationKind::DeadChannel => "dead_channel",
             AnimationKind::Flood => "flood",
             AnimationKind::CarmineEye => "carmine_eye",
+            AnimationKind::Rainline => "tempest",
+            AnimationKind::SunkenCathedral => "abyss",
+            AnimationKind::Emberfall => "fallout",
+            AnimationKind::BiolumeGrove => "bloom",
+            AnimationKind::LiminalArchive => "dead_channel",
+            AnimationKind::MilkyWay => "nebula",
         };
 
         let default_path = format!("assets/music/{folder}/{folder}.ogg");

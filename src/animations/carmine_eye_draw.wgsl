@@ -1,0 +1,75 @@
+struct DrawParams {
+    layout: vec4<f32>,
+    grid: vec4<u32>,
+};
+
+struct CellBuffer {
+    cells: array<vec4<u32>>,
+};
+
+@group(0) @binding(0) var<uniform> draw: DrawParams;
+@group(0) @binding(1) var<storage, read> output_buffer: CellBuffer;
+@group(0) @binding(2) var glyph_atlas: texture_2d<f32>;
+@group(0) @binding(3) var glyph_sampler: sampler;
+
+struct VertexOutput {
+    @builtin(position) position: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    @location(1) color: vec3<f32>,
+    @location(2) @interpolate(flat) glyph_index: u32,
+};
+
+@vertex
+fn vs_main(
+    @builtin(vertex_index) vertex_index: u32,
+    @builtin(instance_index) instance_index: u32,
+) -> VertexOutput {
+    let corners = array<vec2<f32>, 6>(
+        vec2<f32>(0.0, 0.0),
+        vec2<f32>(1.0, 0.0),
+        vec2<f32>(1.0, 1.0),
+        vec2<f32>(0.0, 0.0),
+        vec2<f32>(1.0, 1.0),
+        vec2<f32>(0.0, 1.0)
+    );
+
+    let width = draw.grid.x;
+    let cell_x = instance_index % width;
+    let cell_y = instance_index / width;
+    let cell = output_buffer.cells[instance_index];
+    let corner = corners[vertex_index];
+
+    let local_px = (vec2<f32>(f32(cell_x), f32(cell_y)) + corner) * draw.layout.zw;
+    let ndc = vec2<f32>(
+        (local_px.x / max(draw.layout.x, 1.0)) * 2.0 - 1.0,
+        1.0 - (local_px.y / max(draw.layout.y, 1.0)) * 2.0
+    );
+
+    let glyph_index = cell.x;
+    let atlas_column = glyph_index % 5u;
+    let atlas_row = glyph_index / 5u;
+    let atlas_pixel = vec2<f32>(
+        f32(atlas_column * 8u + 1u),
+        f32(atlas_row * 12u + 2u)
+    ) + corner * vec2<f32>(5.0, 7.0);
+    let atlas_uv = atlas_pixel / vec2<f32>(40.0, 48.0);
+
+    var output: VertexOutput;
+    output.position = vec4<f32>(ndc, 0.0, 1.0);
+    output.uv = atlas_uv;
+    output.color = vec3<f32>(f32(cell.y), f32(cell.z), f32(cell.w)) / 255.0;
+    output.glyph_index = glyph_index;
+    return output;
+}
+
+@fragment
+fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+    if input.glyph_index == 0u {
+        discard;
+    }
+    let coverage = textureSample(glyph_atlas, glyph_sampler, input.uv).r;
+    if coverage < 0.5 {
+        discard;
+    }
+    return vec4<f32>(input.color, coverage);
+}

@@ -85,11 +85,22 @@ pub fn show(
     // app's repaint rate intact, reducing CPU work on weaker machines.
     let simulation_fps = (target_fps * animation_quality.clamp(0.25, 1.0)).max(15.0);
     let frame_time = 1.0 / simulation_fps;
-    let mut steps = 0;
-    while *accumulator >= frame_time && steps < 8 {
-        *frame = animation.update(frame_time);
-        *accumulator -= frame_time;
-        steps += 1;
+    if animation.discard_catch_up_updates() {
+        // Dense real-time scenes are more responsive when they render the
+        // latest state once, rather than spending multiple consecutive
+        // simulation passes catching up on frames the user never saw.
+        if *accumulator >= frame_time {
+            let update_delta = (*accumulator).min(0.05);
+            *frame = animation.update(update_delta);
+            *accumulator = 0.0;
+        }
+    } else {
+        let mut steps = 0;
+        while *accumulator >= frame_time && steps < 8 {
+            *frame = animation.update(frame_time);
+            *accumulator -= frame_time;
+            steps += 1;
+        }
     }
 
     let offset = animation.viewport_offset();

@@ -1253,7 +1253,7 @@ pub fn show(
                         {
                             ui.add_space(10.0);
                             ui.label(
-                                egui::RichText::new("GRAPHICS / CARMINE EYE")
+                                egui::RichText::new("GRAPHICS / GPU ACCELERATION")
                                     .size(7.0)
                                     .strong()
                                     .color(egui::Color32::from_rgb(116, 190, 213)),
@@ -1263,7 +1263,7 @@ pub fn show(
                                 ui,
                                 "nexus_carmine_eye_gpu_compute_toggle",
                                 "GPU COMPUTE",
-                                "CALCULATE CARMINE EYE SHADING ON THE GRAPHICS PROCESSOR",
+                                "USE THE GRAPHICS PROCESSOR FOR SUPPORTED ENVIRONMENTS",
                                 *carmine_eye_gpu_enabled,
                             ) {
                                 *carmine_eye_gpu_enabled = !*carmine_eye_gpu_enabled;

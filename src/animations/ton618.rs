@@ -342,7 +342,11 @@ impl Animation for Ton618 {
     }
 
     fn set_cell_aspect(&mut self, aspect: f32) {
-        self.cell_aspect = aspect.clamp(0.25, 1.0);
+        let aspect = aspect.clamp(0.25, 1.0);
+        if (self.cell_aspect - aspect).abs() > 0.0001 {
+            self.cell_aspect = aspect;
+            self.cpu_paths.clear();
+        }
     }
 
     fn cell_size_scale(&self) -> f32 {

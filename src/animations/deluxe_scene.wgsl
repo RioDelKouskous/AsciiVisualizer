@@ -237,7 +237,7 @@ fn galaxy_color(screen_x: f32, screen_y: f32, aspect: f32, time: f32, x: u32, y:
     // A broad, inclined barred spiral. The viewport aspect is included in the
     // coordinate system so the galaxy keeps its proper proportions on 16:10,
     // 16:9 and ultrawide displays.
-    let plane = vec2<f32>(screen_x * aspect / 1.48, screen_y / 0.70);
+    let plane = vec2<f32>(screen_x * aspect / 1.48, screen_y / 0.88);
     let rotation = time * 0.004;
     let cs = cos(rotation);
     let sn = sin(rotation);

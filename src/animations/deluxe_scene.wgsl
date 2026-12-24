@@ -191,14 +191,14 @@ fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, aspect: f32, ti
         let paper_ink = vec3<f32>(0.66, 0.46, 0.22);
         color = mix(paper_base, paper_ink, ornament * 0.68)
             + vec3<f32>(paper_variation - 0.5) * 0.018;
-        glyph = 20u;
+        glyph = u32(round(clamp(3.0 + ornament * 10.0, 3.0, 13.0)));
 
         if wall_v > 0.925 {
             color = vec3<f32>(0.70, 0.55, 0.31);
-            glyph = 20u;
+            glyph = 10u;
         } else if wall_v < 0.055 {
             color = vec3<f32>(0.76, 0.64, 0.39);
-            glyph = 20u;
+            glyph = 10u;
         }
         if hit.side == 1u {
             color *= vec3<f32>(0.92, 0.92, 0.88);
@@ -211,7 +211,7 @@ fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, aspect: f32, ti
             && abs(wall_v - 0.80) < 0.045;
         if outlet {
             color = vec3<f32>(0.97, 0.88, 0.66);
-            glyph = 20u;
+            glyph = 12u;
         }
 
         let fog = soft_edge(11.0, 23.0, perpendicular) * 0.24;
@@ -231,7 +231,7 @@ fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, aspect: f32, ti
             color = vec3<f32>(0.62, 0.46, 0.28)
                 + vec3<f32>(carpet_variation, carpet_variation * 0.78, carpet_variation * 0.48)
                 - vec3<f32>(carpet_stain, carpet_stain * 0.76, carpet_stain * 0.48);
-            glyph = 20u;
+            glyph = u32(round(8.0 + weave * 3.0));
         } else {
             let tile_id = hash2(
                 u32(abs(floor(world.x / 2.4))),
@@ -245,7 +245,10 @@ fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, aspect: f32, ti
             color = vec3<f32>(0.82, 0.78, 0.68)
                 + vec3<f32>(panel_tone - 0.5) * 0.018
                 - vec3<f32>(0.12, 0.11, 0.085) * seam;
-            glyph = 20u;
+            glyph = select(10u, 11u, seam > 0.42);
+            if seam > 0.78 {
+                glyph = 12u;
+            }
             let fixture_x = abs(tile.x - 0.5);
             let fixture_y = abs(tile.y - 0.5);
             let has_fixture = tile_id % 6u < 4u;
@@ -268,8 +271,7 @@ fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, aspect: f32, ti
             let blink_seconds = 0.055 + f32((pulse_seed >> 16u) & 255u) / 255.0 * 0.075;
             let hard_off = pulse_roll > 0.64 && flicker_phase < blink_seconds * flicker_frequency;
             let flicker = select(1.0, 0.0, hard_off);
-            // The whole panel remains filled; the light fixture overlays it.
-            glyph = 20u;
+            // Keep the ceiling panel as ASCII linework beneath each light.
             if fixture > 0.1 {
                 if flicker > 0.5 {
                     color = mix(color, vec3<f32>(1.0, 0.94, 0.78), fixture * 0.98);

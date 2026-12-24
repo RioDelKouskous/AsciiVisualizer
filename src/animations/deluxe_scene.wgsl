@@ -318,8 +318,8 @@ fn galaxy_color(screen_x: f32, screen_y: f32, aspect: f32, time: f32, x: u32, y:
             -pow(along / (0.045 + knot_radius * 0.01), 2.0)
             -pow(across / width, 2.0)
         );
-        let texture = 0.72 + 0.28 * fine_turbulence;
-        color += vec3<f32>(0.18, 0.055, 0.24) * knot * texture;
+        let knot_noise = 0.72 + 0.28 * fine_turbulence;
+        color += vec3<f32>(0.18, 0.055, 0.24) * knot * knot_noise;
     }
 
     // Compact globular clusters sit in the outer halo, away from the arms.

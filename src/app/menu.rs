@@ -2699,14 +2699,14 @@ fn deluxe_environment_card(
     };
     let description = match kind {
         AnimationKind::CarmineEye => "A LIVING EYE THAT TRACKS YOUR GAZE.",
-        AnimationKind::LiminalArchive => "LEVEL 0: EMPTY OFFICE ROOMS, CARPET AND FLUORESCENT LIGHTS.",
-        AnimationKind::MilkyWay => "A DENSE FOUR-ARMED SPIRAL, SEEN FROM A FIXED DISTANCE.",
+        AnimationKind::LiminalArchive => "LEVEL 0: AN EMPTY, ENDLESS MAZE OF YELLOW OFFICE ROOMS.",
+        AnimationKind::MilkyWay => "A DETAILED BARRED SPIRAL WITH DUST LANES AND STAR-FORMING ARMS.",
         _ => "",
     };
     let feature = match kind {
         AnimationKind::CarmineEye => "POINTER GAZE  ·  MORPHING IRIS  ·  CRIMSON GLOW",
-        AnimationKind::LiminalArchive => "LEFT CLICK  ·  FLASHLIGHT ON / OFF",
-        AnimationKind::MilkyWay => "LEFT CLICK  ·  PAUSE / RESUME ROTATION",
+        AnimationKind::LiminalArchive => "HOLD LEFT CLICK  ·  MOVE CURSOR TO AIM FLASHLIGHT",
+        AnimationKind::MilkyWay => "LEFT CLICK  ·  PAUSE / RESUME SLOW ROTATION",
         _ => "",
     };
     painter.text(

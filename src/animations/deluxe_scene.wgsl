@@ -533,7 +533,7 @@ fn fairy_fountain_color(
         }
 
         // Visible grass blades at several angles, with brighter tips catching the sun.
-        if v > 0.59 && pixel_hash % 9u == 0u {
+        if v > 0.59 && pixel_hash % 3u == 0u {
             let blade = pixel_hash % 4u;
             if blade == 0u {
                 color = vec3<f32>(0.37, 0.70, 0.31);
@@ -569,8 +569,8 @@ fn fairy_fountain_color(
                 vec3<f32>(0.39, 0.40, 0.34),
                 seam < 0.035 || tile_id % 11u == 0u,
             );
-            glyph = select(0u, 10u, seam < 0.035);
-            if tile_id % 9u == 0u { glyph = 2u; }
+            glyph = select(10u, 2u, seam >= 0.035);
+            if tile_id % 4u == 0u { glyph = 2u; }
         }
     }
 
@@ -583,7 +583,7 @@ fn fairy_fountain_color(
         let ring = abs(dais - 0.83);
         color = select(vec3<f32>(0.48, 0.46, 0.36), vec3<f32>(0.72, 0.65, 0.48), ring < 0.045);
         let stone_hash = hash2(u32(uv.x * 240.0) / 4u + 31u, u32(uv.y * 180.0) / 3u + 17u);
-        glyph = select(0u, 2u, stone_hash % 13u == 0u);
+        glyph = select(10u, 2u, stone_hash % 4u == 0u);
         if ring < 0.045 { glyph = 10u; }
     }
 
@@ -643,7 +643,7 @@ fn fairy_fountain_color(
                 0.44 + wave * 0.26,
                 0.55 + wave * 0.22,
             );
-            glyph = select(0u, select(9u, 11u, ripple > 0.76), ripple < -0.74 || ripple > 0.76);
+            glyph = select(9u, 11u, ripple > 0.0);
         }
     }
 
@@ -748,10 +748,27 @@ fn fairy_fountain_color(
         glyph = 12u;
     }
 
-    // The daylight scene has a continuous background; glyph zero would be discarded
-    // by the ASCII draw pass and turn the sky, grass, rocks and water black.
+    // Use real ASCII marks for the open scenery. Empty cells retain a subtle
+    // color underlay in the draw pass, so the sky and meadow never collapse to black.
     if glyph == 0u {
-        glyph = 20u;
+        let texture_roll = pixel_hash % 100u;
+        if pool_distance < 1.0 {
+            glyph = select(9u, 11u, (pixel_hash & 1u) != 0u);
+        } else if v < ridge && v < 0.55 {
+            if texture_roll < 72u {
+                glyph = select(1u, select(2u, 3u, pixel_hash % 3u == 2u), pixel_hash % 3u == 1u);
+            }
+        } else if v < 0.565 {
+            if texture_roll < 76u {
+                glyph = select(3u, 7u, (pixel_hash & 1u) != 0u);
+            }
+        } else if v < 0.685 {
+            if texture_roll < 82u {
+                glyph = select(6u, select(7u, 8u, pixel_hash % 3u == 2u), pixel_hash % 3u == 1u);
+            }
+        } else if texture_roll < 62u {
+            glyph = select(2u, 10u, (pixel_hash & 1u) != 0u);
+        }
     }
 
     let vignette = clamp(1.0 - dot(vec2<f32>(screen_x, screen_y), vec2<f32>(screen_x, screen_y)) * 0.025, 0.88, 1.0);

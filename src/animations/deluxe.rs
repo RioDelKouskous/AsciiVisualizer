@@ -490,7 +490,7 @@ impl DeluxeScene {
                     let ground_hash = Self::hash(x * 13 + 19, y * 17 + 41);
                     // Repeated blades break up the meadow into visible grass instead of
                     // leaving the whole field as a flat colour wash.
-                    if v > 0.59 && ground_hash % 9 == 0 {
+                    if v > 0.59 && ground_hash % 3 == 0 {
                         let blade = ground_hash % 4;
                         color = match blade {
                             0 => [0.37, 0.70, 0.31],
@@ -522,7 +522,7 @@ impl DeluxeScene {
                         } else {
                             [0.67, 0.62, 0.48]
                         };
-                        glyph = if seam < 0.035 { 10 } else if tile % 9 == 0 { 2 } else { 0 };
+                        glyph = if seam < 0.035 || tile % 4 == 0 { 10 } else { 2 };
                     }
                 }
 
@@ -539,7 +539,7 @@ impl DeluxeScene {
                         [0.48, 0.46, 0.36]
                     };
                     let stone_hash = Self::hash(x / 4 + 31, y / 3 + 17);
-                    glyph = if ring < 0.045 { 10 } else if stone_hash % 13 == 0 { 2 } else { 0 };
+                    glyph = if ring < 0.045 { 10 } else if stone_hash % 4 == 0 { 2 } else { 10 };
                 }
 
                 // Ornate golden rear arch, its paired columns and round medallions.
@@ -607,7 +607,7 @@ impl DeluxeScene {
                             0.44 + (ripple * 0.5 + 0.5) * 0.26,
                             0.55 + (ripple * 0.5 + 0.5) * 0.22,
                         ];
-                        glyph = if ripple > 0.76 { 11 } else if ripple < -0.74 { 9 } else { 0 };
+                        glyph = if ripple > 0.0 { 11 } else { 9 };
                     }
                 }
 
@@ -721,10 +721,37 @@ impl DeluxeScene {
                     glyph = 12;
                 }
 
-                // Daylight scenes must not leave the unmarked sky and meadow transparent.
-                // '#' keeps the CPU fallback textured while the GPU uses a solid fill glyph.
+                // Keep the landscape visibly ASCII: sky stipple, rock marks, grass blades,
+                // and small stone/water characters replace the old full-screen '#' fill.
                 if glyph == 0 {
-                    glyph = 18;
+                    let texture_hash = Self::hash(x * 31 + 17, y * 23 + 29);
+                    let roll = texture_hash % 100;
+                    if pool_d < 1.0 {
+                        glyph = if texture_hash & 1 == 0 { 9 } else { 11 };
+                    } else if v < ridge && v < 0.55 {
+                        if roll < 72 {
+                            glyph = match texture_hash % 3 {
+                                0 => 1,
+                                1 => 2,
+                                _ => 3,
+                            };
+                        }
+                    } else if v < 0.565 {
+                        if roll < 76 {
+                            glyph = if texture_hash & 1 == 0 { 3 } else { 7 };
+                        }
+                    } else if v < 0.685 {
+                        if roll < 82 {
+                            glyph = match texture_hash % 4 {
+                                0 => 6,
+                                1 => 7,
+                                2 => 8,
+                                _ => 5,
+                            };
+                        }
+                    } else if roll < 62 {
+                        glyph = if texture_hash & 1 == 0 { 2 } else { 10 };
+                    }
                 }
 
                 let vignette = (1.0
@@ -934,8 +961,12 @@ impl Animation for DeluxeScene {
     }
 
     fn cell_size_scale(&self) -> f32 {
-        // Match TON 618's finer showcase grid without changing Level 0 or the galaxy.
-        if self.scene == 2 { 0.72 } else { 1.0 }
+        // A finer showcase grid for the fountain, with a modest density bump for Level 0.
+        match self.scene {
+            0 => 0.86,
+            2 => 0.52,
+            _ => 1.0,
+        }
     }
 
     fn discard_catch_up_updates(&self) -> bool {

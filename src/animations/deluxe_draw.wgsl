@@ -68,12 +68,15 @@ fn vs_main(
 
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
-    if input.glyph_index == 0u {
+    let scene = u32(round(draw.color.y));
+    let is_ascii_showcase = scene == 0u || scene == 2u;
+    if input.glyph_index == 0u && !is_ascii_showcase {
         discard;
     }
-    let coverage = textureSample(glyph_atlas, glyph_sampler, input.uv).r;
-    if coverage < 0.5 {
-        discard;
+
+    var coverage = 0.0;
+    if input.glyph_index != 0u {
+        coverage = textureSample(glyph_atlas, glyph_sampler, input.uv).r;
     }
 
     let srgb = clamp(input.color * draw.color.x, vec3<f32>(0.0), vec3<f32>(1.0));
@@ -82,5 +85,18 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         pow((srgb + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4)),
         srgb > vec3<f32>(0.04045)
     );
+
+    if is_ascii_showcase {
+        // A subdued material tint sits behind the symbols, avoiding black
+        // holes without replacing the ASCII glyphs with solid-block characters.
+        let background_level = select(0.24, 0.26, scene == 2u);
+        let glyph_level = select(0.82, 0.94, scene == 2u);
+        let level = mix(background_level, glyph_level, coverage);
+        return vec4<f32>(linear * level, 1.0);
+    }
+
+    if coverage < 0.5 {
+        discard;
+    }
     return vec4<f32>(linear, coverage);
 }

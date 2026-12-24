@@ -134,7 +134,7 @@ impl egui_wgpu::CallbackTrait for DeluxeCallback {
         for value in [self.frame.width as u32, self.frame.height as u32, 0, 0] {
             draw.extend_from_slice(&value.to_ne_bytes());
         }
-        for value in [self.color_scale, 0.0, 0.0, 0.0] {
+        for value in [self.color_scale, self.frame.scene as f32, 0.0, 0.0] {
             draw.extend_from_slice(&value.to_ne_bytes());
         }
         queue.write_buffer(&resources.draw_params, 0, &draw);

@@ -222,6 +222,7 @@ struct Ton618Resources {
     scene_params: wgpu::Buffer,
     scene_bind_group: wgpu::BindGroup,
     patterns_buffer: wgpu::Buffer,
+    gas_buffer: wgpu::Buffer,
     output_buffer: wgpu::Buffer,
 
     draw_pipeline: wgpu::RenderPipeline,
@@ -349,6 +350,19 @@ impl Ton618Resources {
         });
         queue.write_buffer(&patterns_buffer, 0, &pattern_bytes);
 
+        let gas_values = build_gas_texture();
+        let mut gas_bytes = Vec::with_capacity(gas_values.len() * 4);
+        for value in gas_values {
+            gas_bytes.extend_from_slice(&value.to_ne_bytes());
+        }
+        let gas_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("NEXUS TON 618 precomputed turbulent gas texture"),
+            size: gas_bytes.len().max(16) as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(&gas_buffer, 0, &gas_bytes);
+
         let atlas = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("NEXUS TON 618 printable ASCII glyph atlas"),
             size: wgpu::Extent3d {
@@ -426,6 +440,10 @@ impl Ton618Resources {
                     binding: 3,
                     resource: output_buffer.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: gas_buffer.as_entire_binding(),
+                },
             ],
         });
         let draw_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -461,6 +479,7 @@ impl Ton618Resources {
             scene_params,
             scene_bind_group,
             patterns_buffer,
+            gas_buffer,
             output_buffer,
             draw_pipeline,
             draw_params,
@@ -544,6 +563,10 @@ impl Ton618Resources {
                     binding: 3,
                     resource: self.output_buffer.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: self.gas_buffer.as_entire_binding(),
+                },
             ],
         });
 
@@ -571,6 +594,54 @@ impl Ton618Resources {
             ],
         });
     }
+}
+
+fn gas_hash(mut value: u32) -> u32 {
+    value = value.wrapping_mul(0x9E37_79B9).wrapping_add(0x85EB_CA6B);
+    value ^= value >> 16;
+    value = value.wrapping_mul(0x7FEB_352D);
+    value ^= value >> 15;
+    value
+}
+
+fn gas_random(value: u32) -> f32 {
+    (gas_hash(value) & 0x00FF_FFFF) as f32 / 16_777_215.0
+}
+
+fn build_gas_texture() -> Vec<f32> {
+    const TEX_R: usize = 48;
+    const TEX_PHI: usize = 512;
+
+    let mut waves = [(0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32); 16];
+    let mut norm_squared = 0.0_f32;
+    for (index, wave) in waves.iter_mut().enumerate() {
+        let seed = index as u32 + 7;
+        let arm_count = 1.0 + (gas_hash(seed) % 14) as f32;
+        let radial_twist = gas_random(seed + 101) * 5.0 - 2.5;
+        let phase = gas_random(seed + 211) * std::f32::consts::TAU;
+        let amplitude = 0.4 + gas_random(seed + 307) * 0.6;
+        *wave = (arm_count, radial_twist, phase, amplitude);
+        norm_squared += amplitude * amplitude;
+    }
+    let normalization = (norm_squared * 0.5).max(0.0001).sqrt();
+
+    let mut texture = Vec::with_capacity(TEX_R * TEX_PHI);
+    for row in 0..TEX_R {
+        let radius = 2.6 + (9.0 - 2.6) * row as f32 / (TEX_R - 1) as f32;
+        let ring = 0.85 + 0.15 * (radius * 9.0).sin();
+        for column in 0..TEX_PHI {
+            let angle = column as f32 / TEX_PHI as f32 * std::f32::consts::TAU;
+            let mut modulation = 0.0_f32;
+            for (arm_count, radial_twist, phase, amplitude) in waves {
+                modulation += amplitude
+                    * (arm_count * angle + radial_twist * radius + phase).sin();
+            }
+            let gas = ring
+                * (1.0 + 0.38 * modulation / normalization).clamp(0.2, 1.7);
+            texture.push(gas);
+        }
+    }
+    texture
 }
 
 fn build_glyph_assets() -> (Vec<u8>, Vec<f32>) {
@@ -684,7 +755,15 @@ fn build_glyph_assets() -> (Vec<u8>, Vec<f32>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{build_glyph_assets, ATLAS_HEIGHT, ATLAS_WIDTH, GLYPH_COUNT, SAMPLE_COUNT};
+    use super::{build_gas_texture, build_glyph_assets, ATLAS_HEIGHT, ATLAS_WIDTH, GLYPH_COUNT, SAMPLE_COUNT};
+
+    #[test]
+    fn ton618_precomputes_finite_wrapped_gas_texture() {
+        let gas = build_gas_texture();
+        assert_eq!(gas.len(), 48 * 512);
+        assert!(gas.iter().all(|value| value.is_finite() && *value >= 0.0));
+        assert!(gas.iter().any(|value| *value > 1.0));
+    }
 
     #[test]
     fn ton618_builds_full_printable_ascii_atlas_and_signatures() {

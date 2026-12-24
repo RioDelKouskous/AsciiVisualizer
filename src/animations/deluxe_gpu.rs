@@ -14,6 +14,14 @@ struct FrameState {
     height: usize,
     time: f32,
     scene: u32,
+    pointer: [f32; 2],
+    pointer_active: bool,
+    primary_down: bool,
+    flashlight_on: bool,
+    click_position: [f32; 2],
+    supernova: f32,
+    flashlight_pulse: f32,
+    warp_pulse: f32,
     sequence: u64,
 }
 
@@ -26,9 +34,38 @@ impl DeluxeGpu {
         Self { frame: None }
     }
 
-    pub(super) fn update_frame(&mut self, width: usize, height: usize, time: f32, scene: u32) {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn update_frame(
+        &mut self,
+        width: usize,
+        height: usize,
+        time: f32,
+        scene: u32,
+        pointer: [f32; 2],
+        pointer_active: bool,
+        primary_down: bool,
+        flashlight_on: bool,
+        click_position: [f32; 2],
+        supernova: f32,
+        flashlight_pulse: f32,
+        warp_pulse: f32,
+    ) {
         let sequence = NEXT_DELUXE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        self.frame = Some(FrameState { width, height, time, scene, sequence });
+        self.frame = Some(FrameState {
+            width,
+            height,
+            time,
+            scene,
+            pointer,
+            pointer_active,
+            primary_down,
+            flashlight_on,
+            click_position,
+            supernova,
+            flashlight_pulse,
+            warp_pulse,
+            sequence,
+        });
     }
 
     pub(super) fn paint(
@@ -104,11 +141,35 @@ impl egui_wgpu::CallbackTrait for DeluxeCallback {
 
         if resources.last_sequence != Some(self.frame.sequence) {
             let screen_aspect = (self.rect.width() / self.rect.height().max(1.0)).max(0.35);
-            let mut compute = Vec::with_capacity(32);
+            let mut compute = Vec::with_capacity(80);
             for value in [self.frame.width as u32, self.frame.height as u32, self.frame.scene, 0] {
                 compute.extend_from_slice(&value.to_ne_bytes());
             }
             for value in [self.frame.time, screen_aspect, 0.0, 0.0] {
+                compute.extend_from_slice(&value.to_ne_bytes());
+            }
+            for value in [
+                self.frame.pointer[0],
+                self.frame.pointer[1],
+                self.frame.click_position[0],
+                self.frame.click_position[1],
+            ] {
+                compute.extend_from_slice(&value.to_ne_bytes());
+            }
+            for value in [
+                self.frame.supernova,
+                self.frame.flashlight_pulse,
+                self.frame.warp_pulse,
+                0.0,
+            ] {
+                compute.extend_from_slice(&value.to_ne_bytes());
+            }
+            for value in [
+                self.frame.pointer_active as u32,
+                self.frame.primary_down as u32,
+                self.frame.flashlight_on as u32,
+                0,
+            ] {
                 compute.extend_from_slice(&value.to_ne_bytes());
             }
             queue.write_buffer(&resources.compute_params, 0, &compute);
@@ -212,7 +273,7 @@ impl DeluxeResources {
 
         let compute_params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("NEXUS Deluxe compute parameters"),
-            size: 32,
+            size: 80,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });

@@ -440,7 +440,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
     if params.size.z == 0u {
         let level_y = (uv.y - LEVEL_ZERO_HORIZON) * 2.0;
-        result = level_zero_color(uv, screen_x, level_y, max(params.motion.y, 0.35), params.motion.x, hash);
+        let aspect = max(params.motion.y, 0.35);
+        result = level_zero_color(uv, screen_x, level_y, aspect, params.motion.x, hash);
 
         // A held click creates a warm central hotspot and a softer halo around
         // the cursor aim. Releasing the button removes the torch immediately.

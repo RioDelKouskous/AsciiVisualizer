@@ -238,7 +238,7 @@ fn galaxy_color(screen_x: f32, screen_y: f32, aspect: f32, time: f32, x: u32, y:
     // along the viewing direction so the gas has depth instead of reading as
     // four flat, neon ribbons.
     let plane = vec2<f32>(screen_x * aspect / 1.58, screen_y / 1.08);
-    let rotation = time * 0.003;
+    let rotation = time * 0.020;
     let cs = cos(rotation);
     let sn = sin(rotation);
     let rotated = vec2<f32>(
@@ -249,10 +249,10 @@ fn galaxy_color(screen_x: f32, screen_y: f32, aspect: f32, time: f32, x: u32, y:
     let core_radius = length(rotated);
     let bar_x = rotated.x * 0.94 + rotated.y * 0.34;
     let bar_y = -rotated.x * 0.34 + rotated.y * 0.94;
-    let bar = exp(-pow(bar_y / 0.055, 2.0))
-        * exp(-pow(abs(bar_x) / 0.34, 4.0))
+    let bar = exp(-pow(bar_y / 0.040, 2.0))
+        * exp(-pow(abs(bar_x) / 0.24, 4.0))
         * soft_edge(0.02, 0.10, core_radius);
-    let bulge = exp(-pow(core_radius / 0.24, 2.0));
+    let bulge = exp(-pow(core_radius / 0.19, 2.0));
     let nucleus = exp(-core_radius * 25.0);
     let halo = exp(-core_radius * 1.42)
         * (1.0 - soft_edge(0.96, 1.40, core_radius));
@@ -266,8 +266,8 @@ fn galaxy_color(screen_x: f32, screen_y: f32, aspect: f32, time: f32, x: u32, y:
     for (var slice = 0u; slice < 8u; slice += 1u) {
         let depth = (f32(slice) + 0.5) / 8.0 * 1.32 - 0.66;
         let p = vec2<f32>(
-            rotated.x + depth * 0.14,
-            rotated.y * 0.94 - depth * 0.24,
+            rotated.x + depth * 0.045,
+            rotated.y * 0.94 - depth * 0.075,
         );
         let radius = length(p);
         let safe_radius = max(radius, 0.016);
@@ -279,7 +279,7 @@ fn galaxy_color(screen_x: f32, screen_y: f32, aspect: f32, time: f32, x: u32, y:
         let arm_distance = abs(wrapped_phase) * radius * 0.25;
         let arm_width = 0.022 + radius * 0.030;
         let arm_core = exp(-pow(arm_distance / (arm_width * 0.68), 2.0));
-        let arm_cloud = exp(-pow(arm_distance / (arm_width * 3.2), 2.0));
+        let arm_cloud = exp(-pow(arm_distance / (arm_width * 4.2), 2.0));
         let disk_edge = 1.0 - soft_edge(1.02, 1.36, radius);
         let disk_density = exp(-radius * 1.08) * disk_edge;
         let vertical_density = exp(-pow(depth / 0.52, 2.0));
@@ -292,7 +292,7 @@ fn galaxy_color(screen_x: f32, screen_y: f32, aspect: f32, time: f32, x: u32, y:
         let broad_cloud = soft_edge(0.34, 0.77, cloud_noise);
         let fine_wisps = pow(max(fine_noise - 0.58, 0.0), 1.7);
         let inter_arm_gas = soft_edge(0.53, 0.86, broad_noise) * 0.20;
-        let irregularity = 0.64 + broad_noise * 0.58 + fine_noise * 0.30;
+        let irregularity = 0.88 + broad_noise * 0.20 + fine_noise * 0.10;
 
         // A dense inner edge gives each arm a dark, sculpted dust lane.
         let dust_phase = wrap_angle(spiral_phase + 0.34 + (broad_noise - 0.5) * 0.20);
@@ -308,8 +308,8 @@ fn galaxy_color(screen_x: f32, screen_y: f32, aspect: f32, time: f32, x: u32, y:
 
         // Volume exists between the main arms too, but is dimmer and softer.
         let density_shape = (
-            arm_cloud * (0.58 + broad_cloud * 0.26)
-            + arm_core * (0.24 + fine_wisps * 0.34)
+            arm_cloud * (0.88 + broad_cloud * 0.20)
+            + arm_core * (0.38 + fine_wisps * 0.24)
             + broad_cloud * inter_arm_gas * 0.62
             + fine_wisps * arm_cloud * 0.22
         ) * disk_density * vertical_density * irregularity;

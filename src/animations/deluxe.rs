@@ -342,7 +342,7 @@ impl DeluxeScene {
         let height = frame.len();
         let width = frame.first().map_or(0, Vec::len);
         let aspect = (width as f32 * self.cell_aspect) / height.max(1) as f32;
-        let rotation = self.time * 0.003;
+        let rotation = self.time * 0.020;
         let (sn, cs) = rotation.sin_cos();
 
         for y in 0..height {
@@ -356,10 +356,10 @@ impl DeluxeScene {
                 let core_radius = (rx * rx + ry * ry).sqrt();
                 let bar_x = rx * 0.94 + ry * 0.34;
                 let bar_y = -rx * 0.34 + ry * 0.94;
-                let bar = (-(bar_y / 0.055).powi(2)).exp()
-                    * (-(bar_x.abs() / 0.34).powi(4)).exp()
+                let bar = (-(bar_y / 0.040).powi(2)).exp()
+                    * (-(bar_x.abs() / 0.24).powi(4)).exp()
                     * Self::smooth(0.02, 0.10, core_radius);
-                let bulge = (-(core_radius / 0.24).powi(2)).exp();
+                let bulge = (-(core_radius / 0.19).powi(2)).exp();
                 let nucleus = (-core_radius * 25.0).exp();
                 let halo = (-core_radius * 1.42).exp()
                     * (1.0 - Self::smooth(0.96, 1.40, core_radius));
@@ -372,8 +372,8 @@ impl DeluxeScene {
                 // uses eight. Both use the same noise-shaped volume and dust.
                 for slice in 0..6 {
                     let depth = (slice as f32 + 0.5) / 6.0 * 1.32 - 0.66;
-                    let px = rx + depth * 0.14;
-                    let py = ry * 0.94 - depth * 0.24;
+                    let px = rx + depth * 0.045;
+                    let py = ry * 0.94 - depth * 0.075;
                     let radius = (px * px + py * py).sqrt();
                     let safe_radius = radius.max(0.016);
                     let angle = py.atan2(px);
@@ -382,7 +382,7 @@ impl DeluxeScene {
                     let arm_distance = wrapped_phase.abs() * radius * 0.25;
                     let arm_width = 0.022 + radius * 0.030;
                     let arm_core = (-(arm_distance / (arm_width * 0.68)).powi(2)).exp();
-                    let arm_cloud = (-(arm_distance / (arm_width * 3.2)).powi(2)).exp();
+                    let arm_cloud = (-(arm_distance / (arm_width * 4.2)).powi(2)).exp();
                     let disk_edge = 1.0 - Self::smooth(1.02, 1.36, radius);
                     let disk_density = (-radius * 1.08).exp() * disk_edge;
                     let vertical_density = (-(depth / 0.52).powi(2)).exp();
@@ -399,7 +399,7 @@ impl DeluxeScene {
                     let broad_cloud = Self::smooth(0.34, 0.77, cloud_noise);
                     let fine_wisps = (fine_noise - 0.58).max(0.0).powf(1.7);
                     let inter_arm_gas = Self::smooth(0.53, 0.86, broad_noise) * 0.20;
-                    let irregularity = 0.64 + broad_noise * 0.58 + fine_noise * 0.30;
+                    let irregularity = 0.88 + broad_noise * 0.20 + fine_noise * 0.10;
 
                     let dust_phase = spiral_phase + 0.34 + (broad_noise - 0.5) * 0.20;
                     let dust_wrapped = dust_phase.sin().atan2(dust_phase.cos());
@@ -414,8 +414,8 @@ impl DeluxeScene {
                     total_dust += dust / 6.0;
 
                     let density_shape = (
-                        arm_cloud * (0.58 + broad_cloud * 0.26)
-                        + arm_core * (0.24 + fine_wisps * 0.34)
+                        arm_cloud * (0.88 + broad_cloud * 0.20)
+                        + arm_core * (0.38 + fine_wisps * 0.24)
                         + broad_cloud * inter_arm_gas * 0.62
                         + fine_wisps * arm_cloud * 0.22
                     ) * disk_density * vertical_density * irregularity;

@@ -66,7 +66,6 @@ fn trace_ray(px: f32, py: f32) -> RaySample {
 
     let tilt = params.camera.x;
     let cam_distance = params.camera.y;
-    let unit = params.camera.z;
     let cell_aspect = max(params.camera.w, 0.25);
     let sin_tilt = sin(tilt);
     let cos_tilt = cos(tilt);

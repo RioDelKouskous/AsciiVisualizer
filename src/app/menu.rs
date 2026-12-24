@@ -2594,6 +2594,7 @@ fn show_environment_plus_page(ui: &mut egui::Ui, time: f32) -> (bool, Option<Ani
             + row_count.saturating_sub(1) as f32 * gap;
         let left_pad = ((available - row_width) * 0.5).max(0.0);
         ui.horizontal(|row_ui| {
+            row_ui.spacing_mut().item_spacing.x = 0.0;
             row_ui.add_space(left_pad);
             for index in start..row_end {
                 if index > start {

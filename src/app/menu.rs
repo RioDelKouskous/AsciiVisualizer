@@ -244,7 +244,6 @@ pub fn show(
                 AnimationKind::Flood,
                 AnimationKind::Rainline,
                 AnimationKind::SunkenCathedral,
-                AnimationKind::WhisperingWoods,
                 AnimationKind::Emberfall,
             ];
             if super::game_2048::origin_is_unlocked() {
@@ -3596,7 +3595,6 @@ fn environment_key(kind: AnimationKind) -> &'static str {
         AnimationKind::CarmineEye => "carmine_eye",
         AnimationKind::Rainline => "rainline",
         AnimationKind::SunkenCathedral => "sunken_cathedral",
-        AnimationKind::WhisperingWoods => "whispering_woods",
         AnimationKind::Emberfall => "emberfall",
         AnimationKind::LiminalArchive => "liminal_archive",
         AnimationKind::MilkyWay => "milky_way",
@@ -3639,7 +3637,6 @@ fn palette_for(kind: AnimationKind) -> CardPalette {
         AnimationKind::CarmineEye => CardPalette { start: [31, 2, 8], middle: [148, 14, 30], end: [255, 104, 67] },
         AnimationKind::Rainline => CardPalette { start: [8, 24, 43], middle: [28, 102, 143], end: [134, 218, 237] },
         AnimationKind::SunkenCathedral => CardPalette { start: [3, 24, 42], middle: [17, 104, 111], end: [166, 207, 165] },
-        AnimationKind::WhisperingWoods => CardPalette { start: [18, 49, 39], middle: [55, 111, 70], end: [193, 171, 105] },
         AnimationKind::Emberfall => CardPalette { start: [43, 13, 17], middle: [169, 47, 21], end: [255, 187, 83] },
         AnimationKind::LiminalArchive => CardPalette { start: [36, 32, 18], middle: [132, 108, 57], end: [255, 224, 142] },
         AnimationKind::MilkyWay => CardPalette { start: [13, 18, 60], middle: [103, 76, 182], end: [170, 223, 255] },
@@ -4235,18 +4232,6 @@ fn paint_environment_icon(
             for (x, y) in [(-13.0_f32, 5.0_f32), (-10.0, 8.0), (11.0, 7.0), (14.0, 4.0)] {
                 icon_dot(painter, center, x, y + pulse, 1.1, scale, accent);
             }
-        }
-        AnimationKind::WhisperingWoods => {
-            // Framing trees, a winding river and a few drifting leaves.
-            icon_polyline(painter, center, &[(-13.0, 12.0), (-13.0, -12.0), (-8.0, -15.0), (-3.0, -10.0)], scale, bold);
-            icon_polyline(painter, center, &[(13.0, 12.0), (13.0, -12.0), (8.0, -15.0), (3.0, -10.0)], scale, bold);
-            icon_polyline(painter, center, &[(-11.0, -4.0), (-6.0, -8.0), (-1.0, -4.0)], scale, stroke);
-            icon_polyline(painter, center, &[(11.0, -4.0), (6.0, -8.0), (1.0, -4.0)], scale, stroke);
-            icon_polyline(painter, center, &[(-2.0, -2.0), (2.0, 2.0), (-2.0, 7.0), (2.0, 12.0)], scale, bold);
-            icon_polyline(painter, center, &[(2.0, -2.0), (-2.0, 2.0), (2.0, 7.0), (-2.0, 12.0)], scale, thin);
-            icon_dot(painter, center, -3.0, -12.0 + pulse, 1.2, scale, accent);
-            icon_dot(painter, center, 5.0, -9.0 - pulse, 0.9, scale, accent);
-            icon_dot(painter, center, 0.0, -15.0 + pulse, 0.8, scale, accent);
         }
         AnimationKind::Emberfall => {
             // A proper caldera: broad cone, indented crater, lava falls and eruption plume.

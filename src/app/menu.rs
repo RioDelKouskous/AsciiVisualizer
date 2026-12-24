@@ -2394,22 +2394,26 @@ fn paint_environment_plus_transition(
     }
     ctx.request_repaint();
 
-    let raw = if progress < 0.5 { progress * 2.0 } else { (1.0 - progress) * 2.0 };
-    let phase = raw * raw * (3.0 - 2.0 * raw);
-    let boundary_x = if to_deluxe {
-        if progress < 0.5 {
-            screen.left() + screen.width() * phase
-        } else {
-            screen.right() - screen.width() * phase
-        }
+    let raw = if progress < 0.5 {
+        progress * 2.0
     } else {
-        screen.right() - screen.width() * phase
+        (1.0 - progress) * 2.0
     };
-
-    let covered = if to_deluxe {
-        egui::Rect::from_min_max(screen.min, egui::pos2(boundary_x, screen.bottom()))
+    let phase = raw * raw * (3.0 - 2.0 * raw);
+    let (boundary_x, covered) = if to_deluxe {
+        if progress < 0.5 {
+            let x = screen.left() + screen.width() * phase;
+            (x, egui::Rect::from_min_max(screen.min, egui::pos2(x, screen.bottom())))
+        } else {
+            let x = screen.right() - screen.width() * phase;
+            (x, egui::Rect::from_min_max(egui::pos2(x, screen.top()), screen.max))
+        }
+    } else if progress < 0.5 {
+        let x = screen.right() - screen.width() * phase;
+        (x, egui::Rect::from_min_max(egui::pos2(x, screen.top()), screen.max))
     } else {
-        egui::Rect::from_min_max(egui::pos2(boundary_x, screen.top()), screen.max)
+        let x = screen.left() + screen.width() * phase;
+        (x, egui::Rect::from_min_max(screen.min, egui::pos2(x, screen.bottom())))
     };
 
     let painter = ctx.layer_painter(egui::LayerId::new(
@@ -2418,8 +2422,8 @@ fn paint_environment_plus_transition(
     ));
     painter.rect_filled(covered, 0.0, egui::Color32::from_rgb(7, 6, 8));
 
-    // The moving seam is layered like a polished metal aperture, with a bright
-    // champagne core and a warmer outer bloom.
+    // The curtain now remains fully closed at the page swap, then reveals
+    // the destination from the opposite edge without a one-frame flash.
     let x = boundary_x.clamp(screen.left(), screen.right());
     let strength = (0.24 + phase * 0.76).clamp(0.0, 1.0);
     let glow_alpha = (strength * 92.0) as u8;
@@ -2436,22 +2440,33 @@ fn paint_environment_plus_transition(
     }
     painter.line_segment(
         [egui::pos2(x, screen.top()), egui::pos2(x, screen.bottom())],
-        egui::Stroke::new(1.5, egui::Color32::from_rgba_unmultiplied(255, 239, 195, core_alpha)),
+        egui::Stroke::new(
+            1.5,
+            egui::Color32::from_rgba_unmultiplied(255, 239, 195, core_alpha),
+        ),
     );
 
-    // A circular seal and short radial cuts make the page change feel like
-    // entering a private collection rather than opening another menu tab.
     let seal = egui::pos2(x, screen.center().y);
     let seal_radius = screen.height() * (0.17 + phase * 0.15);
     painter.circle_stroke(
         seal,
         seal_radius,
-        egui::Stroke::new(1.0 + phase * 1.3, egui::Color32::from_rgba_unmultiplied(245, 194, 119, (strength * 115.0) as u8)),
+        egui::Stroke::new(
+            1.0 + phase * 1.3,
+            egui::Color32::from_rgba_unmultiplied(
+                245, 194, 119, (strength * 115.0) as u8,
+            ),
+        ),
     );
     painter.circle_stroke(
         seal,
         seal_radius * 0.82,
-        egui::Stroke::new(0.65, egui::Color32::from_rgba_unmultiplied(255, 226, 173, (strength * 70.0) as u8)),
+        egui::Stroke::new(
+            0.65,
+            egui::Color32::from_rgba_unmultiplied(
+                255, 226, 173, (strength * 70.0) as u8,
+            ),
+        ),
     );
     for index in 0..22 {
         let t = index as f32 / 22.0;
@@ -2461,7 +2476,12 @@ fn paint_environment_plus_transition(
         let half = if index % 4 == 0 { 10.0 } else { 4.0 };
         painter.line_segment(
             [egui::pos2(x + drift - half, y), egui::pos2(x + drift + half, y)],
-            egui::Stroke::new(0.8, egui::Color32::from_rgba_unmultiplied(255, 218, 158, (strength * 88.0) as u8)),
+            egui::Stroke::new(
+                0.8,
+                egui::Color32::from_rgba_unmultiplied(
+                    255, 218, 158, (strength * 88.0) as u8,
+                ),
+            ),
         );
     }
     for index in 0..34 {
@@ -2474,7 +2494,9 @@ fn paint_environment_plus_transition(
         painter.circle_filled(
             egui::pos2(x + offset, y),
             size,
-            egui::Color32::from_rgba_unmultiplied(255, 225, 175, (strength * 155.0) as u8),
+            egui::Color32::from_rgba_unmultiplied(
+                255, 225, 175, (strength * 155.0) as u8,
+            ),
         );
     }
 
@@ -2483,7 +2505,11 @@ fn paint_environment_plus_transition(
         painter.text(
             egui::pos2(screen.center().x, screen.top() + screen.height() * 0.16),
             egui::Align2::CENTER_CENTER,
-            if to_deluxe { "N E X U S   /   D E L U X E   A C C E S S" } else { "R E T U R N I N G   T O   T H E   L I B R A R Y" },
+            if to_deluxe {
+                "N E X U S   /   D E L U X E   A C C E S S"
+            } else {
+                "R E T U R N I N G   T O   T H E   L I B R A R Y"
+            },
             egui::FontId::monospace(9.0),
             egui::Color32::from_rgba_unmultiplied(255, 221, 170, alpha),
         );
@@ -2539,29 +2565,50 @@ fn show_environment_plus_page(ui: &mut egui::Ui, time: f32) -> (bool, Option<Ani
     );
     ui.add_space(22.0);
 
-    let available = ui.available_width();
-    let columns = if available >= 1600.0 { 3 } else if available >= 850.0 { 2 } else { 1 };
-    let gap = 14.0;
-    let card_width = if columns == 1 {
-        available.min(760.0).max(270.0)
-    } else {
-        ((available - gap * columns as f32) / columns as f32).clamp(320.0, 520.0)
-    };
-    let card_height = if card_width < 390.0 { 212.0 } else { 238.0 };
+    const MAX_COLUMNS: usize = 3;
+    const MAX_ROWS: usize = 3;
     let worlds = [
         AnimationKind::CarmineEye,
         AnimationKind::LiminalArchive,
         AnimationKind::MilkyWay,
     ];
+    let available = ui.available_width();
+    let columns = if available >= 900.0 {
+        MAX_COLUMNS
+    } else if available >= 590.0 {
+        2
+    } else {
+        1
+    };
+    let gap = 14.0;
+    let card_width = ((available - gap * (columns - 1) as f32) / columns as f32)
+        .clamp(250.0, 480.0);
+    let card_height = if card_width < 390.0 { 212.0 } else { 238.0 };
+    let visible_count = worlds.len().min(MAX_COLUMNS * MAX_ROWS);
     let mut launch = None;
 
-    for start in (0..worlds.len()).step_by(columns) {
-        ui.horizontal(|ui| {
-            for index in start..(start + columns).min(worlds.len()) {
-                if let Some(kind) = deluxe_environment_card(ui, worlds[index], index, card_width, card_height, time) {
+    for start in (0..visible_count).step_by(columns) {
+        let row_end = (start + columns).min(visible_count);
+        let row_count = row_end - start;
+        let row_width = row_count as f32 * card_width
+            + row_count.saturating_sub(1) as f32 * gap;
+        let left_pad = ((available - row_width) * 0.5).max(0.0);
+        ui.horizontal(|row_ui| {
+            row_ui.add_space(left_pad);
+            for index in start..row_end {
+                if index > start {
+                    row_ui.add_space(gap);
+                }
+                if let Some(kind) = deluxe_environment_card(
+                    row_ui,
+                    worlds[index],
+                    index,
+                    card_width,
+                    card_height,
+                    time,
+                ) {
                     launch = Some(kind);
                 }
-                ui.add_space(gap);
             }
         });
         ui.add_space(12.0);

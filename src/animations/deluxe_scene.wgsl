@@ -561,7 +561,7 @@ fn fairy_fountain_color(
             } else if blade == 2u {
                 glyph = select(6u, 8u, blade_wind < 0.0);
             } else {
-                glyph = select(5u, select(8u, 7u, blade_wind > 0.55), blade_wind < -0.55);
+                glyph = select(5u, select(8u, 7u, blade_wind > 0.0), abs(blade_wind) > 0.55);
             }
         }
 

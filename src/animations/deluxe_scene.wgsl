@@ -163,9 +163,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                 color = vec3<f32>(0.66, 0.51, 0.28);
                 glyph = select(10u, 18u, wall_u < 0.085 || wall_u > 0.70);
             }
-            let handle = door && abs(wall_u - 0.57) < 0.025
+            let door_handle = door && abs(wall_u - 0.57) < 0.025
                 && abs(door_y - 0.50) < 0.045;
-            if handle {
+            if door_handle {
                 color = vec3<f32>(0.95, 0.76, 0.42);
                 glyph = 12u;
             }

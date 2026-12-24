@@ -6,10 +6,11 @@ const SAMPLE_COUNT: u32 = 6;
 const MAX_TRACE_STEPS: u32 = 600;
 const ATLAS_COLUMNS: u32 = 10;
 const ATLAS_ROWS: u32 = 10;
-const TILE_WIDTH: u32 = 8;
-const TILE_HEIGHT: u32 = 12;
+const TILE_WIDTH: u32 = 16;
+const TILE_HEIGHT: u32 = 32;
 const ATLAS_WIDTH: u32 = ATLAS_COLUMNS * TILE_WIDTH;
 const ATLAS_HEIGHT: u32 = ATLAS_ROWS * TILE_HEIGHT;
+const GLYPH_COUNT: usize = 95;
 
 static NEXT_TON618_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
@@ -330,7 +331,7 @@ impl Ton618Resources {
             mapped_at_creation: false,
         });
 
-        let pattern_values = build_glyph_patterns();
+        let (atlas_pixels, pattern_values) = build_glyph_assets();
         let mut pattern_bytes = Vec::with_capacity(pattern_values.len() * 4);
         for value in pattern_values {
             pattern_bytes.extend_from_slice(&value.to_ne_bytes());
@@ -343,7 +344,6 @@ impl Ton618Resources {
         });
         queue.write_buffer(&patterns_buffer, 0, &pattern_bytes);
 
-        let atlas_pixels = build_atlas();
         let atlas = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("NEXUS TON 618 printable ASCII glyph atlas"),
             size: wgpu::Extent3d {
@@ -380,9 +380,9 @@ impl Ton618Resources {
 
         let view = atlas.create_view(&wgpu::TextureViewDescriptor::default());
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("NEXUS TON 618 crisp bitmap sampler"),
-            mag_filter: wgpu::FilterMode::Nearest,
-            min_filter: wgpu::FilterMode::Nearest,
+            label: Some("NEXUS TON 618 antialiased Hack glyph sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
             mipmap_filter: wgpu::FilterMode::Nearest,
             ..Default::default()
         });
@@ -566,25 +566,9 @@ impl Ton618Resources {
     }
 }
 
-fn build_atlas() -> Vec<u8> {
-    let mut pixels = vec![0_u8; (ATLAS_WIDTH * ATLAS_HEIGHT) as usize];
-    for (glyph_index, rows) in super::font::FONT8X8.iter().enumerate() {
-        let tile_x = (glyph_index as u32 % ATLAS_COLUMNS) * TILE_WIDTH;
-        let tile_y = (glyph_index as u32 / ATLAS_COLUMNS) * TILE_HEIGHT;
-        for (row, bits) in rows.iter().enumerate() {
-            for column in 0..8_u32 {
-                if bits & (1_u8 << column) != 0 {
-                    let px = tile_x + column;
-                    let py = tile_y + 2 + row as u32;
-                    pixels[(py * ATLAS_WIDTH + px) as usize] = 255;
-                }
-            }
-        }
-    }
-    pixels
-}
+fn build_glyph_assets() -> (Vec<u8>, Vec<f32>) {
+    use ab_glyph::{Font, FontArc, PxScale, ScaleFont, point};
 
-fn build_glyph_patterns() -> Vec<f32> {
     const SAMPLE_POINTS: [(f32, f32); 6] = [
         (0.28, 0.20),
         (0.72, 0.20),
@@ -593,41 +577,89 @@ fn build_glyph_patterns() -> Vec<f32> {
         (0.28, 0.80),
         (0.72, 0.80),
     ];
-    const SAMPLE_RADIUS: f32 = 1.65;
+    const FONT_SIZE: f32 = 26.0;
+    const SAMPLE_RADIUS: f32 = TILE_WIDTH as f32 * 0.21;
 
-    let mut raw = [[0.0_f32; 6]; 95];
+    let font = FontArc::try_from_slice(epaint_default_fonts::HACK_REGULAR)
+        .expect("egui's bundled Hack monospace font must be valid");
+    let scale = PxScale::from(FONT_SIZE);
+    let scaled = font.as_scaled(scale);
+    let baseline = (TILE_HEIGHT as f32 - (scaled.ascent() - scaled.descent())) * 0.5
+        + scaled.ascent();
+
+    let mut atlas = vec![0_u8; (ATLAS_WIDTH * ATLAS_HEIGHT) as usize];
+    let mut raw = [[0.0_f32; 6]; GLYPH_COUNT];
     let mut maxima = [0.001_f32; 6];
 
-    for (glyph_index, rows) in super::font::FONT8X8.iter().enumerate() {
+    for glyph_index in 0..GLYPH_COUNT {
+        let character = char::from_u32(32 + glyph_index as u32)
+            .expect("printable ASCII codepoint must be valid");
+        let glyph_id = font.glyph_id(character);
+        let advance = scaled.h_advance(glyph_id);
+        let tile_x = (glyph_index as u32 % ATLAS_COLUMNS) * TILE_WIDTH;
+        let tile_y = (glyph_index as u32 / ATLAS_COLUMNS) * TILE_HEIGHT;
+        let left = (TILE_WIDTH as f32 - advance).max(0.0) * 0.5;
+        let glyph = glyph_id.with_scale_and_position(
+            scale,
+            point(tile_x as f32 + left, tile_y as f32 + baseline),
+        );
+
+        if let Some(outlined) = font.outline_glyph(glyph) {
+            let bounds = outlined.px_bounds();
+            let origin_x = bounds.min.x.floor() as i32;
+            let origin_y = bounds.min.y.floor() as i32;
+            outlined.draw(|x, y, coverage| {
+                let px = origin_x + x as i32;
+                let py = origin_y + y as i32;
+                let tile_left = tile_x as i32;
+                let tile_top = tile_y as i32;
+                if px >= tile_left
+                    && px < tile_left + TILE_WIDTH as i32
+                    && py >= tile_top
+                    && py < tile_top + TILE_HEIGHT as i32
+                {
+                    let index = py as usize * ATLAS_WIDTH as usize + px as usize;
+                    atlas[index] = (coverage.clamp(0.0, 1.0) * 255.0).round() as u8;
+                }
+            });
+        }
+
         for (sample_index, (fx, fy)) in SAMPLE_POINTS.iter().copied().enumerate() {
-            let center_x = fx * 8.0;
-            let center_y = fy * 8.0;
-            let mut coverage = 0.0;
-            let mut count: f32 = 0.0;
-            for y in 0..8 {
-                for x in 0..8 {
+            let center_x = fx * TILE_WIDTH as f32;
+            let center_y = fy * TILE_HEIGHT as f32;
+            let min_x = (center_x - SAMPLE_RADIUS).floor().max(0.0) as u32;
+            let max_x = (center_x + SAMPLE_RADIUS).ceil().min(TILE_WIDTH as f32 - 1.0) as u32;
+            let min_y = (center_y - SAMPLE_RADIUS).floor().max(0.0) as u32;
+            let max_y = (center_y + SAMPLE_RADIUS).ceil().min(TILE_HEIGHT as f32 - 1.0) as u32;
+            let mut coverage_sum = 0.0_f32;
+            let mut sample_count = 0.0_f32;
+
+            for y in min_y..=max_y {
+                for x in min_x..=max_x {
                     let dx = x as f32 + 0.5 - center_x;
                     let dy = y as f32 + 0.5 - center_y;
                     if dx * dx + dy * dy <= SAMPLE_RADIUS * SAMPLE_RADIUS {
-                        if rows[y] & (1_u8 << x) != 0 {
-                            coverage += 1.0;
-                        }
-                        count += 1.0;
+                        let atlas_x = tile_x + x;
+                        let atlas_y = tile_y + y;
+                        let pixel = atlas[(atlas_y * ATLAS_WIDTH + atlas_x) as usize];
+                        coverage_sum += pixel as f32 / 255.0;
+                        sample_count += 1.0;
                     }
                 }
             }
-            let value = coverage / count.max(1.0);
+
+            let value = coverage_sum / sample_count.max(1.0);
             raw[glyph_index][sample_index] = value;
             maxima[sample_index] = maxima[sample_index].max(value);
         }
     }
 
-    let mut output = Vec::with_capacity(95 * 8);
-    for glyph in 0..95 {
+    let mut patterns = Vec::with_capacity(GLYPH_COUNT * 8);
+    for glyph in 0..GLYPH_COUNT {
         for sample in 0..6 {
             raw[glyph][sample] /= maxima[sample];
         }
-        output.extend_from_slice(&[
+        patterns.extend_from_slice(&[
             raw[glyph][0],
             raw[glyph][1],
             raw[glyph][2],
@@ -638,20 +670,20 @@ fn build_glyph_patterns() -> Vec<f32> {
             0.0,
         ]);
     }
-    output
+
+    (atlas, patterns)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{build_atlas, build_glyph_patterns, ATLAS_HEIGHT, ATLAS_WIDTH};
+    use super::{build_glyph_assets, ATLAS_HEIGHT, ATLAS_WIDTH, GLYPH_COUNT};
 
     #[test]
     fn ton618_builds_full_printable_ascii_atlas_and_signatures() {
-        let atlas = build_atlas();
-        let patterns = build_glyph_patterns();
+        let (atlas, patterns) = build_glyph_assets();
         assert_eq!(atlas.len(), (ATLAS_WIDTH * ATLAS_HEIGHT) as usize);
-        assert_eq!(patterns.len(), 95 * 8);
-        assert!(atlas.iter().any(|pixel| *pixel == 255));
+        assert_eq!(patterns.len(), GLYPH_COUNT * 8);
+        assert!(atlas.iter().any(|pixel| *pixel > 0));
         assert!(patterns.iter().any(|value| *value > 0.0));
     }
 

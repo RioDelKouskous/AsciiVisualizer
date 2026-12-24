@@ -237,7 +237,7 @@ impl DeluxeResources {
 
         let draw_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("NEXUS Deluxe ASCII glyph shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("carmine_eye_draw.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(include_str!("deluxe_draw.wgsl").into()),
         });
         let draw_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("NEXUS Deluxe instanced ASCII renderer"),
@@ -459,7 +459,7 @@ mod tests {
     fn deluxe_wgsl_shaders_validate() {
         let shaders = [
             ("deluxe scene", include_str!("deluxe_scene.wgsl")),
-            ("shared ASCII draw", include_str!("carmine_eye_draw.wgsl")),
+            ("Deluxe ASCII draw", include_str!("deluxe_draw.wgsl")),
         ];
         for (name, source) in shaders {
             let module = naga::front::wgsl::parse_str(source)

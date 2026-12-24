@@ -147,73 +147,58 @@ fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, aspect: f32, ti
 
     if screen_y >= wall_top && screen_y <= wall_bottom {
         let wall_v = clamp((screen_y - wall_top) / max(wall_bottom - wall_top, 0.0001), 0.0, 1.0);
-        // Repeating Level 0 wallpaper: connected vertical vines and alternating
-        // leaves. The motif is line-based rather than a field of circular rosettes.
-        let wallpaper_u = hit.wall_u * 8.0;
-        let wallpaper_v = wall_v * 5.4;
+        // Warm, repeating Level 0 damask wallpaper.
+        // This is a material fill, not sparse line art: every wall cell is visible.
+        let wallpaper_u = hit.wall_u * 9.0;
+        let wallpaper_v = wall_v * 8.0;
         let cell_u = fract(wallpaper_u) - 0.5;
         let cell_v = fract(wallpaper_v) - 0.5;
-
-        let vine_center = 0.085 * sin((cell_v + 0.5) * 6.2831853);
-        let vine = 1.0 - soft_edge(0.010, 0.024, abs(cell_u - vine_center));
-        let side_vine_x = 0.315 + 0.028 * cos((cell_v + 0.5) * 6.2831853);
-        let side_vine = 1.0 - soft_edge(0.008, 0.020, abs(abs(cell_u) - side_vine_x));
-
-        let leaf1_delta = vec2<f32>(cell_u - 0.17, cell_v + 0.20);
-        let leaf1_major = leaf1_delta.x * 0.7071 - leaf1_delta.y * 0.7071;
-        let leaf1_minor = leaf1_delta.x * 0.7071 + leaf1_delta.y * 0.7071;
-        let leaf1_shape = sqrt(
-            pow(leaf1_major / 0.135, 2.0) + pow(leaf1_minor / 0.052, 2.0)
+        let motif_radius = length(vec2<f32>(cell_u * 0.92, cell_v));
+        let motif_angle = atan2(cell_v, cell_u);
+        let petal_radius = 0.225 + 0.045 * cos(motif_angle * 4.0);
+        let rosette = 1.0 - soft_edge(0.012, 0.052, abs(motif_radius - petal_radius));
+        let rosette_center = 1.0 - soft_edge(0.050, 0.095, motif_radius);
+        let diamond = 1.0 - soft_edge(
+            0.018,
+            0.060,
+            abs(abs(cell_u) + abs(cell_v) - 0.405),
         );
-        let leaf1_edge = 1.0 - soft_edge(0.018, 0.050, abs(leaf1_shape - 0.88));
-        let leaf1_vein = (1.0 - soft_edge(0.005, 0.016, abs(leaf1_minor)))
-            * (1.0 - soft_edge(0.72, 1.02, leaf1_shape));
-
-        let leaf2_delta = vec2<f32>(cell_u + 0.17, cell_v - 0.20);
-        let leaf2_major = -leaf2_delta.x * 0.7071 + leaf2_delta.y * 0.7071;
-        let leaf2_minor = leaf2_delta.x * 0.7071 + leaf2_delta.y * 0.7071;
-        let leaf2_shape = sqrt(
-            pow(leaf2_major / 0.135, 2.0) + pow(leaf2_minor / 0.052, 2.0)
+        let curling_vine = 1.0 - soft_edge(
+            0.012,
+            0.040,
+            abs(cell_u - 0.105 * sin((cell_v + 0.5) * 6.2831853)),
         );
-        let leaf2_edge = 1.0 - soft_edge(0.018, 0.050, abs(leaf2_shape - 0.88));
-        let leaf2_vein = (1.0 - soft_edge(0.005, 0.016, abs(leaf2_minor)))
-            * (1.0 - soft_edge(0.72, 1.02, leaf2_shape));
-
-        let paper_noise = fbm2(vec2<f32>(
-            hit.wall_u * 6.0 + f32(hit.map_x) * 0.37,
-            wall_v * 5.0 + f32(hit.map_y) * 0.29,
-        ));
-        let paper_fibres = sin(hit.wall_u * 66.0 + sin(wall_v * 21.0) * 1.5)
-            * cos(wall_v * 48.0 - hit.wall_u * 8.0);
-        let damp_stain = pow(max(paper_noise - 0.58, 0.0), 2.0) * 0.55;
-        let wallpaper_seam = 1.0 - soft_edge(0.004, 0.022, min(
-            fract(hit.wall_u * 2.0),
-            1.0 - fract(hit.wall_u * 2.0),
-        ));
-        let leaf_edges = max(leaf1_edge, leaf2_edge);
-        let leaf_veins = max(leaf1_vein, leaf2_vein);
-        let pattern_ink = clamp(
-            vine * 0.90 + side_vine * 0.42 + leaf_edges * 0.72 + leaf_veins * 0.24,
+        let side_leaf = 1.0 - soft_edge(
+            0.06,
+            0.22,
+            abs(
+                sqrt(
+                    pow((abs(cell_u) - 0.29) / 0.105, 2.0)
+                    + pow(cell_v / 0.25, 2.0)
+                ) - 0.82
+            ),
+        );
+        let ornament = clamp(
+            max(max(rosette, rosette_center), max(diamond * 0.72, max(curling_vine * 0.72, side_leaf * 0.62))),
             0.0,
             1.0,
         );
-        let pattern_highlight = clamp(leaf_veins * 0.78 + vine * 0.16, 0.0, 1.0);
-        let grime = (grain - 0.5) * 0.012 + (paper_noise - 0.5) * 0.022;
-        let wallpaper = 0.705 - pattern_ink * 0.105 + pattern_highlight * 0.025
-            + paper_fibres * 0.005 + grime
-            - damp_stain * 0.070 - wallpaper_seam * 0.035;
-        color = vec3<f32>(wallpaper * 1.06, wallpaper * 0.91, wallpaper * 0.65);
-        glyph = select(0u, 10u, vine > 0.42 || side_vine > 0.52 || leaf_edges > 0.30);
-        if leaf_veins > 0.64 {
-            glyph = 12u;
-        }
+        let paper_variation = fbm2(vec2<f32>(
+            hit.wall_u * 2.3 + f32(hit.map_x) * 0.17,
+            wall_v * 2.0 + f32(hit.map_y) * 0.13,
+        ));
+        let paper_base = vec3<f32>(0.92, 0.82, 0.59);
+        let paper_ink = vec3<f32>(0.66, 0.46, 0.22);
+        color = mix(paper_base, paper_ink, ornament * 0.68)
+            + vec3<f32>(paper_variation - 0.5) * 0.018;
+        glyph = 20u;
 
         if wall_v > 0.925 {
-            color = vec3<f32>(0.34, 0.27, 0.16);
-            glyph = 10u;
+            color = vec3<f32>(0.70, 0.55, 0.31);
+            glyph = 20u;
         } else if wall_v < 0.055 {
-            color = vec3<f32>(0.48, 0.39, 0.23);
-            glyph = 10u;
+            color = vec3<f32>(0.76, 0.64, 0.39);
+            glyph = 20u;
         }
         if hit.side == 1u {
             color *= vec3<f32>(0.92, 0.92, 0.88);
@@ -225,8 +210,8 @@ fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, aspect: f32, ti
             && abs(outlet_slot - 0.5) < 0.055
             && abs(wall_v - 0.80) < 0.045;
         if outlet {
-            color = vec3<f32>(0.77, 0.72, 0.57);
-            glyph = 12u;
+            color = vec3<f32>(0.97, 0.88, 0.66);
+            glyph = 20u;
         }
 
         let fog = soft_edge(9.0, 19.0, perpendicular) * 0.40;
@@ -238,20 +223,17 @@ fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, aspect: f32, ti
         let fog = soft_edge(10.0, 26.0, plane_distance);
 
         if uv.y > LEVEL_ZERO_HORIZON {
-            let broad = fbm2(world * 1.9);
-            let fine = lattice_noise(world * 13.0);
-            let fibers = sin(world.x * 18.0 + sin(world.y * 4.7) * 1.9) * 0.5 + 0.5;
-            let stain = pow(max(broad - 0.48, 0.0), 3.0) * 0.18;
-            let nap = (fine - 0.5) * 0.055 + (fibers - 0.5) * 0.025;
-            color = vec3<f32>(0.43, 0.31, 0.16)
-                + vec3<f32>(nap, nap * 0.78, nap * 0.40)
-                - vec3<f32>(stain, stain * 0.78, stain * 0.45);
-            glyph = select(0u, 1u, fine > 0.38 && grain > 0.06);
-            if stain > 0.045 {
-                glyph = select(1u, 3u, hash % 4u == 0u);
-            }
-            color = mix(color, vec3<f32>(0.40, 0.35, 0.22), fog * 0.34);
+            // Soft, low-frequency mottling gives the carpet depth without speckles.
+            let broad = fbm2(world * 0.62);
+            let weave = 0.5 + 0.5 * sin(world.x * 2.4 + sin(world.y * 1.25) * 0.55);
+            let carpet_variation = (broad - 0.5) * 0.028 + (weave - 0.5) * 0.022;
+            let carpet_stain = pow(max(broad - 0.70, 0.0), 2.0) * 0.035;
+            color = vec3<f32>(0.62, 0.46, 0.28)
+                + vec3<f32>(carpet_variation, carpet_variation * 0.78, carpet_variation * 0.48)
+                - vec3<f32>(carpet_stain, carpet_stain * 0.76, carpet_stain * 0.48);
+            glyph = 20u;
         } else {
+            let tile_id = hash2(
             let tile_id = hash2(
                 u32(abs(floor(world.x / 2.4))),
                 u32(abs(floor(world.y / 1.8))),
@@ -260,16 +242,12 @@ fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, aspect: f32, ti
                 1.0 - soft_edge(0.012, 0.052, min(tile.x, 1.0 - tile.x)),
                 1.0 - soft_edge(0.012, 0.052, min(tile.y, 1.0 - tile.y)),
             );
-            let fixture_x = abs(tile.x - 0.5);
-            let fixture_y = abs(tile.y - 0.5);
-            let has_fixture = tile_id % 6u < 4u;
-            let fixture = select(
-                0.0,
-                (1.0 - soft_edge(0.15, 0.23, fixture_x))
-                    * (1.0 - soft_edge(0.25, 0.34, fixture_y)),
-                has_fixture,
-            );
-            // Each ceiling fixture gets a stable frequency and phase from its own tile id.
+            let panel_tone = 0.5 + 0.5 * sin(world.x * 0.65 + world.y * 0.35);
+            color = vec3<f32>(0.82, 0.78, 0.68)
+                + vec3<f32>(panel_tone - 0.5) * 0.018
+                - vec3<f32>(0.12, 0.11, 0.085) * seam;
+            glyph = 20u;
+            let fixture_x = abs(tile.x - 0.5);            // Each ceiling fixture gets a stable frequency and phase from its own tile id.
             // A short, deterministic dropout cuts the light instantly; there is no fade.
             let frequency_roll = f32(tile_id & 1023u) / 1023.0;
             let phase_roll = f32((tile_id >> 10u) & 65535u) / 65535.0;
@@ -282,19 +260,17 @@ fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, aspect: f32, ti
             let blink_seconds = 0.055 + f32((pulse_seed >> 16u) & 255u) / 255.0 * 0.075;
             let hard_off = pulse_roll > 0.64 && flicker_phase < blink_seconds * flicker_frequency;
             let flicker = select(1.0, 0.0, hard_off);
-            color = vec3<f32>(0.42, 0.36, 0.25)
-                + vec3<f32>(0.075, 0.065, 0.045) * seam;
-            glyph = select(1u, 0u, hash % 3u == 0u);
-            if seam > 0.70 { glyph = 10u; }
+            // The whole panel remains filled; the light fixture overlays it.
+            glyph = 20u;
             if fixture > 0.1 {
                 if flicker > 0.5 {
-                    color += vec3<f32>(0.82, 0.70, 0.48) * fixture;
+                    color = mix(color, vec3<f32>(1.0, 0.94, 0.78), fixture * 0.98);
                     glyph = select(12u, 13u, fixture > 0.68);
                 } else {
                     glyph = 0u;
                 }
             }
-            color = mix(color, vec3<f32>(0.40, 0.35, 0.22), fog * 0.34);
+            color = mix(color, vec3<f32>(0.69, 0.64, 0.53), fog * 0.28);
         }
     }
     return vec4<f32>(color, f32(glyph));

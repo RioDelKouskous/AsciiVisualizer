@@ -44,7 +44,7 @@ enum AnimationCardAction {
 pub fn show(
     ui: &mut egui::Ui,
     mut audio: Option<&mut AudioEngine>,
-    ui_scale: &mut f32,
+    _ui_scale: &mut f32,
     always_on_top: &mut bool,
     borderless: &mut bool,
     discord_rpc_enabled: &mut bool,
@@ -1189,6 +1189,7 @@ pub fn show(
                             );
                         });
 
+                        #[allow(unused_mut)]
                         let mut saved_settings = settings_snapshot.clone();
 
                         #[cfg(target_os = "android")]
@@ -1203,28 +1204,28 @@ pub fn show(
                             let mut scale_reset = false;
                             ui.horizontal(|ui| {
                                 ui.label(
-                                    egui::RichText::new(format!("{:.0}%", *ui_scale * 100.0))
+                                    egui::RichText::new(format!("{:.0}%", *_ui_scale * 100.0))
                                         .size(9.0)
                                         .strong()
                                         .color(TEXT),
                                 );
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                     if ui.small_button("RESET").clicked() {
-                                        *ui_scale = 0.82;
+                                        *_ui_scale = 0.82;
                                         scale_reset = true;
                                     }
                                 });
                             });
                             let scale_response = ui.add(
-                                egui::Slider::new(ui_scale, 0.70..=1.15)
+                                egui::Slider::new(_ui_scale, 0.70..=1.15)
                                     .step_by(0.05)
                                     .show_value(false),
                             );
                             if scale_response.changed() || scale_reset {
-                                *ui_scale = (*ui_scale).clamp(0.70, 1.15);
-                                saved_settings.ui_scale = *ui_scale;
+                                *_ui_scale = (*_ui_scale).clamp(0.70, 1.15);
+                                saved_settings.ui_scale = *_ui_scale;
                                 crate::settings::save(saved_settings.clone());
-                                ctx.set_zoom_factor(*ui_scale);
+                                ctx.set_zoom_factor(*_ui_scale);
                             }
                             ui.label(
                                 egui::RichText::new("Changes apply immediately.")
@@ -4227,7 +4228,7 @@ fn paint_environment_icon(
             icon_polyline(painter, center, &[(-12.0, -4.0), (-8.5, -12.0), (-5.0, -4.0)], scale, stroke);
             icon_polyline(painter, center, &[(5.0, -4.0), (8.5, -12.0), (12.0, -4.0)], scale, stroke);
             icon_polyline(painter, center, &[(-6.0, -9.0), (0.0, -16.0), (6.0, -9.0)], scale, bold);
-            icon_polyline(painter, center, &[(-2.0, 10.0), (-2.0, 4.0), (2.0, 4.0), (2.0, 10.0)], scale, accent);
+            icon_polyline(painter, center, &[(-2.0, 10.0), (-2.0, 4.0), (2.0, 4.0), (2.0, 10.0)], scale, egui::Stroke::new(1.3_f32, accent));
             for x in [-10.0_f32, -5.0, 5.0, 10.0] {
                 icon_dot(painter, center, x, 1.0 + pulse, 0.9, scale, accent);
             }
@@ -4673,7 +4674,7 @@ fn animation_card(
         rail.rect_stroke(
             visual_side_rect,
             9.0,
-            egui::Stroke::new(0.9, egui::Color32::from_rgb(91, 43, 53)),
+            egui::Stroke::new(0.9_f32, egui::Color32::from_rgb(91, 43, 53)),
             egui::StrokeKind::Inside,
         );
         rail.text(
@@ -4731,7 +4732,7 @@ fn animation_card(
         painter.rect_stroke(
             panel,
             8.0,
-            egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(205, 66, 79, prompt_alpha)),
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(205, 66, 79, prompt_alpha)),
             egui::StrokeKind::Inside,
         );
         painter.text(
@@ -4751,14 +4752,14 @@ fn animation_card(
         if let Some((no_rect, response)) = &prompt_no_response {
             let draw_rect = no_rect.translate(egui::vec2(horizontal_offset, 0.0));
             painter.rect_filled(draw_rect, 4.0, egui::Color32::from_rgba_unmultiplied(23, 31, 39, prompt_alpha));
-            painter.rect_stroke(draw_rect, 4.0, egui::Stroke::new(0.8, egui::Color32::from_rgba_unmultiplied(107, 124, 137, prompt_alpha)), egui::StrokeKind::Inside);
+            painter.rect_stroke(draw_rect, 4.0, egui::Stroke::new(0.8_f32, egui::Color32::from_rgba_unmultiplied(107, 124, 137, prompt_alpha)), egui::StrokeKind::Inside);
             painter.text(draw_rect.center(), egui::Align2::CENTER_CENTER, "NO", egui::FontId::monospace(6.5), fade_color(TEXT, end_prompt_opacity));
             if response.hovered() { ctx.set_cursor_icon(egui::CursorIcon::PointingHand); }
         }
         if let Some((yes_rect, response)) = &prompt_yes_response {
             let draw_rect = yes_rect.translate(egui::vec2(horizontal_offset, 0.0));
             painter.rect_filled(draw_rect, 4.0, egui::Color32::from_rgba_unmultiplied(105, 18, 31, prompt_alpha));
-            painter.rect_stroke(draw_rect, 4.0, egui::Stroke::new(0.9, egui::Color32::from_rgba_unmultiplied(229, 83, 95, prompt_alpha)), egui::StrokeKind::Inside);
+            painter.rect_stroke(draw_rect, 4.0, egui::Stroke::new(0.9_f32, egui::Color32::from_rgba_unmultiplied(229, 83, 95, prompt_alpha)), egui::StrokeKind::Inside);
             painter.text(draw_rect.center(), egui::Align2::CENTER_CENTER, "YES", egui::FontId::monospace(6.5), fade_color(TEXT, end_prompt_opacity));
             if response.hovered() { ctx.set_cursor_icon(egui::CursorIcon::PointingHand); }
         }

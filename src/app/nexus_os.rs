@@ -252,7 +252,7 @@ impl NexusOs {
         painter.circle_stroke(
             center,
             42.0 * scale,
-            egui::Stroke::new(1.0 * scale, egui::Color32::from_rgb(45, 54, 72)),
+            egui::Stroke::new(1.0_f32 * scale, egui::Color32::from_rgb(45, 54, 72)),
         );
         for index in 0..12 {
             let angle = rotation + index as f32 * std::f32::consts::TAU / 12.0;
@@ -263,7 +263,7 @@ impl NexusOs {
             painter.line_segment(
                 [start, end],
                 egui::Stroke::new(
-                    4.0 * scale,
+                    4.0_f32 * scale,
                     egui::Color32::from_rgba_unmultiplied(95, 164, 255, alpha),
                 ),
             );
@@ -293,7 +293,7 @@ impl NexusOs {
         painter.rect_stroke(
             bar,
             0.0,
-            egui::Stroke::new(1.0 * scale, egui::Color32::from_rgb(90, 90, 90)),
+            egui::Stroke::new(1.0_f32 * scale, egui::Color32::from_rgb(90, 90, 90)),
             egui::StrokeKind::Inside,
         );
         let filled = (progress * 20.0).floor() as usize;
@@ -363,7 +363,7 @@ impl NexusOs {
             canvas.expand(2.0 * scale),
             24.0 * scale,
             egui::Stroke::new(
-                3.0 * scale,
+                3.0_f32 * scale,
                 egui::Color32::from_rgba_unmultiplied(115, 184, 255, 110),
             ),
             egui::StrokeKind::Inside,
@@ -496,11 +496,11 @@ impl NexusOs {
         painter.rect_filled(bar, 0.0, SILVER);
         painter.line_segment(
             [bar.left_top(), bar.right_top()],
-            egui::Stroke::new(2.0 * scale, egui::Color32::WHITE),
+            egui::Stroke::new(2.0_f32 * scale, egui::Color32::WHITE),
         );
         painter.line_segment(
             [bar.left_bottom(), bar.right_bottom()],
-            egui::Stroke::new(1.0 * scale, egui::Color32::from_rgb(64, 64, 64)),
+            egui::Stroke::new(1.0_f32 * scale, egui::Color32::from_rgb(64, 64, 64)),
         );
 
         let start = egui::Rect::from_min_size(
@@ -691,7 +691,7 @@ impl NexusOs {
             background_painter.rect_stroke(
                 background_rect,
                 0.0,
-                egui::Stroke::new(2.0 * scale, egui::Color32::from_rgb(64, 64, 64)),
+                egui::Stroke::new(2.0_f32 * scale, egui::Color32::from_rgb(64, 64, 64)),
                 egui::StrokeKind::Inside,
             );
             let background_title = egui::Rect::from_min_size(
@@ -758,7 +758,7 @@ impl NexusOs {
         clipped.rect_stroke(
             rect,
             0.0,
-            egui::Stroke::new(2.0 * scale, egui::Color32::from_rgb(64, 64, 64)),
+            egui::Stroke::new(2.0_f32 * scale, egui::Color32::from_rgb(64, 64, 64)),
             egui::StrokeKind::Inside,
         );
 
@@ -1485,7 +1485,7 @@ fn draw_crt_bezel(painter: &egui::Painter, screen: egui::Rect, scale: f32) {
     painter.rect_stroke(
         bezel,
         34.0 * scale,
-        egui::Stroke::new(2.2 * scale, egui::Color32::from_rgb(47, 59, 78)),
+        egui::Stroke::new(2.2_f32 * scale, egui::Color32::from_rgb(47, 59, 78)),
         egui::StrokeKind::Inside,
     );
 }
@@ -1562,7 +1562,7 @@ fn draw_crt_overlay(painter: &egui::Painter, screen: egui::Rect, scale: f32, ela
         painter.line(
             points,
             egui::Stroke::new(
-                1.15 * scale,
+                1.15_f32 * scale,
                 egui::Color32::from_rgba_unmultiplied(154, 207, 255, alpha),
             ),
         );
@@ -1647,7 +1647,7 @@ fn draw_crt_overlay(painter: &egui::Painter, screen: egui::Rect, scale: f32, ela
     painter.line(
         reflection_points,
         egui::Stroke::new(
-            2.0 * scale,
+            2.0_f32 * scale,
             egui::Color32::from_rgba_unmultiplied(168, 211, 255, 17),
         ),
     );
@@ -1714,19 +1714,19 @@ fn classic_button(
     let dark = egui::Color32::from_rgb(64, 64, 64);
     painter.line_segment(
         [rect.left_top(), rect.right_top()],
-        egui::Stroke::new(1.0 * scale, light),
+        egui::Stroke::new(1.0_f32 * scale, light),
     );
     painter.line_segment(
         [rect.left_top(), rect.left_bottom()],
-        egui::Stroke::new(1.0 * scale, light),
+        egui::Stroke::new(1.0_f32 * scale, light),
     );
     painter.line_segment(
         [rect.left_bottom(), rect.right_bottom()],
-        egui::Stroke::new(1.0 * scale, dark),
+        egui::Stroke::new(1.0_f32 * scale, dark),
     );
     painter.line_segment(
         [rect.right_top(), rect.right_bottom()],
-        egui::Stroke::new(1.0 * scale, dark),
+        egui::Stroke::new(1.0_f32 * scale, dark),
     );
     painter.text(
         rect.center() + if response.is_pointer_button_down_on() {
@@ -1790,11 +1790,11 @@ fn draw_icon_art(painter: &egui::Painter, rect: egui::Rect, kind: IconKind, scal
             painter.rect_filled(screen.shrink(3.0 * scale), 0.0, egui::Color32::from_rgb(0, 70, 145));
             painter.line_segment(
                 [center + egui::vec2(0.0, 9.0 * scale), center + egui::vec2(0.0, 15.0 * scale)],
-                egui::Stroke::new(3.0 * scale, SILVER),
+                egui::Stroke::new(3.0_f32 * scale, SILVER),
             );
             painter.line_segment(
                 [center + egui::vec2(-9.0, 14.0 * scale), center + egui::vec2(9.0, 14.0 * scale)],
-                egui::Stroke::new(3.0 * scale, SILVER),
+                egui::Stroke::new(3.0_f32 * scale, SILVER),
             );
         }
         IconKind::Document => {
@@ -1808,7 +1808,7 @@ fn draw_icon_art(painter: &egui::Painter, rect: egui::Rect, kind: IconKind, scal
                 let y = page.top() + (8.0 + line as f32 * 5.0) * scale;
                 painter.line_segment(
                     [egui::pos2(page.left() + 4.0 * scale, y), egui::pos2(page.right() - 4.0 * scale, y)],
-                    egui::Stroke::new(1.0 * scale, egui::Color32::from_rgb(80, 120, 170)),
+                    egui::Stroke::new(1.0_f32 * scale, egui::Color32::from_rgb(80, 120, 170)),
                 );
             }
         }
@@ -1868,11 +1868,11 @@ fn draw_icon_art(painter: &egui::Painter, rect: egui::Rect, kind: IconKind, scal
             painter.rect_stroke(bin, 1.0, egui::Stroke::new(1.0_f32, egui::Color32::WHITE), egui::StrokeKind::Inside);
             painter.line_segment(
                 [bin.left_top() + egui::vec2(4.0 * scale, 5.0 * scale), bin.right_top() + egui::vec2(-4.0 * scale, 5.0 * scale)],
-                egui::Stroke::new(2.0 * scale, egui::Color32::from_rgb(55, 107, 145)),
+                egui::Stroke::new(2.0_f32 * scale, egui::Color32::from_rgb(55, 107, 145)),
             );
             painter.line_segment(
                 [center + egui::vec2(-5.0 * scale, -1.0 * scale), center + egui::vec2(5.0 * scale, -1.0 * scale)],
-                egui::Stroke::new(2.0 * scale, egui::Color32::from_rgb(55, 107, 145)),
+                egui::Stroke::new(2.0_f32 * scale, egui::Color32::from_rgb(55, 107, 145)),
             );
         }
     }

@@ -7,16 +7,16 @@ mod gpu;
 use self::gpu::DeluxeGpu;
 
 const LEVEL_ZERO_MAP: [u32; 24] = [
-    16_777_215, 8_388_609, 8_388_609, 8_455_201,
-    9_503_777, 9_503_777, 12_450_797, 9_438_241,
-    8_455_169, 9_503_777, 9_503_777, 12_316_605,
-    9_502_753, 9_438_241, 8_455_169, 12_549_613,
-    9_503_777, 9_502_753, 9_306_561, 8_511_609,
-    8_388_609, 8_388_609, 8_388_609, 16_777_215,
+    16_777_215, 8_388_609, 8_388_609, 8_388_609,
+    8_388_609, 8_388_609, 9_961_921, 8_782_273,
+    8_782_273, 8_445_953, 8_445_953, 8_446_193,
+    8_446_193, 8_391_921, 8_391_921, 8_617_985,
+    8_618_041, 8_618_041, 8_392_193, 8_392_193,
+    8_392_289, 8_388_609, 8_388_609, 16_777_215,
 ];
 
 const CAMERA_X: f32 = 12.5;
-const CAMERA_Y: f32 = 21.5;
+const CAMERA_Y: f32 = 18.5;
 const LEVEL_ZERO_HORIZON: f32 = 0.475;
 const LEVEL_ZERO_FOV: f32 = 0.76;
 const LEVEL_ZERO_YAW: f32 = 0.0;
@@ -208,15 +208,15 @@ impl DeluxeScene {
                     let fine_pattern = (wall_u * 38.0 + wall_v * 23.0).sin()
                         * (wall_v * 31.0 - wall_u * 7.0).cos();
                     let grime = (grain - 0.5) * 0.028;
-                    let wallpaper = 0.59 + motif * 0.11 + fine_pattern * 0.025 + grime;
+                    let wallpaper = 0.72 + motif * 0.10 + fine_pattern * 0.020 + grime;
                     color = [
-                        wallpaper * 1.02,
-                        wallpaper * 0.91,
-                        wallpaper * 0.66,
+                        wallpaper * 1.04,
+                        wallpaper * 0.89,
+                        wallpaper * 0.62,
                     ];
-                    character = if motif > 0.78 {
+                    character = if motif > 0.93 && hash % 5 == 0 {
                         ':'
-                    } else if fine_pattern > 0.93 {
+                    } else if grain > 0.68 {
                         '.'
                     } else {
                         ' '
@@ -264,13 +264,13 @@ impl DeluxeScene {
                         let damp_stain = (broad - 0.48).max(0.0).powi(3) * 0.18;
                         let nap = (fine - 0.5) * 0.055 + (fibers - 0.5) * 0.025;
                         color = [
-                            0.37 + nap - damp_stain,
-                            0.285 + nap * 0.78 - damp_stain * 0.78,
+                            0.43 + nap - damp_stain,
+                            0.31 + nap * 0.78 - damp_stain * 0.78,
                             0.16 + nap * 0.40 - damp_stain * 0.45,
                         ];
-                        character = if damp_stain > 0.045 {
+                        character = if damp_stain > 0.045 && hash % 4 == 0 {
                             ':'
-                        } else if fine > 0.88 || fibers > 0.91 {
+                        } else if fine > 0.58 && grain > 0.15 {
                             '.'
                         } else {
                             ' '
@@ -282,22 +282,22 @@ impl DeluxeScene {
                         );
                         let fixture_x = (tile_x - 0.5).abs();
                         let fixture_y = (tile_y - 0.5).abs();
-                        let has_fixture = tile_id % 5 != 0;
+                        let has_fixture = tile_id % 6 < 4;
                         let fixture = if has_fixture {
                             (1.0 - Self::smooth(0.15, 0.23, fixture_x))
                                 * (1.0 - Self::smooth(0.25, 0.34, fixture_y))
                         } else {
                             0.0
                         };
-                        let phase = (self.time * 0.17).fract();
-                        let outage = 1.0 - (1.0 - Self::smooth(0.018, 0.055, phase)) * 0.94;
+                        let phase = (self.time * 0.12 + 0.50).fract();
+                        let outage = 0.08 + 0.92 * (1.0 - Self::smooth(0.84, 0.90, phase)).min(Self::smooth(0.04, 0.12, phase));
                         let flicker = outage * (0.90 + 0.07 * (self.time * 17.0 + (tile_id & 1023) as f32 * 0.09).sin());
-                        color = [0.38, 0.35, 0.25];
-                        character = if seam { '-' } else { '.' };
+                        color = [0.42, 0.36, 0.25];
+                        character = if seam { '-' } else if hash % 4 == 0 { '+' } else { ' ' };
                         if fixture > 0.1 {
-                            color[0] += fixture * flicker * 0.60;
-                            color[1] += fixture * flicker * 0.54;
-                            color[2] += fixture * flicker * 0.38;
+                            color[0] += fixture * flicker * 0.82;
+                            color[1] += fixture * flicker * 0.70;
+                            color[2] += fixture * flicker * 0.48;
                             character = if fixture > 0.68 { '#' } else { '+' };
                         }
                     }
@@ -308,19 +308,25 @@ impl DeluxeScene {
                     color[2] = color[2] * (1.0 - fog) + 0.22 * fog;
                 }
 
+                let blackout_phase = (self.time * 0.12 + 0.50).fract();
+                let building_power = 0.72 + 0.28 * (1.0 - Self::smooth(0.84, 0.90, blackout_phase)).min(Self::smooth(0.04, 0.12, blackout_phase));
+                for component in &mut color {
+                    *component *= building_power;
+                }
+
                 // The torch is a proper screen-space aim ray. It only exists
                 // while the mouse button is held; moving the mouse re-aims it.
                 if self.flashlight_on {
-                    let dx = screen_x - self.flashlight_aim[0];
-                    let dy = screen_y - self.flashlight_aim[1];
+                    let dx = (screen_x - self.flashlight_aim[0]) * 0.72;
+                    let dy = (screen_y - self.flashlight_aim[1]) * 1.15;
                     let d2 = dx * dx + dy * dy;
-                    let halo = (-d2 * 10.0).exp();
-                    let hot_spot = (-d2 * 48.0).exp();
-                    let beam = (halo * 0.46 + hot_spot * 0.96).clamp(0.0, 1.0);
-                    color[0] = (color[0] + beam * 0.68).min(1.0);
-                    color[1] = (color[1] + beam * 0.56).min(1.0);
-                    color[2] = (color[2] + beam * 0.34).min(1.0);
-                    if beam > 0.54 {
+                    let halo = (-d2 * 7.0).exp();
+                    let hot_spot = (-d2 * 34.0).exp();
+                    let beam = (halo * 0.40 + hot_spot * 0.88).clamp(0.0, 1.0);
+                    color[0] = (color[0] + beam * 0.72).min(1.0);
+                    color[1] = (color[1] + beam * 0.59).min(1.0);
+                    color[2] = (color[2] + beam * 0.38).min(1.0);
+                    if beam > 0.62 {
                         character = if beam > 0.88 { '@' } else { '+' };
                     }
                 }

@@ -19,14 +19,14 @@ struct RayHit {
 };
 
 const LEVEL_ZERO_MAP: array<u32, 24> = array<u32, 24>(
-    16777215u, 8388609u, 8388609u, 8455201u,
-    9503777u, 9503777u, 12450797u, 9438241u,
-    8455169u, 9503777u, 9503777u, 12316605u,
-    9502753u, 9438241u, 8455169u, 12549613u,
-    9503777u, 9502753u, 9306561u, 8511609u,
-    8388609u, 8388609u, 8388609u, 16777215u,
+    16777215u, 8388609u, 8388609u, 8388609u,
+    8388609u, 8388609u, 9961921u, 8782273u,
+    8782273u, 8445953u, 8445953u, 8446193u,
+    8446193u, 8391921u, 8391921u, 8617985u,
+    8618041u, 8618041u, 8392193u, 8392193u,
+    8392289u, 8388609u, 8388609u, 16777215u,
 );
-const CAMERA_POSITION: vec2<f32> = vec2<f32>(12.5, 21.5);
+const CAMERA_POSITION: vec2<f32> = vec2<f32>(12.5, 14.5);
 const LEVEL_ZERO_HORIZON: f32 = 0.475;
 const LEVEL_ZERO_FOV: f32 = 0.76;
 const LEVEL_ZERO_YAW: f32 = 0.0;
@@ -153,9 +153,9 @@ fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, time: f32, hash
         let pinstripe = sin(hit.wall_u * 56.0 + wall_v * 37.0)
             * cos(wall_v * 49.0 - hit.wall_u * 9.0);
         let grime = (grain - 0.5) * 0.028;
-        let wallpaper = 0.59 + motif * 0.11 + pinstripe * 0.025 + grime;
-        color = vec3<f32>(wallpaper * 1.02, wallpaper * 0.91, wallpaper * 0.66);
-        glyph = select(1u, 3u, motif > 0.78 || pinstripe > 0.93);
+        let wallpaper = 0.72 + motif * 0.10 + pinstripe * 0.020 + grime;
+        color = vec3<f32>(wallpaper * 1.04, wallpaper * 0.89, wallpaper * 0.62);
+        glyph = select(select(0u, 1u, grain > 0.14), 3u, motif > 0.88 && (hash % 3u) == 0u);
 
         if wall_v > 0.925 {
             color = vec3<f32>(0.34, 0.27, 0.16);
@@ -192,12 +192,12 @@ fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, time: f32, hash
             let fibers = sin(world.x * 18.0 + sin(world.y * 4.7) * 1.9) * 0.5 + 0.5;
             let stain = pow(max(broad - 0.48, 0.0), 3.0) * 0.18;
             let nap = (fine - 0.5) * 0.055 + (fibers - 0.5) * 0.025;
-            color = vec3<f32>(0.37, 0.285, 0.16)
+            color = vec3<f32>(0.43, 0.31, 0.16)
                 + vec3<f32>(nap, nap * 0.78, nap * 0.40)
                 - vec3<f32>(stain, stain * 0.78, stain * 0.45);
-            glyph = select(1u, 3u, fine > 0.88 || fibers > 0.91);
+            glyph = select(0u, 1u, fine > 0.38 && grain > 0.06);
             if stain > 0.045 {
-                glyph = 9u;
+                glyph = select(1u, 3u, hash % 4u == 0u);
             }
             color = mix(color, vec3<f32>(0.40, 0.35, 0.22), fog * 0.34);
         } else {
@@ -211,27 +211,30 @@ fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, time: f32, hash
             );
             let fixture_x = abs(tile.x - 0.5);
             let fixture_y = abs(tile.y - 0.5);
-            let has_fixture = tile_id % 5u != 0u;
+            let has_fixture = tile_id % 6u < 4u;
             let fixture = select(
                 0.0,
                 (1.0 - soft_edge(0.15, 0.23, fixture_x))
                     * (1.0 - soft_edge(0.25, 0.34, fixture_y)),
                 has_fixture,
             );
-            let phase = fract(time * 0.17);
-            let outage = 1.0 - (1.0 - soft_edge(0.018, 0.055, phase)) * 0.94;
+            let phase = fract(time * 0.12 + 0.50);
+            let outage = 0.08 + 0.92 * min(1.0 - soft_edge(0.84, 0.90, phase), soft_edge(0.04, 0.12, phase));
             let flicker = outage * (0.90 + 0.07 * sin(time * 17.0 + f32(tile_id & 1023u) * 0.09));
-            color = vec3<f32>(0.38, 0.35, 0.25)
-                + vec3<f32>(0.08, 0.07, 0.05) * seam;
-            glyph = select(1u, 10u, seam > 0.70);
+            color = vec3<f32>(0.42, 0.36, 0.25)
+                + vec3<f32>(0.075, 0.065, 0.045) * seam;
+            glyph = select(1u, 0u, hash % 3u == 0u);
+            if seam > 0.70 { glyph = 10u; }
             if fixture > 0.1 {
-                color += vec3<f32>(0.60, 0.54, 0.38) * fixture * flicker;
+                color += vec3<f32>(0.82, 0.70, 0.48) * fixture * flicker;
                 glyph = select(12u, 13u, fixture > 0.68);
             }
             color = mix(color, vec3<f32>(0.40, 0.35, 0.22), fog * 0.34);
         }
     }
-    return vec4<f32>(color, f32(glyph));
+    let blackout_phase = fract(time * 0.12 + 0.50);
+    let building_power = 0.72 + 0.28 * min(1.0 - soft_edge(0.84, 0.90, blackout_phase), soft_edge(0.04, 0.12, blackout_phase));
+    return vec4<f32>(color * building_power, f32(glyph));
 }
 
 fn galaxy_color(screen_x: f32, screen_y: f32, aspect: f32, time: f32, x: u32, y: u32) -> vec4<f32> {
@@ -408,14 +411,14 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         // A held click creates a warm central hotspot and a softer halo around
         // the cursor aim. Releasing the button removes the torch immediately.
         if params.flags.z != 0u && params.flags.x != 0u {
-            let aim_delta = vec2<f32>(screen_x - params.pointer.x, level_y - params.pointer.y);
+            let aim_delta = vec2<f32>((screen_x - params.pointer.x) * 0.72, (level_y - params.pointer.y) * 1.15);
             let aim_distance = dot(aim_delta, aim_delta);
-            let broad = exp(-aim_distance * 18.0) * 0.34;
-            let hot = exp(-aim_distance * 86.0) * 0.82;
+            let broad = exp(-aim_distance * 7.0) * 0.40;
+            let hot = exp(-aim_distance * 34.0) * 0.88;
             let beam = clamp(broad + hot, 0.0, 1.0);
-            let lit_rgb = min(result.rgb + vec3<f32>(0.53, 0.43, 0.25) * beam, vec3<f32>(1.0));
+            let lit_rgb = min(result.rgb + vec3<f32>(0.72, 0.59, 0.38) * beam, vec3<f32>(1.0));
             result = vec4<f32>(lit_rgb, result.a);
-            if beam > 0.54 {
+            if beam > 0.62 {
                 result = vec4<f32>(result.rgb, select(12.0, 19.0, beam > 0.88));
             }
         }

@@ -285,7 +285,7 @@ impl Ton618 {
                         ^ (y as u32).wrapping_mul(0x9E37_79B9)
                         ^ 0x51F1_5E5D;
                     let star_roll = Self::random01(seed);
-                    if star_roll < 0.0035 {
+                    if star_roll < 0.035 {
                         let star = if star_roll < 0.0009 { '*' } else { '.' };
                         let twinkle = 0.82
                             + 0.18 * (self.time * 0.8 + Self::random01(seed + 7) * std::f32::consts::TAU).sin();

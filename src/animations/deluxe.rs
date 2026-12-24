@@ -7,18 +7,19 @@ mod gpu;
 use self::gpu::DeluxeGpu;
 
 const LEVEL_ZERO_MAP: [u32; 24] = [
-    16_777_215, 8_390_657, 8_390_657, 8_390_657,
-    8_915_009, 8_912_961, 8_404_545, 8_389_185,
-    8_847_937, 8_454_657, 8_454_777, 8_389_129,
-    9_404_425, 8_421_385, 8_421_497, 8_421_377,
-    8_390_529, 8_388_737, 8_388_737, 8_618_113,
-    8_421_377, 8_388_609, 8_388_609, 16_777_215,
+    16_777_215, 8_388_609, 8_388_609, 8_455_201,
+    9_503_777, 9_503_777, 12_450_797, 9_438_241,
+    8_455_169, 9_503_777, 9_503_777, 12_316_605,
+    9_502_753, 9_438_241, 8_455_169, 12_549_613,
+    9_503_777, 9_502_753, 9_438_209, 12_311_549,
+    8_454_177, 8_388_609, 8_388_609, 16_777_215,
 ];
 
 const CAMERA_X: f32 = 12.5;
 const CAMERA_Y: f32 = 21.5;
 const LEVEL_ZERO_HORIZON: f32 = 0.475;
 const LEVEL_ZERO_FOV: f32 = 0.76;
+const LEVEL_ZERO_YAW: f32 = 0.13;
 
 pub struct DeluxeScene {
     width: usize,
@@ -178,13 +179,13 @@ impl DeluxeScene {
 
             for x in 0..width {
                 let screen_x = ((x as f32 + 0.5) / width.max(1) as f32 - 0.5) * 2.0;
-                let ray_angle = screen_x * LEVEL_ZERO_FOV;
+                let ray_angle = screen_x * LEVEL_ZERO_FOV + LEVEL_ZERO_YAW;
                 let ray_x = ray_angle.sin();
                 let ray_y = -ray_angle.cos();
                 let (distance, wall_u, side, map_x, map_y) =
                     Self::trace_level_zero(ray_x, ray_y);
                 let perpendicular = (distance * ray_angle.cos()).max(0.05);
-                let wall_half = 0.52 / perpendicular;
+                let wall_half = 0.94 / perpendicular;
                 let wall_top = -wall_half;
                 let wall_bottom = wall_half;
                 let hash = Self::hash(x, y);
@@ -248,11 +249,11 @@ impl DeluxeScene {
                     color[1] = color[1] * (1.0 - fog) + 0.36 * fog;
                     color[2] = color[2] * (1.0 - fog) + 0.23 * fog;
                 } else {
-                    let plane_distance = (0.52 / screen_y.abs().max(0.015)).min(28.0);
+                    let plane_distance = (0.94 / screen_y.abs().max(0.015)).min(28.0);
                     let world_x = CAMERA_X + ray_x * plane_distance;
                     let world_y = CAMERA_Y + ray_y * plane_distance;
-                    let tile_x = (world_x / 3.2).rem_euclid(1.0);
-                    let tile_y = (world_y / 2.4).rem_euclid(1.0);
+                    let tile_x = (world_x / 2.4).rem_euclid(1.0);
+                    let tile_y = (world_y / 1.8).rem_euclid(1.0);
                     let seam = tile_x.min(1.0 - tile_x) < 0.025
                         || tile_y.min(1.0 - tile_y) < 0.025;
 
@@ -276,8 +277,8 @@ impl DeluxeScene {
                         };
                     } else {
                         let tile_id = Self::hash(
-                            (world_x / 3.2).floor().abs() as usize,
-                            (world_y / 2.4).floor().abs() as usize,
+                            (world_x / 2.4).floor().abs() as usize,
+                            (world_y / 1.8).floor().abs() as usize,
                         );
                         let fixture_x = (tile_x - 0.5).abs();
                         let fixture_y = (tile_y - 0.5).abs();
@@ -350,7 +351,7 @@ impl DeluxeScene {
             for x in 0..width {
                 let screen_x = ((x as f32 + 0.5) / width.max(1) as f32 - 0.5) * 2.0;
                 let plane_x = screen_x * aspect / 1.48;
-                let plane_y = screen_y / 0.70;
+                let plane_y = screen_y / 0.88;
                 let px = plane_x * cs - plane_y * sn;
                 let py = plane_x * sn + plane_y * cs;
                 let radius = (px * px + py * py).sqrt();
@@ -358,49 +359,52 @@ impl DeluxeScene {
                 let safe_radius = radius.max(0.018);
                 let spiral_phase = 4.0 * angle - (safe_radius / 0.20).ln() * 4.0;
                 let wrapped_phase = spiral_phase.sin().atan2(spiral_phase.cos());
+                let arm_wave = (0.5 + 0.5 * spiral_phase.cos()).max(0.0);
+                let arm_broad = arm_wave.powf(1.55);
+                let arm_spine = arm_wave.powf(6.0);
                 let arm_distance = wrapped_phase.abs() * radius * 0.25;
-                let arm_width = 0.018 + radius * 0.034;
+                let arm_width = 0.034 + radius * 0.060;
                 let arm_ridge = (-(arm_distance / arm_width).powi(2)).exp();
-                let disk_edge = 1.0 - Self::smooth(0.94, 1.22, radius);
-                let disk = (-(radius * 1.75)).exp() * disk_edge;
-                let broad_arm = arm_ridge * disk;
-                let inner_arm = Self::smooth(0.055, 0.20, radius);
-                let arms = broad_arm * inner_arm;
+                let disk_edge = 1.0 - Self::smooth(0.97, 1.30, radius);
+                let disk = (-(radius * 1.28)).exp() * disk_edge;
+                let inner_arm = Self::smooth(0.04, 0.16, radius);
+                let arms = arm_broad * disk * inner_arm;
+                let dense_arm = arm_spine.max(arm_ridge * 0.62) * disk * inner_arm;
 
                 let bar_x = px * 0.94 + py * 0.34;
                 let bar_y = -px * 0.34 + py * 0.94;
-                let bar = (-(bar_y / 0.055).powi(2)).exp()
-                    * (-(bar_x.abs() / 0.38).powi(4)).exp()
+                let bar = (-(bar_y / 0.060).powi(2)).exp()
+                    * (-(bar_x.abs() / 0.42).powi(4)).exp()
                     * Self::smooth(0.025, 0.10, radius);
-                let bulge = (-(radius / 0.205).powi(2)).exp();
+                let bulge = (-(radius / 0.29).powi(2)).exp();
                 let nucleus = (-radius * 24.0).exp();
-                let halo = (-radius * 2.1).exp() * (1.0 - Self::smooth(0.85, 1.42, radius));
+                let halo = (-radius * 1.6).exp() * (1.0 - Self::smooth(0.94, 1.50, radius));
 
                 let turbulent = Self::fbm(px * 18.0 + 2.1, py * 18.0 - 7.4);
                 let fine_turbulence = Self::fbm(px * 42.0 - 8.8, py * 42.0 + 13.2);
-                let gas_ridge = (fine_turbulence - 0.44).max(0.0).powi(2) * arms;
-                let star_forming = Self::smooth(0.58, 0.82, turbulent) * arms;
-                let secondary_spurs = Self::smooth(0.56, 0.82, fine_turbulence) * arms * 0.24;
+                let gas_ridge = (fine_turbulence - 0.40).max(0.0).powi(2) * dense_arm;
+                let star_forming = Self::smooth(0.52, 0.77, turbulent) * arms;
+                let secondary_spurs = Self::smooth(0.54, 0.80, fine_turbulence) * arms * 0.30;
                 let dust_phase = (spiral_phase + 0.78).sin().atan2((spiral_phase + 0.78).cos());
                 let dust_distance = dust_phase.abs() * radius * 0.25;
-                let dust = (-(dust_distance / (arm_width * 0.44)).powi(2)).exp()
+                let dust = (-(dust_distance / (arm_width * 0.36)).powi(2)).exp()
                     * disk
-                    * Self::smooth(0.12, 0.28, radius);
+                    * Self::smooth(0.10, 0.25, radius);
 
                 let mut color = [
-                    0.002 + halo * 0.025 + arms * 0.11 + gas_ridge * 0.12
-                        + bar * 0.27 + bulge * 0.56 + nucleus * 0.90,
-                    0.003 + halo * 0.032 + arms * 0.075 + gas_ridge * 0.10
-                        + bar * 0.15 + bulge * 0.31 + nucleus * 0.74,
-                    0.014 + halo * 0.105 + arms * 0.30 + gas_ridge * 0.35
-                        + secondary_spurs * 0.18 + bar * 0.08 + bulge * 0.17 + nucleus * 0.50,
+                    0.001 + halo * 0.030 + arms * 0.14 + dense_arm * 0.10 + gas_ridge * 0.20
+                        + bar * 0.38 + bulge * 0.55 + nucleus * 0.90,
+                    0.003 + halo * 0.040 + arms * 0.11 + dense_arm * 0.13 + gas_ridge * 0.16
+                        + bar * 0.19 + bulge * 0.34 + nucleus * 0.74,
+                    0.014 + halo * 0.120 + arms * 0.34 + dense_arm * 0.26 + gas_ridge * 0.36
+                        + secondary_spurs * 0.20 + bar * 0.12 + bulge * 0.20 + nucleus * 0.52,
                 ];
-                color[0] += star_forming * 0.18 + secondary_spurs * 0.08;
-                color[1] += star_forming * 0.055 + secondary_spurs * 0.10;
-                color[2] += star_forming * 0.20 + secondary_spurs * 0.16;
-                color[0] -= dust * 0.12;
-                color[1] -= dust * 0.095;
-                color[2] -= dust * 0.055;
+                color[0] += star_forming * 0.20 + secondary_spurs * 0.10;
+                color[1] += star_forming * 0.08 + secondary_spurs * 0.13;
+                color[2] += star_forming * 0.27 + secondary_spurs * 0.20;
+                color[0] -= dust * 0.22;
+                color[1] -= dust * 0.17;
+                color[2] -= dust * 0.10;
 
                 // A faint halo of compact globular clusters, kept separate
                 // from the four bright spiral arms.
@@ -420,9 +424,9 @@ impl DeluxeScene {
 
                 let hash = Self::hash(x * 13 + 19, y * 17 + 41);
                 let phase = ((hash >> 9) & 1023) as f32 / 1023.0;
-                let star_chance = 5.0 + arms * 118.0 + bulge * 145.0 + halo * 2.5;
+                let star_chance = 3.0 + arms * 90.0 + dense_arm * 120.0 + bulge * 220.0 + halo * 2.0;
                 let mut character = ' ';
-                if (hash % 2048) as f32 < star_chance {
+                if ((hash % 2048) as f32) < star_chance {
                     let twinkle = 0.965 + 0.035 * (self.time * (0.8 + phase * 1.8) + phase * 21.0).sin();
                     let temperature = ((hash >> 21) & 255) as f32 / 255.0;
                     let star_brightness = (0.22 + phase * 0.76) * twinkle;

@@ -318,7 +318,7 @@ fn galaxy_color(screen_x: f32, screen_y: f32, aspect: f32, time: f32, x: u32, y:
             -pow(along / (0.045 + knot_radius * 0.01), 2.0)
             -pow(across / width, 2.0)
         );
-        let texture = 0.72 + 0.28 * fbm2(q * 48.0 + vec2<f32>(f32(knot_index), -f32(knot_index) * 0.7));
+        let texture = 0.72 + 0.28 * fine_turbulence;
         color += vec3<f32>(0.18, 0.055, 0.24) * knot * texture;
     }
 

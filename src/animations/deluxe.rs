@@ -197,46 +197,70 @@ impl DeluxeScene {
                 if screen_y >= wall_top && screen_y <= wall_bottom {
                     let wall_v = ((screen_y - wall_top) / (wall_bottom - wall_top).max(0.0001))
                         .clamp(0.0, 1.0);
-                    // Staggered damask flowers and worn paper texture.
-                    let wallpaper_u = wall_u * 14.0;
-                    let wallpaper_v = wall_v * 10.0;
-                    let wallpaper_row = wallpaper_v.floor() as i32;
-                    let stagger = if wallpaper_row.rem_euclid(2) != 0 { 0.5 } else { 0.0 };
-                    let motif_x = ((wallpaper_u + stagger).rem_euclid(1.0) - 0.5) * 0.92;
-                    let motif_y = wallpaper_v.rem_euclid(1.0) - 0.5;
-                    let motif_radius = (motif_x * motif_x + motif_y * motif_y).sqrt();
-                    let motif_angle = motif_y.atan2(motif_x);
-                    let petal_ring = (-((motif_radius - 0.205) / 0.052).powi(2)).exp();
-                    let petal_lobes = (0.5 + 0.5 * (motif_angle * 4.0).cos()).powi(3);
-                    let floral_petals = petal_ring * (0.34 + 0.66 * petal_lobes);
-                    let floral_center = (-motif_radius * motif_radius * 190.0).exp();
-                    let floral_outer = (-((motif_radius - 0.315) / 0.018).powi(2)).exp();
-                    let motif = (floral_petals * 0.72 + floral_center * 0.32 + floral_outer * 0.24)
-                        .clamp(0.0, 1.0);
+                    // Matching repeating vine-and-leaf wallpaper for the CPU fallback.
+                    let wallpaper_u = wall_u * 8.0;
+                    let wallpaper_v = wall_v * 5.4;
+                    let cell_u = wallpaper_u.rem_euclid(1.0) - 0.5;
+                    let cell_v = wallpaper_v.rem_euclid(1.0) - 0.5;
+
+                    let vine_center = 0.085 * ((cell_v + 0.5) * std::f32::consts::TAU).sin();
+                    let vine = 1.0 - Self::smooth(0.010, 0.024, (cell_u - vine_center).abs());
+                    let side_vine_x = 0.315 + 0.028 * ((cell_v + 0.5) * std::f32::consts::TAU).cos();
+                    let side_vine = 1.0 - Self::smooth(0.008, 0.020, (cell_u.abs() - side_vine_x).abs());
+
+                    let leaf1_dx = cell_u - 0.17;
+                    let leaf1_dy = cell_v + 0.20;
+                    let leaf1_major = leaf1_dx * 0.7071 - leaf1_dy * 0.7071;
+                    let leaf1_minor = leaf1_dx * 0.7071 + leaf1_dy * 0.7071;
+                    let leaf1_shape = (
+                        (leaf1_major / 0.135).powi(2) + (leaf1_minor / 0.052).powi(2)
+                    ).sqrt();
+                    let leaf1_edge = 1.0 - Self::smooth(0.018, 0.050, (leaf1_shape - 0.88).abs());
+                    let leaf1_vein = (1.0 - Self::smooth(0.005, 0.016, leaf1_minor.abs()))
+                        * (1.0 - Self::smooth(0.72, 1.02, leaf1_shape));
+
+                    let leaf2_dx = cell_u + 0.17;
+                    let leaf2_dy = cell_v - 0.20;
+                    let leaf2_major = -leaf2_dx * 0.7071 + leaf2_dy * 0.7071;
+                    let leaf2_minor = leaf2_dx * 0.7071 + leaf2_dy * 0.7071;
+                    let leaf2_shape = (
+                        (leaf2_major / 0.135).powi(2) + (leaf2_minor / 0.052).powi(2)
+                    ).sqrt();
+                    let leaf2_edge = 1.0 - Self::smooth(0.018, 0.050, (leaf2_shape - 0.88).abs());
+                    let leaf2_vein = (1.0 - Self::smooth(0.005, 0.016, leaf2_minor.abs()))
+                        * (1.0 - Self::smooth(0.72, 1.02, leaf2_shape));
 
                     let paper_noise = Self::fbm(
                         wall_u * 6.0 + map_x as f32 * 0.37,
                         wall_v * 5.0 + map_y as f32 * 0.29,
                     );
-                    let paper_fibres = (wall_u * 118.0 + (wall_v * 21.0).sin() * 2.1).sin()
-                        * (wall_v * 86.0 - wall_u * 13.0).cos();
-                    let damp_stain = (paper_noise - 0.58).max(0.0).powi(2) * 0.62;
+                    let paper_fibres = (wall_u * 66.0 + (wall_v * 21.0).sin() * 1.5).sin()
+                        * (wall_v * 48.0 - wall_u * 8.0).cos();
+                    let damp_stain = (paper_noise - 0.58).max(0.0).powi(2) * 0.55;
                     let seam_u = (wall_u * 2.0).rem_euclid(1.0);
                     let wallpaper_seam = 1.0 - Self::smooth(0.004, 0.022, seam_u.min(1.0 - seam_u));
-                    let grime = (grain - 0.5) * 0.020 + (paper_noise - 0.5) * 0.035;
-                    let wallpaper = 0.705 + motif * 0.082 + paper_fibres * 0.012
-                        + grime - damp_stain * 0.095 - wallpaper_seam * 0.035;
+                    let leaf_edges = leaf1_edge.max(leaf2_edge);
+                    let leaf_veins = leaf1_vein.max(leaf2_vein);
+                    let pattern_ink = (vine * 0.90 + side_vine * 0.42
+                        + leaf_edges * 0.72 + leaf_veins * 0.24).clamp(0.0, 1.0);
+                    let pattern_highlight = (leaf_veins * 0.78 + vine * 0.16).clamp(0.0, 1.0);
+                    let grime = (grain - 0.5) * 0.012 + (paper_noise - 0.5) * 0.022;
+                    let wallpaper = 0.705 - pattern_ink * 0.105 + pattern_highlight * 0.025
+                        + paper_fibres * 0.005 + grime
+                        - damp_stain * 0.070 - wallpaper_seam * 0.035;
                     color = [
                         wallpaper * 1.06,
                         wallpaper * 0.91,
                         wallpaper * 0.65,
                     ];
-                    character = if motif > 0.54 && hash % 3 != 0 {
-                        if motif > 0.78 { '+' } else { ':' }
-                    } else if damp_stain > 0.065 && hash % 3 == 0 {
-                        ';'
-                    } else if grain > 0.42 || paper_fibres > 0.34 {
-                        '.'
+                    character = if vine > 0.42 || side_vine > 0.52 {
+                        '|'
+                    } else if leaf1_edge > 0.30 {
+                        '/'
+                    } else if leaf2_edge > 0.30 {
+                        '\\'
+                    } else if leaf1_vein > 0.64 || leaf2_vein > 0.64 {
+                        '-'
                     } else {
                         ' '
                     };
@@ -308,16 +332,31 @@ impl DeluxeScene {
                         } else {
                             0.0
                         };
-                        let phase = (self.time * 0.12 + 0.50).fract();
-                        let outage = 0.08 + 0.92 * (1.0 - Self::smooth(0.84, 0.90, phase)).min(Self::smooth(0.04, 0.12, phase));
-                        let flicker = outage * (0.90 + 0.07 * (self.time * 17.0 + (tile_id & 1023) as f32 * 0.09).sin());
+                        // Every ceiling fixture has its own deterministic frequency and phase.
+                        // The brief outage is a hard cut, not a gradual fade.
+                        let frequency_roll = (tile_id & 1023) as f32 / 1023.0;
+                        let phase_roll = ((tile_id >> 10) & 65535) as f32 / 65535.0;
+                        let flicker_frequency = 0.20 + frequency_roll * 0.55;
+                        let flicker_position = self.time * flicker_frequency + phase_roll;
+                        let flicker_cycle = flicker_position.floor().max(0.0) as usize;
+                        let flicker_phase = flicker_position.fract();
+                        let pulse_seed = Self::hash(tile_id as usize, flicker_cycle);
+                        let pulse_roll = (pulse_seed & 65535) as f32 / 65535.0;
+                        let blink_seconds = 0.055 + ((pulse_seed >> 16) & 255) as f32 / 255.0 * 0.075;
+                        let hard_off = pulse_roll > 0.64
+                            && flicker_phase < blink_seconds * flicker_frequency;
+                        let flicker = if hard_off { 0.0 } else { 1.0 };
                         color = [0.42, 0.36, 0.25];
                         character = if seam { '-' } else if hash % 4 == 0 { '+' } else { ' ' };
                         if fixture > 0.1 {
-                            color[0] += fixture * flicker * 0.82;
-                            color[1] += fixture * flicker * 0.70;
-                            color[2] += fixture * flicker * 0.48;
-                            character = if fixture > 0.68 { '#' } else { '+' };
+                            if flicker > 0.5 {
+                                color[0] += fixture * 0.82;
+                                color[1] += fixture * 0.70;
+                                color[2] += fixture * 0.48;
+                                character = if fixture > 0.68 { '#' } else { '+' };
+                            } else if !seam {
+                                character = ' ';
+                            }
                         }
                     }
 
@@ -325,12 +364,6 @@ impl DeluxeScene {
                     color[0] = color[0] * (1.0 - fog) + 0.40 * fog;
                     color[1] = color[1] * (1.0 - fog) + 0.35 * fog;
                     color[2] = color[2] * (1.0 - fog) + 0.22 * fog;
-                }
-
-                let blackout_phase = (self.time * 0.12 + 0.50).fract();
-                let building_power = 0.72 + 0.28 * (1.0 - Self::smooth(0.84, 0.90, blackout_phase)).min(Self::smooth(0.04, 0.12, blackout_phase));
-                for component in &mut color {
-                    *component *= building_power;
                 }
 
                 // The torch is a proper screen-space aim ray. It only exists

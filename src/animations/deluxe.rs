@@ -427,10 +427,10 @@ impl DeluxeScene {
                     let width = 0.012 + ring_index as f32 * 0.002;
                     let knot = (-(along / (0.045 + knot_radius * 0.01)).powi(2)
                         - (across / width).powi(2)).exp();
-                    let texture = 0.72 + 0.28 * fine_turbulence;
-                    color[0] += knot * texture * 0.18;
-                    color[1] += knot * texture * 0.055;
-                    color[2] += knot * texture * 0.24;
+                    let knot_noise = 0.72 + 0.28 * fine_turbulence;
+                    color[0] += knot * knot_noise * 0.18;
+                    color[1] += knot * knot_noise * 0.055;
+                    color[2] += knot * knot_noise * 0.24;
                 }
 
                 // A faint halo of compact globular clusters, kept separate

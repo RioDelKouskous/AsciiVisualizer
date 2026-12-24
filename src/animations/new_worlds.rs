@@ -789,13 +789,13 @@ impl Animation for Emberfall {
         for x in 0..width {
             let nx = x as f32 / width as f32;
             let far_left = height as f32 * (0.66 + (nx * 17.0).sin() * 0.045 + (nx * 31.0).cos() * 0.018);
-            if x as f32 < center - mountain_half * 0.55 && height as f32 > far_left {
+            if (x as f32) < center - mountain_half * 0.55 && (height as f32) > far_left {
                 for y in far_left as usize..height {
                     put(&mut frame, x as isize, y as isize, if y as f32 - far_left < 1.5 { '^' } else { '#' }, [29, 22, 30]);
                 }
             }
             let far_right = height as f32 * (0.70 + (nx * 13.0).cos() * 0.04 + (nx * 27.0).sin() * 0.018);
-            if x as f32 > center + mountain_half * 0.55 && height as f32 > far_right {
+            if (x as f32) > center + mountain_half * 0.55 && (height as f32) > far_right {
                 for y in far_right as usize..height {
                     put(&mut frame, x as isize, y as isize, if y as f32 - far_right < 1.5 { '^' } else { '#' }, [35, 22, 29]);
                 }

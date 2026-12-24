@@ -284,8 +284,6 @@ impl DeluxeScene {
                     let world_y = CAMERA_Y + ray_y * plane_distance;
                     let tile_x = (world_x / 2.4).rem_euclid(1.0);
                     let tile_y = (world_y / 1.8).rem_euclid(1.0);
-                    let seam = tile_x.min(1.0 - tile_x) < 0.025
-                        || tile_y.min(1.0 - tile_y) < 0.025;
 
                     if screen_y > 0.0 {
                         // Carpet uses broad, quiet variation rather than pixel noise.

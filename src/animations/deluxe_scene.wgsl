@@ -446,131 +446,215 @@ fn ton618_color(
     x: u32,
     y: u32,
 ) -> vec4<f32> {
-    // A stylized, edge-on relativistic-quasar composition: a dark shadow, a thin
-    // equatorial disk, and the far side of the disk bent into two bright arcs.
+    // TON 618 is viewed at a steep inclination. Screen rays are mapped to a
+    // disk plane, then tested against both the near disk and the lensed far disk.
+    // The logarithmic strong-field fit keeps this real-time shader self-contained.
     let p = vec2<f32>(
         screen_x * clamp(aspect, 0.70, 2.20) * 0.66,
         screen_y * 0.82,
     );
-    let radius = length(p);
-    let angle = atan2(p.y, p.x);
-    let flow_time = time * 0.055;
+    let world_x = p.x * 10.0;
+    let world_y = p.y * 10.0;
+    let impact = length(vec2<f32>(world_x, world_y));
+    let impact_safe = max(impact, 0.0001);
+
+    let r_s = 1.0;
+    let b_critical = 2.598076;
+    let is_shadow = impact <= b_critical;
+    let epsilon = max(impact / b_critical - 1.0, 0.0008);
+    let weak_deflection = 2.0 / impact_safe;
+    let strong_deflection = -0.62 * log(epsilon) - 0.22;
+    let deflection = select(
+        clamp(max(weak_deflection, strong_deflection), 0.0, 6.283185),
+        0.0,
+        is_shadow,
+    );
+    let sin_deflection = sin(deflection);
+    let cos_deflection = cos(deflection);
+
+    let inclination_cos = 0.258819;
+    let inclination_sin = 0.965926;
+
+    // Segment A: direct intersection with the near side of the disk.
+    let front_radius = sqrt(
+        world_x * world_x
+            + pow(world_y / inclination_cos, 2.0),
+    );
+    let front_valid = !is_shadow
+        && world_y < 0.0
+        && front_radius >= 3.0
+        && front_radius <= 10.0;
+    let front_phi = atan2(world_y / inclination_cos, world_x);
+    let front_doppler_cos = -inclination_sin * world_x / max(front_radius, 0.001);
+
+    // Segment B: bend the ray and solve its intersection with the far disk.
+    // This is what produces the two lensed arches above and below the shadow.
+    let d_z = -cos_deflection * inclination_cos
+        - sin_deflection * (world_y / impact_safe) * inclination_sin;
+    let d_z_safe = select(
+        d_z,
+        select(0.0001, -0.0001, d_z < 0.0),
+        abs(d_z) < 0.0001,
+    );
+    let s2 = -(world_y * inclination_sin) / d_z_safe;
+    let lens_factor = 1.0 - s2 * sin_deflection / impact_safe;
+    let rear_x = world_x * lens_factor;
+    let rear_y = world_y * lens_factor;
+    let rear_z = s2 * cos_deflection;
+    let rear_radius = length(vec3<f32>(rear_x, rear_y, rear_z));
+    let rear_valid = !is_shadow
+        && s2 > 0.0
+        && rear_radius >= 3.0
+        && rear_radius <= 10.0;
+    let rear_disk_y = rear_y * inclination_cos + rear_z * inclination_sin;
+    let rear_phi = atan2(rear_disk_y, rear_x);
+
+    let rear_dir_x = -sin_deflection * world_x / impact_safe;
+    let rear_dir_y = -sin_deflection * world_y * inclination_cos / impact_safe
+        + cos_deflection * inclination_sin;
+    let rear_doppler_cos = clamp(
+        (rear_disk_y * rear_dir_x - rear_x * rear_dir_y)
+            / max(rear_radius, 0.001),
+        -0.999,
+        0.999,
+    );
+
+    let disk_visible = front_valid || rear_valid;
+    let disk_radius = max(select(rear_radius, front_radius, front_valid), 3.0);
+    let disk_phi = select(rear_phi, front_phi, front_valid);
+    let doppler_cos = select(rear_doppler_cos, front_doppler_cos, front_valid);
+
+    let beta = sqrt(0.5 / disk_radius);
+    let gamma = 1.0 / sqrt(max(1.0 - beta * beta, 0.001));
+    let doppler = 1.0 / max(gamma * (1.0 - beta * doppler_cos), 0.05);
+    let gravitational_redshift = sqrt(max(1.0 - 1.0 / disk_radius, 0.0));
+    let emissivity = pow(max(1.0 - sqrt(3.0 / disk_radius), 0.0), 0.25)
+        / pow(disk_radius, 0.75);
+
+    // Differential Keplerian shear and several density waves keep the plasma
+    // structured; the inner disk moves faster than the outer rim.
+    let omega = 1.8 * pow(3.0 / disk_radius, 1.5);
+    let radial_offset = (disk_radius - 3.0) / 7.0;
+    let phase1 = 2.0 * disk_phi - 2.0 * omega * time - 1.2 * radial_offset;
+    let phase2 = 3.0 * disk_phi - 3.0 * omega * time + 1.2 - 1.8 * radial_offset;
+    let phase3 = disk_phi - omega * time + 0.4;
+    let phase4 = 5.0 * disk_phi - 5.0 * omega * time - 2.5 * radial_offset;
+    let waves = 0.35 * sin(phase1)
+        + 0.22 * sin(phase2)
+        + 0.30 * sin(phase3)
+        + 0.13 * sin(phase4);
 
     let broad_noise = fbm2(vec2<f32>(
-        p.x * 9.0 + flow_time * 0.7,
-        p.y * 17.0 - flow_time * 0.22,
+        world_x * 0.13 + time * 0.16,
+        world_y * 0.13 - time * 0.08,
     ));
     let fine_noise = lattice_noise(vec2<f32>(
-        p.x * 31.0 - flow_time * 1.8,
-        p.y * 49.0 + flow_time * 0.5,
+        world_x * 0.55 - time * 0.90,
+        world_y * 0.72 + time * 0.23,
     ));
+    let turbulent = 0.84 + broad_noise * 0.12 + fine_noise * 0.08;
+    let modulation = max(0.05, 1.0 + 0.55 * waves);
+    let flux = pow(gravitational_redshift * doppler, 4.0)
+        * emissivity
+        * modulation
+        * turbulent;
+    let disk_intensity = select(0.0, flux * 3.2, disk_visible);
+
+    // Thermal colour transitions from deep rust at the outer rim to orange,
+    // gold and finally white-blue plasma close to the innermost stable orbit.
+    let radial_heat = clamp((10.0 - disk_radius) / 7.0, 0.0, 1.0);
+    let thermal = clamp(
+        radial_heat * 0.65 + clamp(disk_intensity, 0.0, 1.0) * 0.35,
+        0.0,
+        1.0,
+    );
+    let rust = vec3<f32>(0.66, 0.075, 0.012);
+    let orange = vec3<f32>(1.0, 0.30, 0.035);
+    let gold = vec3<f32>(1.0, 0.82, 0.27);
+    let white_hot = vec3<f32>(0.82, 0.92, 1.0);
+    var disk_color: vec3<f32>;
+    if thermal < 0.30 {
+        disk_color = mix(rust, orange, thermal / 0.30);
+    } else if thermal < 0.65 {
+        disk_color = mix(orange, gold, (thermal - 0.30) / 0.35);
+    } else {
+        disk_color = mix(gold, white_hot, clamp((thermal - 0.65) / 0.35, 0.0, 1.0));
+    }
 
     var color = vec3<f32>(0.0007, 0.0010, 0.0024);
-
-    // Distant stars stay very subdued, so the black shadow reads as a void.
     let star_hash = hash2(x * 19u + 73u, y * 31u + 151u);
     let star_roll = f32(star_hash & 65535u) / 65535.0;
     let star_tone = f32((star_hash >> 20u) & 255u) / 255.0;
-    if star_roll < 0.0038 {
-        let star_brightness = 0.20 + star_tone * 0.42;
-        color += mix(
-            vec3<f32>(0.34, 0.48, 0.72),
-            vec3<f32>(0.82, 0.76, 0.66),
+    if !is_shadow && star_roll < 0.0045 {
+        let star_color = mix(
+            vec3<f32>(0.30, 0.43, 0.68),
+            vec3<f32>(0.86, 0.77, 0.64),
             star_tone,
-        ) * star_brightness;
+        );
+        color += star_color * (0.16 + star_tone * 0.38);
     }
 
-    // Turbulent, extremely thin equatorial accretion flow.
-    let disk_warp = 0.008 * sin(p.x * 5.2 + flow_time * 1.4)
-        + 0.004 * sin(p.x * 13.0 - flow_time * 0.8);
-    let disk_delta = p.y - disk_warp;
-    let disk_width = 0.010 + 0.008 * soft_edge(0.25, 1.12, abs(p.x));
-    let disk_edge = soft_edge(0.19, 0.29, abs(p.x))
-        * (1.0 - soft_edge(1.02, 1.30, abs(p.x)));
-    let disk_band = exp(-pow(disk_delta / disk_width, 2.0)) * disk_edge;
+    // Low-level interstellar dust gives the plasma a sense of scale without
+    // lifting the central shadow or washing out the ASCII contrast.
+    if !is_shadow {
+        let dust = max(broad_noise - 0.64, 0.0) * 0.018;
+        color += vec3<f32>(0.018, 0.010, 0.028) * dust;
+    }
 
-    let spiral_phase = angle * 8.0
-        - log(max(radius, 0.22) / 0.28) * 3.6
-        + flow_time * 2.0;
-    let filament = 0.76
-        + 0.24 * (0.5 + 0.5 * sin(spiral_phase + (broad_noise - 0.5) * 1.4))
-        + (fine_noise - 0.5) * 0.18;
-    let inner_heat = 1.0 - soft_edge(0.30, 1.04, abs(p.x));
-    let approaching_side = soft_edge(-0.15, 0.92, p.x);
-    let outer_disk = vec3<f32>(0.74, 0.19, 0.035);
-    let hot_disk = vec3<f32>(1.0, 0.78, 0.48);
-    var disk_color = mix(outer_disk, hot_disk, inner_heat * 0.78);
-    disk_color = mix(
-        disk_color,
-        vec3<f32>(0.62, 0.80, 1.0),
-        approaching_side * inner_heat * 0.30,
-    );
-    let disk_emission = disk_band * max(filament, 0.0);
-    color += disk_color * disk_emission * 1.55;
+    if disk_visible {
+        color += disk_color * disk_intensity * 1.72;
+    }
 
-    // Gravitationally lensed image of the far-side disk: upper and lower arcs.
-    let lens_radius = 0.302 + 0.004 * sin(flow_time * 0.35 + angle * 2.0);
-    let arc_y = sqrt(max(lens_radius * lens_radius - p.x * p.x, 0.0));
-    let arc_valid = 1.0 - soft_edge(lens_radius * 0.92, lens_radius * 1.045, abs(p.x));
-    let arc_distance = abs(abs(p.y) - arc_y);
-    let lensed_arc = exp(-pow(arc_distance / 0.015, 2.0)) * arc_valid;
-    let arc_texture = 0.84 + broad_noise * 0.20 + fine_noise * 0.08;
-    let arc_hotspot = exp(-pow((p.x - 0.18) / 0.19, 2.0));
-    let arc_color = mix(
-        vec3<f32>(0.76, 0.31, 0.10),
-        vec3<f32>(1.0, 0.88, 0.69),
-        clamp(0.50 + arc_hotspot * 0.42 + approaching_side * 0.15, 0.0, 1.0),
-    );
-    color += arc_color * lensed_arc * arc_texture * 1.05;
+    // The photon ring is narrow and bright; a much softer secondary halo sits
+    // outside it. The disk itself is no longer represented by a single line.
+    let photon_ring = exp(-pow((impact - b_critical) / 0.060, 2.0));
+    let secondary_ring = exp(-pow((impact - (b_critical + 0.18)) / 0.15, 2.0));
+    color += vec3<f32>(1.0, 0.82, 0.60) * photon_ring * 1.65;
+    color += vec3<f32>(0.54, 0.20, 0.055) * secondary_ring * 0.16;
 
-    // A narrow photon ring and a softer outer lensing halo add depth.
-    let photon_ring = exp(-pow((radius - 0.251) / 0.0048, 2.0));
-    let inner_ring = exp(-pow((radius - 0.266) / 0.010, 2.0));
-    let outer_halo = exp(-pow((radius - 0.333) / 0.080, 2.0));
-    color += vec3<f32>(1.0, 0.87, 0.68) * photon_ring * 1.45;
-    color += vec3<f32>(0.88, 0.49, 0.23) * inner_ring * 0.36;
-    color += vec3<f32>(0.34, 0.22, 0.16) * outer_halo * 0.11;
+    if is_shadow {
+        color = vec3<f32>(0.0);
+    }
 
-    // The event-horizon shadow occludes the disk and the background.
-    let shadow_edge = soft_edge(0.225, 0.247, radius);
-    color *= shadow_edge;
-
-    // Keep fine structure visible while compressing only the brightest plasma.
+    // Filmic compression preserves the hot core while keeping the faint outer
+    // disk and individual ASCII cells visible.
     color = max(color, vec3<f32>(0.0));
     color = pow(color, vec3<f32>(0.88));
     color = color / (vec3<f32>(1.0) + color * 0.24);
     let brightness = max(max(color.r, color.g), color.b);
 
     var glyph = 0u;
-    if brightness > 0.91 {
-        glyph = 19u;
-    } else if brightness > 0.76 {
-        glyph = 18u;
-    } else if brightness > 0.59 {
-        glyph = 17u;
-    } else if brightness > 0.43 {
-        glyph = 14u;
-    } else if brightness > 0.28 {
-        glyph = 13u;
-    } else if brightness > 0.14 {
-        glyph = 3u;
-    } else if brightness > 0.070 && star_roll < 0.0038 {
-        glyph = 1u;
-    }
-
-    if photon_ring > 0.40 {
-        glyph = 13u;
-    } else if disk_band > 0.24 {
-        glyph = select(10u, 11u, disk_band > 0.62);
-        if brightness > 0.83 {
+    if !is_shadow {
+        if brightness > 0.93 {
             glyph = 19u;
+        } else if brightness > 0.83 {
+            glyph = 18u;
+        } else if brightness > 0.71 {
+            glyph = 17u;
+        } else if brightness > 0.59 {
+            glyph = 16u;
+        } else if brightness > 0.47 {
+            glyph = 14u;
+        } else if brightness > 0.35 {
+            glyph = 13u;
+        } else if brightness > 0.25 {
+            glyph = 12u;
+        } else if brightness > 0.17 {
+            glyph = 11u;
+        } else if brightness > 0.10 {
+            glyph = 10u;
+        } else if brightness > 0.055 {
+            glyph = 3u;
+        } else if brightness > 0.018 {
+            glyph = 1u;
+        } else if star_roll < 0.0045 {
+            glyph = 2u;
         }
-    } else if lensed_arc > 0.36 {
-        glyph = select(13u, 18u, lensed_arc > 0.78);
     }
 
     return vec4<f32>(color, f32(glyph));
 }
+
 
 @compute @workgroup_size(8, 8, 1)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {

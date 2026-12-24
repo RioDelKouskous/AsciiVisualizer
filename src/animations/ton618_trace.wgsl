@@ -5,7 +5,7 @@ struct TraceParams {
 };
 
 struct RaySample {
-    meta: vec4<u32>,
+    flags: vec4<u32>,
     hit0: vec4<f32>,
     hit1: vec4<f32>,
 };
@@ -78,7 +78,7 @@ fn make_disk_hit(
 
 fn trace_ray(px: f32, py: f32) -> RaySample {
     var result: RaySample;
-    result.meta = vec4<u32>(0u);
+    result.flags = vec4<u32>(0u);
     result.hit0 = vec4<f32>(0.0);
     result.hit1 = vec4<f32>(0.0);
 
@@ -141,8 +141,8 @@ fn trace_ray(px: f32, py: f32) -> RaySample {
         position = next_position;
     }
 
-    result.meta.x = min(hit_count, 2u);
-    result.meta.y = select(0u, 1u, escaped);
+    result.flags.x = min(hit_count, 2u);
+    result.flags.y = select(0u, 1u, escaped);
     return result;
 }
 

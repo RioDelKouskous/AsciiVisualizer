@@ -356,10 +356,10 @@ impl DeluxeScene {
                 let core_radius = (rx * rx + ry * ry).sqrt();
                 let bar_x = rx * 0.94 + ry * 0.34;
                 let bar_y = -rx * 0.34 + ry * 0.94;
-                let bar = (-(bar_y / 0.070).powi(2)).exp()
-                    * (-(bar_x.abs() / 0.48).powi(4)).exp()
+                let bar = (-(bar_y / 0.055).powi(2)).exp()
+                    * (-(bar_x.abs() / 0.34).powi(4)).exp()
                     * Self::smooth(0.02, 0.10, core_radius);
-                let bulge = (-(core_radius / 0.32).powi(2)).exp();
+                let bulge = (-(core_radius / 0.24).powi(2)).exp();
                 let nucleus = (-core_radius * 25.0).exp();
                 let halo = (-core_radius * 1.42).exp()
                     * (1.0 - Self::smooth(0.96, 1.40, core_radius));
@@ -371,9 +371,9 @@ impl DeluxeScene {
                 // CPU fallback uses six depth slices; the desktop GPU shader
                 // uses eight. Both use the same noise-shaped volume and dust.
                 for slice in 0..6 {
-                    let depth = (slice as f32 + 0.5) / 6.0 * 1.72 - 0.86;
-                    let px = rx + depth * 0.30;
-                    let py = ry * 0.88 - depth * 0.46;
+                    let depth = (slice as f32 + 0.5) / 6.0 * 1.32 - 0.66;
+                    let px = rx + depth * 0.14;
+                    let py = ry * 0.94 - depth * 0.24;
                     let radius = (px * px + py * py).sqrt();
                     let safe_radius = radius.max(0.016);
                     let angle = py.atan2(px);
@@ -382,10 +382,10 @@ impl DeluxeScene {
                     let arm_distance = wrapped_phase.abs() * radius * 0.25;
                     let arm_width = 0.022 + radius * 0.030;
                     let arm_core = (-(arm_distance / (arm_width * 0.68)).powi(2)).exp();
-                    let arm_cloud = (-(arm_distance / (arm_width * 2.8)).powi(2)).exp();
+                    let arm_cloud = (-(arm_distance / (arm_width * 3.2)).powi(2)).exp();
                     let disk_edge = 1.0 - Self::smooth(1.02, 1.36, radius);
                     let disk_density = (-radius * 1.08).exp() * disk_edge;
-                    let vertical_density = (-(depth / 0.63).powi(2)).exp();
+                    let vertical_density = (-(depth / 0.52).powi(2)).exp();
 
                     let broad_noise = Self::value_noise(
                         px * 6.8 + 4.2,
@@ -410,14 +410,14 @@ impl DeluxeScene {
                         * (0.55 + fine_noise * 0.55);
                     let dust_pockets = Self::smooth(0.66, 0.91, fine_noise)
                         * arm_cloud * disk_density * 0.18;
-                    let dust = (dust_lane * 0.48 + dust_pockets) * vertical_density;
+                    let dust = (dust_lane * 0.62 + dust_pockets) * vertical_density;
                     total_dust += dust / 6.0;
 
                     let density_shape = (
-                        arm_cloud * (0.34 + broad_cloud * 0.42)
-                        + arm_core * (0.16 + fine_wisps * 0.54)
-                        + broad_cloud * inter_arm_gas
-                        + fine_wisps * arm_cloud * 0.32
+                        arm_cloud * (0.58 + broad_cloud * 0.26)
+                        + arm_core * (0.24 + fine_wisps * 0.34)
+                        + broad_cloud * inter_arm_gas * 0.62
+                        + fine_wisps * arm_cloud * 0.22
                     ) * disk_density * vertical_density * irregularity;
                     let opacity = 1.0 - (-density_shape * 0.31).exp();
 
@@ -443,14 +443,14 @@ impl DeluxeScene {
                 }
 
                 let mut color = [
-                    0.0008 + halo * 0.022 + volume_light[0] + bar * 0.48
-                        + bulge * 0.92 + nucleus * 1.58,
-                    0.0012 + halo * 0.038 + volume_light[1] + bar * 0.29
-                        + bulge * 0.76 + nucleus * 1.38,
-                    0.0040 + halo * 0.075 + volume_light[2] + bar * 0.17
-                        + bulge * 0.58 + nucleus * 1.08,
+                    0.0008 + halo * 0.022 + volume_light[0] + bar * 0.34
+                        + bulge * 0.78 + nucleus * 1.58,
+                    0.0012 + halo * 0.038 + volume_light[1] + bar * 0.21
+                        + bulge * 0.66 + nucleus * 1.38,
+                    0.0040 + halo * 0.075 + volume_light[2] + bar * 0.13
+                        + bulge * 0.52 + nucleus * 1.08,
                 ];
-                let dust_attenuation = 1.0 - (total_dust * 0.34).clamp(0.0, 0.42);
+                let dust_attenuation = 1.0 - (total_dust * 0.52).clamp(0.0, 0.55);
                 for component in &mut color {
                     *component *= dust_attenuation;
                 }

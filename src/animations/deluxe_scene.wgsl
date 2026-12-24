@@ -249,10 +249,10 @@ fn galaxy_color(screen_x: f32, screen_y: f32, aspect: f32, time: f32, x: u32, y:
     let core_radius = length(rotated);
     let bar_x = rotated.x * 0.94 + rotated.y * 0.34;
     let bar_y = -rotated.x * 0.34 + rotated.y * 0.94;
-    let bar = exp(-pow(bar_y / 0.070, 2.0))
-        * exp(-pow(abs(bar_x) / 0.48, 4.0))
+    let bar = exp(-pow(bar_y / 0.055, 2.0))
+        * exp(-pow(abs(bar_x) / 0.34, 4.0))
         * soft_edge(0.02, 0.10, core_radius);
-    let bulge = exp(-pow(core_radius / 0.32, 2.0));
+    let bulge = exp(-pow(core_radius / 0.24, 2.0));
     let nucleus = exp(-core_radius * 25.0);
     let halo = exp(-core_radius * 1.42)
         * (1.0 - soft_edge(0.96, 1.40, core_radius));
@@ -264,10 +264,10 @@ fn galaxy_color(screen_x: f32, screen_y: f32, aspect: f32, time: f32, x: u32, y:
     // Eight inexpensive depth slices approximate a cloud volume. The view is
     // slightly inclined, so foreground and background clouds overlap naturally.
     for (var slice = 0u; slice < 8u; slice += 1u) {
-        let depth = (f32(slice) + 0.5) / 8.0 * 1.72 - 0.86;
+        let depth = (f32(slice) + 0.5) / 8.0 * 1.32 - 0.66;
         let p = vec2<f32>(
-            rotated.x + depth * 0.30,
-            rotated.y * 0.88 - depth * 0.46,
+            rotated.x + depth * 0.14,
+            rotated.y * 0.94 - depth * 0.24,
         );
         let radius = length(p);
         let safe_radius = max(radius, 0.016);
@@ -279,10 +279,10 @@ fn galaxy_color(screen_x: f32, screen_y: f32, aspect: f32, time: f32, x: u32, y:
         let arm_distance = abs(wrapped_phase) * radius * 0.25;
         let arm_width = 0.022 + radius * 0.030;
         let arm_core = exp(-pow(arm_distance / (arm_width * 0.68), 2.0));
-        let arm_cloud = exp(-pow(arm_distance / (arm_width * 2.8), 2.0));
+        let arm_cloud = exp(-pow(arm_distance / (arm_width * 3.2), 2.0));
         let disk_edge = 1.0 - soft_edge(1.02, 1.36, radius);
         let disk_density = exp(-radius * 1.08) * disk_edge;
-        let vertical_density = exp(-pow(depth / 0.63, 2.0));
+        let vertical_density = exp(-pow(depth / 0.52, 2.0));
 
         // Two scales of noise create broad cloudy masses and smaller wisps.
         // Their coordinates drift through depth, preventing a flat 2D texture.
@@ -303,15 +303,15 @@ fn galaxy_color(screen_x: f32, screen_y: f32, aspect: f32, time: f32, x: u32, y:
             * (0.55 + fine_noise * 0.55);
         let dust_pockets = soft_edge(0.66, 0.91, fine_noise)
             * arm_cloud * disk_density * 0.18;
-        let dust = (dust_lane * 0.48 + dust_pockets) * vertical_density;
+        let dust = (dust_lane * 0.62 + dust_pockets) * vertical_density;
         total_dust += dust / 8.0;
 
         // Volume exists between the main arms too, but is dimmer and softer.
         let density_shape = (
-            arm_cloud * (0.34 + broad_cloud * 0.42)
-            + arm_core * (0.16 + fine_wisps * 0.54)
-            + broad_cloud * inter_arm_gas
-            + fine_wisps * arm_cloud * 0.32
+            arm_cloud * (0.58 + broad_cloud * 0.26)
+            + arm_core * (0.24 + fine_wisps * 0.34)
+            + broad_cloud * inter_arm_gas * 0.62
+            + fine_wisps * arm_cloud * 0.22
         ) * disk_density * vertical_density * irregularity;
 
         let opacity = 1.0 - exp(-density_shape * 0.31);
@@ -337,10 +337,10 @@ fn galaxy_color(screen_x: f32, screen_y: f32, aspect: f32, time: f32, x: u32, y:
     var color = vec3<f32>(0.0008, 0.0012, 0.0040);
     color += vec3<f32>(0.022, 0.038, 0.075) * halo;
     color += volume_light;
-    color += vec3<f32>(0.48, 0.29, 0.17) * bar;
-    color += vec3<f32>(0.92, 0.76, 0.58) * bulge;
+    color += vec3<f32>(0.34, 0.21, 0.13) * bar;
+    color += vec3<f32>(0.78, 0.66, 0.52) * bulge;
     color += vec3<f32>(1.58, 1.38, 1.08) * nucleus;
-    color *= 1.0 - clamp(total_dust * 0.34, 0.0, 0.42);
+    color *= 1.0 - clamp(total_dust * 0.52, 0.0, 0.55);
 
     // Globular clusters and foreground/background stars provide scale.
     let star_hash = hash2(x * 13u + 19u, y * 17u + 41u);

@@ -196,8 +196,8 @@ impl DeluxeScene {
                 if screen_y >= wall_top && screen_y <= wall_bottom {
                     let wall_v = ((screen_y - wall_top) / (wall_bottom - wall_top).max(0.0001))
                         .clamp(0.0, 1.0);
-                    let diamond_a = (wall_u * 8.0 + wall_v * 1.65).rem_euclid(1.0);
-                    let diamond_b = (wall_u * 8.0 - wall_v * 1.65).rem_euclid(1.0);
+                    let diamond_a = (wall_u * 9.0 + wall_v * 2.1).rem_euclid(1.0);
+                    let diamond_b = (wall_u * 9.0 - wall_v * 2.1).rem_euclid(1.0);
                     let motif = if (diamond_a - 0.5).abs() < 0.075
                         || (diamond_b - 0.5).abs() < 0.075
                     {
@@ -208,7 +208,7 @@ impl DeluxeScene {
                     let fine_pattern = (wall_u * 38.0 + wall_v * 23.0).sin()
                         * (wall_v * 31.0 - wall_u * 7.0).cos();
                     let grime = (grain - 0.5) * 0.028;
-                    let wallpaper = 0.60 + motif * 0.075 + fine_pattern * 0.012 + grime;
+                    let wallpaper = 0.59 + motif * 0.11 + fine_pattern * 0.025 + grime;
                     color = [
                         wallpaper * 1.02,
                         wallpaper * 0.91,
@@ -289,14 +289,15 @@ impl DeluxeScene {
                         } else {
                             0.0
                         };
-                        let flicker = 0.93
-                            + 0.035 * (self.time * 17.0 + (tile_id & 1023) as f32 * 0.09).sin();
+                        let phase = (self.time * 0.17).fract();
+                        let outage = 1.0 - (1.0 - Self::smooth(0.018, 0.055, phase)) * 0.94;
+                        let flicker = outage * (0.90 + 0.07 * (self.time * 17.0 + (tile_id & 1023) as f32 * 0.09).sin());
                         color = [0.38, 0.35, 0.25];
                         character = if seam { '-' } else { '.' };
                         if fixture > 0.1 {
-                            color[0] += fixture * flicker * 0.42;
-                            color[1] += fixture * flicker * 0.39;
-                            color[2] += fixture * flicker * 0.28;
+                            color[0] += fixture * flicker * 0.60;
+                            color[1] += fixture * flicker * 0.54;
+                            color[2] += fixture * flicker * 0.38;
                             character = if fixture > 0.68 { '#' } else { '+' };
                         }
                     }
@@ -313,12 +314,12 @@ impl DeluxeScene {
                     let dx = screen_x - self.flashlight_aim[0];
                     let dy = screen_y - self.flashlight_aim[1];
                     let d2 = dx * dx + dy * dy;
-                    let halo = (-d2 * 18.0).exp();
-                    let hot_spot = (-d2 * 86.0).exp();
-                    let beam = (halo * 0.34 + hot_spot * 0.82).clamp(0.0, 1.0);
-                    color[0] = (color[0] + beam * 0.53).min(1.0);
-                    color[1] = (color[1] + beam * 0.43).min(1.0);
-                    color[2] = (color[2] + beam * 0.25).min(1.0);
+                    let halo = (-d2 * 10.0).exp();
+                    let hot_spot = (-d2 * 48.0).exp();
+                    let beam = (halo * 0.46 + hot_spot * 0.96).clamp(0.0, 1.0);
+                    color[0] = (color[0] + beam * 0.68).min(1.0);
+                    color[1] = (color[1] + beam * 0.56).min(1.0);
+                    color[2] = (color[2] + beam * 0.34).min(1.0);
                     if beam > 0.54 {
                         character = if beam > 0.88 { '@' } else { '+' };
                     }

@@ -147,15 +147,15 @@ fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, time: f32, hash
 
     if screen_y >= wall_top && screen_y <= wall_bottom {
         let wall_v = clamp((screen_y - wall_top) / max(wall_bottom - wall_top, 0.0001), 0.0, 1.0);
-        let pattern_a = abs(fract(hit.wall_u * 18.0 + wall_v * 4.2) - 0.5);
-        let pattern_b = abs(fract(hit.wall_u * 18.0 - wall_v * 4.2) - 0.5);
+        let pattern_a = abs(fract(hit.wall_u * 8.0 + wall_v * 1.8) - 0.5);
+        let pattern_b = abs(fract(hit.wall_u * 8.0 - wall_v * 1.8) - 0.5);
         let motif = 1.0 - soft_edge(0.045, 0.105, min(pattern_a, pattern_b));
         let pinstripe = sin(hit.wall_u * 56.0 + wall_v * 37.0)
             * cos(wall_v * 49.0 - hit.wall_u * 9.0);
         let grime = (grain - 0.5) * 0.028;
         let wallpaper = 0.59 + motif * 0.11 + pinstripe * 0.025 + grime;
         color = vec3<f32>(wallpaper * 1.02, wallpaper * 0.91, wallpaper * 0.66);
-        glyph = select(1u, 3u, motif > 0.23 || pinstripe > 0.62);
+        glyph = select(1u, 3u, motif > 0.78 || pinstripe > 0.93);
 
         if wall_v > 0.925 {
             color = vec3<f32>(0.34, 0.27, 0.16);
@@ -195,7 +195,7 @@ fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, time: f32, hash
             color = vec3<f32>(0.37, 0.285, 0.16)
                 + vec3<f32>(nap, nap * 0.78, nap * 0.40)
                 - vec3<f32>(stain, stain * 0.78, stain * 0.45);
-            glyph = select(1u, 3u, fine > 0.72 || fibers > 0.76);
+            glyph = select(1u, 3u, fine > 0.88 || fibers > 0.91);
             if stain > 0.045 {
                 glyph = 9u;
             }
@@ -223,7 +223,7 @@ fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, time: f32, hash
             let flicker = outage * (0.90 + 0.07 * sin(time * 17.0 + f32(tile_id & 1023u) * 0.09));
             color = vec3<f32>(0.38, 0.35, 0.25)
                 + vec3<f32>(0.08, 0.07, 0.05) * seam;
-            glyph = select(1u, 10u, seam > 0.24);
+            glyph = select(1u, 10u, seam > 0.70);
             if fixture > 0.1 {
                 color += vec3<f32>(0.60, 0.54, 0.38) * fixture * flicker;
                 glyph = select(12u, 13u, fixture > 0.68);

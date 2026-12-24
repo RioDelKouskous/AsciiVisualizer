@@ -214,9 +214,9 @@ impl DeluxeScene {
                         wallpaper * 0.91,
                         wallpaper * 0.66,
                     ];
-                    character = if motif > 0.5 {
+                    character = if motif > 0.78 {
                         ':'
-                    } else if fine_pattern > 0.62 {
+                    } else if fine_pattern > 0.93 {
                         '.'
                     } else {
                         ' '
@@ -270,7 +270,7 @@ impl DeluxeScene {
                         ];
                         character = if damp_stain > 0.045 {
                             ':'
-                        } else if fine > 0.72 || fibers > 0.76 {
+                        } else if fine > 0.88 || fibers > 0.91 {
                             '.'
                         } else {
                             ' '

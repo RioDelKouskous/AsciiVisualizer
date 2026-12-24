@@ -4451,7 +4451,7 @@ fn paint_environment_icon(
             icon_polyline(painter, center, &[(-7.0, -5.0), (-12.0, -9.0), (-11.0, -2.0)], scale, stroke);
             icon_polyline(painter, center, &[(7.0, -5.0), (12.0, -9.0), (11.0, -2.0)], scale, stroke);
             icon_circle(painter, center, 0.0, 5.0, 6.5, scale, thin);
-            icon_polyline(painter, center, &[(-2.0, -14.0), (0.0, -18.0), (2.0, -14.0)], scale, accent);
+            icon_polyline(painter, center, &[(-2.0, -14.0), (0.0, -18.0), (2.0, -14.0)], scale, egui::Stroke::new(1.0_f32, accent));
             for (x, y) in [(-8.0_f32, -13.0_f32), (8.0, -12.0), (0.0, -18.0)] {
                 icon_dot(painter, center, x, y + pulse, 1.0, scale, accent);
             }

@@ -611,7 +611,7 @@ impl DeluxeScene {
                         glyph = 6;
                     } else if cap < 1.0 {
                         color = if side < 0.0 { [0.93, 0.64, 0.70] } else { [0.83, 0.80, 0.67] };
-                        glyph = cap < 0.4 { 15 } else { 12 };
+                        glyph = if cap < 0.4 { 15 } else { 12 };
                     }
                     let torch_x = 0.525 + side * 0.215 / aspect;
                     if (u - torch_x).abs() * aspect < 0.007 && v > 0.55 && v < 0.64 {

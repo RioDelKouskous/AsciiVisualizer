@@ -196,8 +196,8 @@ impl DeluxeScene {
                     let wall_v = ((screen_y - wall_top) / (wall_bottom - wall_top).max(0.0001))
                         .clamp(0.0, 1.0);
                     // Continuous warm damask wallpaper; no empty cells or scattered speckles.
-                    let wallpaper_u = wall_u * 9.0;
-                    let wallpaper_v = wall_v * 8.0;
+                    let wallpaper_u = wall_u * 3.6;
+                    let wallpaper_v = wall_v * 4.2;
                     let cell_u = wallpaper_u.rem_euclid(1.0) - 0.5;
                     let cell_v = wallpaper_v.rem_euclid(1.0) - 0.5;
                     let motif_radius = (cell_u * 0.92 * cell_u * 0.92 + cell_v * cell_v).sqrt();
@@ -269,10 +269,10 @@ impl DeluxeScene {
                         character = '█';
                     }
 
-                    let fog = Self::smooth(9.0, 19.0, perpendicular) * 0.40;
-                    color[0] = color[0] * (1.0 - fog) + 0.41 * fog;
-                    color[1] = color[1] * (1.0 - fog) + 0.36 * fog;
-                    color[2] = color[2] * (1.0 - fog) + 0.23 * fog;
+                    let fog = Self::smooth(11.0, 23.0, perpendicular) * 0.24;
+                    color[0] = color[0] * (1.0 - fog) + 0.78 * fog;
+                    color[1] = color[1] * (1.0 - fog) + 0.70 * fog;
+                    color[2] = color[2] * (1.0 - fog) + 0.52 * fog;
                 } else {
                     let plane_distance = (0.94 / screen_y.abs().max(0.015)).min(28.0);
                     let world_x = CAMERA_X + ray_x * plane_distance;

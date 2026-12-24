@@ -1,5 +1,6 @@
 use crate::engine::{Animation, Cell, Frame};
 
+#[cfg(not(target_os = "android"))]
 #[path = "ton618_font.rs"]
 mod font;
 
@@ -111,7 +112,7 @@ impl Ton618 {
 
     /// The reference renderer precomputes Schwarzschild ray paths once per
     /// viewport size. NEXUS keeps the same strategy for its CPU fallback.
-    fn trace_ray(px: f32, py: f32, cell_aspect: f32) -> RayPath {
+    fn trace_ray(px: f32, py: f32) -> RayPath {
         let sin_tilt = CAMERA_TILT.sin();
         let cos_tilt = CAMERA_TILT.cos();
 
@@ -191,7 +192,6 @@ impl Ton618 {
 
         // Reaching the step limit is rare and normally means a strongly lensed
         // photon orbit. Keep it dark instead of inventing a background star.
-        let _ = cell_aspect;
         path
     }
 
@@ -210,7 +210,7 @@ impl Ton618 {
             let py = (self.height as f32 * 0.5 - (y as f32 + 0.5)) * unit / cell_aspect;
             for x in 0..self.width {
                 let px = (x as f32 + 0.5 - self.width as f32 * 0.5) * unit;
-                paths.push(Self::trace_ray(px, py, cell_aspect));
+                paths.push(Self::trace_ray(px, py));
             }
         }
 

@@ -628,9 +628,9 @@ fn build_glyph_assets() -> (Vec<u8>, Vec<f32>) {
             let center_x = fx * TILE_WIDTH as f32;
             let center_y = fy * TILE_HEIGHT as f32;
             let min_x = (center_x - SAMPLE_RADIUS).floor().max(0.0) as u32;
-            let max_x = (center_x + SAMPLE_RADIUS).ceil().min(TILE_WIDTH as f32 - 1.0) as u32;
+            let max_x = (center_x + SAMPLE_RADIUS).floor().min(TILE_WIDTH as f32 - 1.0) as u32;
             let min_y = (center_y - SAMPLE_RADIUS).floor().max(0.0) as u32;
-            let max_y = (center_y + SAMPLE_RADIUS).ceil().min(TILE_HEIGHT as f32 - 1.0) as u32;
+            let max_y = (center_y + SAMPLE_RADIUS).floor().min(TILE_HEIGHT as f32 - 1.0) as u32;
             let mut coverage_sum = 0.0_f32;
             let mut sample_count = 0.0_f32;
 

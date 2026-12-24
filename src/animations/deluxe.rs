@@ -421,32 +421,34 @@ impl DeluxeScene {
                     ) * disk_density * vertical_density * irregularity;
                     let opacity = 1.0 - (-density_shape * 0.31).exp();
 
-                    let mix_violet = (broad_noise * 0.72).clamp(0.0, 1.0);
-                    let outer_blue = [0.105, 0.205, 0.47];
-                    let violet_gas = [0.29, 0.105, 0.39];
-                    let rose_emission = [0.58, 0.19, 0.39];
+                    // Blender's arms read as cold, granular starlight with a
+                    // warmer inner disk, rather than saturated purple nebulae.
+                    let cloud_mix = (broad_cloud * 0.68 + fine_wisps * 0.46).clamp(0.0, 1.0);
+                    let outer_blue = [0.16, 0.25, 0.43];
+                    let pale_starlight = [0.72, 0.78, 0.88];
+                    let warm_inner = (1.0 - Self::smooth(0.10, 0.72, radius))
+                        * broad_cloud * arm_cloud;
                     let hot_region = (fine_noise - 0.72).max(0.0).powf(2.1)
                         * arm_core * disk_density * vertical_density;
-                    let rose_mix = (fine_wisps * 0.62).clamp(0.0, 1.0);
                     for channel in 0..3 {
-                        let base = outer_blue[channel]
-                            + (violet_gas[channel] - outer_blue[channel]) * mix_violet;
-                        let cloud = base
-                            + (rose_emission[channel] - base) * rose_mix;
-                        let emission = cloud * (0.62 + broad_cloud * 0.54)
-                            + [0.74, 0.31, 0.52][channel] * hot_region * 2.2;
-                        volume_light[channel] += emission * opacity * transmittance * 2.55;
+                        let cloud = outer_blue[channel]
+                            + (pale_starlight[channel] - outer_blue[channel]) * cloud_mix;
+                        let warm = [0.96, 0.68, 0.39][channel];
+                        let cloud = cloud + (warm - cloud) * warm_inner * 0.62;
+                        let emission = cloud * (0.66 + broad_cloud * 0.56)
+                            + [1.0, 0.66, 0.38][channel] * hot_region * 1.8;
+                        volume_light[channel] += emission * opacity * transmittance * 2.45;
                     }
                     transmittance *= (-(density_shape * 0.105 + dust * 0.82)).exp();
                 }
 
                 let mut color = [
-                    0.0008 + halo * 0.018 + volume_light[0] + bar * 0.40
-                        + bulge * 0.76 + nucleus * 1.28,
-                    0.0012 + halo * 0.035 + volume_light[1] + bar * 0.22
-                        + bulge * 0.57 + nucleus * 1.06,
-                    0.0040 + halo * 0.105 + volume_light[2] + bar * 0.11
-                        + bulge * 0.34 + nucleus * 0.78,
+                    0.0008 + halo * 0.022 + volume_light[0] + bar * 0.48
+                        + bulge * 0.92 + nucleus * 1.58,
+                    0.0012 + halo * 0.038 + volume_light[1] + bar * 0.29
+                        + bulge * 0.76 + nucleus * 1.38,
+                    0.0040 + halo * 0.075 + volume_light[2] + bar * 0.17
+                        + bulge * 0.58 + nucleus * 1.08,
                 ];
                 let dust_attenuation = 1.0 - (total_dust * 0.34).clamp(0.0, 0.42);
                 for component in &mut color {

@@ -315,27 +315,31 @@ fn galaxy_color(screen_x: f32, screen_y: f32, aspect: f32, time: f32, x: u32, y:
         ) * disk_density * vertical_density * irregularity;
 
         let opacity = 1.0 - exp(-density_shape * 0.31);
-        let outer_blue = vec3<f32>(0.105, 0.205, 0.47);
-        let violet_gas = vec3<f32>(0.29, 0.105, 0.39);
-        let rose_emission = vec3<f32>(0.58, 0.19, 0.39);
-        let blue_violet_tint = mix(outer_blue, violet_gas, broad_noise * 0.72);
-        let cloud_tint = mix(blue_violet_tint, rose_emission, fine_wisps * 0.62);
+        // Match the Blender render: pale blue-white arms, a warm inner
+        // disk, and small amber star-forming knots.
+        let cloud_mix = clamp(broad_cloud * 0.68 + fine_wisps * 0.46, 0.0, 1.0);
+        let outer_blue = vec3<f32>(0.16, 0.25, 0.43);
+        let pale_starlight = vec3<f32>(0.72, 0.78, 0.88);
+        let warm_inner = (1.0 - soft_edge(0.10, 0.72, radius))
+            * broad_cloud * arm_cloud;
         let hot_region = pow(max(fine_noise - 0.72, 0.0), 2.1)
             * arm_core * disk_density * vertical_density;
-        let emission = cloud_tint * (0.62 + broad_cloud * 0.54)
-            + vec3<f32>(0.74, 0.31, 0.52) * hot_region * 2.2;
+        let cloud = mix(outer_blue, pale_starlight, cloud_mix);
+        let cloud_tint = mix(cloud, vec3<f32>(0.96, 0.68, 0.39), warm_inner * 0.62);
+        let emission = cloud_tint * (0.66 + broad_cloud * 0.56)
+            + vec3<f32>(1.0, 0.66, 0.38) * hot_region * 1.8;
 
-        volume_light += emission * opacity * transmittance * 2.55;
+        volume_light += emission * opacity * transmittance * 2.45;
         transmittance *= exp(-(density_shape * 0.105 + dust * 0.82));
     }
 
     // Diffuse outer gas and the warm stellar bar sit behind the volume.
     var color = vec3<f32>(0.0008, 0.0012, 0.0040);
-    color += vec3<f32>(0.018, 0.035, 0.105) * halo;
+    color += vec3<f32>(0.022, 0.038, 0.075) * halo;
     color += volume_light;
-    color += vec3<f32>(0.40, 0.22, 0.11) * bar;
-    color += vec3<f32>(0.76, 0.57, 0.34) * bulge;
-    color += vec3<f32>(1.28, 1.06, 0.78) * nucleus;
+    color += vec3<f32>(0.48, 0.29, 0.17) * bar;
+    color += vec3<f32>(0.92, 0.76, 0.58) * bulge;
+    color += vec3<f32>(1.58, 1.38, 1.08) * nucleus;
     color *= 1.0 - clamp(total_dust * 0.34, 0.0, 0.42);
 
     // Globular clusters and foreground/background stars provide scale.

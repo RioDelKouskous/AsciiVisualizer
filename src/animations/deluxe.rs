@@ -173,6 +173,7 @@ impl DeluxeScene {
     fn fallback_level_zero(&self, frame: &mut Frame) {
         let height = frame.len();
         let width = frame.first().map_or(0, Vec::len);
+        let screen_aspect = (width as f32 * self.cell_aspect) / height.max(1) as f32;
         for y in 0..height {
             let v = (y as f32 + 0.5) / height.max(1) as f32;
             let screen_y = (v - LEVEL_ZERO_HORIZON) * 2.0;
@@ -196,27 +197,45 @@ impl DeluxeScene {
                 if screen_y >= wall_top && screen_y <= wall_bottom {
                     let wall_v = ((screen_y - wall_top) / (wall_bottom - wall_top).max(0.0001))
                         .clamp(0.0, 1.0);
-                    let diamond_a = (wall_u * 9.0 + wall_v * 2.1).rem_euclid(1.0);
-                    let diamond_b = (wall_u * 9.0 - wall_v * 2.1).rem_euclid(1.0);
-                    let motif = if (diamond_a - 0.5).abs() < 0.075
-                        || (diamond_b - 0.5).abs() < 0.075
-                    {
-                        1.0
-                    } else {
-                        0.0
-                    };
-                    let fine_pattern = (wall_u * 38.0 + wall_v * 23.0).sin()
-                        * (wall_v * 31.0 - wall_u * 7.0).cos();
-                    let grime = (grain - 0.5) * 0.028;
-                    let wallpaper = 0.72 + motif * 0.10 + fine_pattern * 0.020 + grime;
+                    // Staggered damask flowers and worn paper texture.
+                    let wallpaper_u = wall_u * 14.0;
+                    let wallpaper_v = wall_v * 10.0;
+                    let wallpaper_row = wallpaper_v.floor() as i32;
+                    let stagger = if wallpaper_row.rem_euclid(2) != 0 { 0.5 } else { 0.0 };
+                    let motif_x = ((wallpaper_u + stagger).rem_euclid(1.0) - 0.5) * 0.92;
+                    let motif_y = wallpaper_v.rem_euclid(1.0) - 0.5;
+                    let motif_radius = (motif_x * motif_x + motif_y * motif_y).sqrt();
+                    let motif_angle = motif_y.atan2(motif_x);
+                    let petal_ring = (-((motif_radius - 0.205) / 0.052).powi(2)).exp();
+                    let petal_lobes = (0.5 + 0.5 * (motif_angle * 4.0).cos()).powi(3);
+                    let floral_petals = petal_ring * (0.34 + 0.66 * petal_lobes);
+                    let floral_center = (-motif_radius * motif_radius * 190.0).exp();
+                    let floral_outer = (-((motif_radius - 0.315) / 0.018).powi(2)).exp();
+                    let motif = (floral_petals * 0.72 + floral_center * 0.32 + floral_outer * 0.24)
+                        .clamp(0.0, 1.0);
+
+                    let paper_noise = Self::fbm(
+                        wall_u * 6.0 + map_x as f32 * 0.37,
+                        wall_v * 5.0 + map_y as f32 * 0.29,
+                    );
+                    let paper_fibres = (wall_u * 118.0 + (wall_v * 21.0).sin() * 2.1).sin()
+                        * (wall_v * 86.0 - wall_u * 13.0).cos();
+                    let damp_stain = (paper_noise - 0.58).max(0.0).powi(2) * 0.62;
+                    let seam_u = (wall_u * 2.0).rem_euclid(1.0);
+                    let wallpaper_seam = 1.0 - Self::smooth(0.004, 0.022, seam_u.min(1.0 - seam_u));
+                    let grime = (grain - 0.5) * 0.020 + (paper_noise - 0.5) * 0.035;
+                    let wallpaper = 0.705 + motif * 0.082 + paper_fibres * 0.012
+                        + grime - damp_stain * 0.095 - wallpaper_seam * 0.035;
                     color = [
-                        wallpaper * 1.04,
-                        wallpaper * 0.89,
-                        wallpaper * 0.62,
+                        wallpaper * 1.06,
+                        wallpaper * 0.91,
+                        wallpaper * 0.65,
                     ];
-                    character = if motif > 0.93 && hash % 5 == 0 {
-                        ':'
-                    } else if grain > 0.68 {
+                    character = if motif > 0.54 && hash % 3 != 0 {
+                        if motif > 0.78 { '+' } else { ':' }
+                    } else if damp_stain > 0.065 && hash % 3 == 0 {
+                        ';'
+                    } else if grain > 0.42 || paper_fibres > 0.34 {
                         '.'
                     } else {
                         ' '
@@ -317,12 +336,14 @@ impl DeluxeScene {
                 // The torch is a proper screen-space aim ray. It only exists
                 // while the mouse button is held; moving the mouse re-aims it.
                 if self.flashlight_on {
-                    let dx = (screen_x - self.flashlight_aim[0]) * 0.72;
-                    let dy = (screen_y - self.flashlight_aim[1]) * 1.15;
-                    let d2 = dx * dx + dy * dy;
-                    let halo = (-d2 * 7.0).exp();
-                    let hot_spot = (-d2 * 34.0).exp();
-                    let beam = (halo * 0.40 + hot_spot * 0.88).clamp(0.0, 1.0);
+                    // Match physical screen units on both axes so the light pool
+                    // remains circular at any window aspect ratio.
+                    let dx = (screen_x - self.flashlight_aim[0]) * screen_aspect.clamp(0.35, 3.0);
+                    let dy = screen_y - self.flashlight_aim[1];
+                    let radius = (dx * dx + dy * dy).sqrt();
+                    let soft_pool = 1.0 - Self::smooth(0.14, 0.46, radius);
+                    let bright_core = 1.0 - Self::smooth(0.015, 0.22, radius);
+                    let beam = (soft_pool * 0.34 + bright_core * 0.72).clamp(0.0, 1.0);
                     color[0] = (color[0] + beam * 0.72).min(1.0);
                     color[1] = (color[1] + beam * 0.59).min(1.0);
                     color[2] = (color[2] + beam * 0.38).min(1.0);

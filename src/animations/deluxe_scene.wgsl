@@ -234,7 +234,6 @@ fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, aspect: f32, ti
             glyph = 20u;
         } else {
             let tile_id = hash2(
-            let tile_id = hash2(
                 u32(abs(floor(world.x / 2.4))),
                 u32(abs(floor(world.y / 1.8))),
             );
@@ -247,7 +246,8 @@ fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, aspect: f32, ti
                 + vec3<f32>(panel_tone - 0.5) * 0.018
                 - vec3<f32>(0.12, 0.11, 0.085) * seam;
             glyph = 20u;
-            let fixture_x = abs(tile.x - 0.5);            // Each ceiling fixture gets a stable frequency and phase from its own tile id.
+            let fixture_x = abs(tile.x - 0.5);
+            // Each ceiling fixture gets a stable frequency and phase from its own tile id.
             // A short, deterministic dropout cuts the light instantly; there is no fade.
             let frequency_roll = f32(tile_id & 1023u) / 1023.0;
             let phase_roll = f32((tile_id >> 10u) & 65535u) / 65535.0;

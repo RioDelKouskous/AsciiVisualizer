@@ -363,14 +363,14 @@ pub fn show(
                     ui.painter().circle_stroke(
                         icon_center,
                         5.6,
-                        egui::Stroke::new(1.7, icon_color),
+                        egui::Stroke::new(1.7_f32, icon_color),
                     );
                     ui.painter().line_segment(
                         [
                             icon_center + egui::vec2(4.0, 4.0),
                             icon_center + egui::vec2(8.0, 8.0),
                         ],
-                        egui::Stroke::new(1.8, icon_color),
+                        egui::Stroke::new(1.8_f32, icon_color),
                     );
                     ui.add_space(3.0);
                     let response = ui.add(
@@ -418,7 +418,7 @@ pub fn show(
                     filter_visual,
                     10.0,
                     egui::Stroke::new(
-                        1.0 + filter_hover * 0.7,
+                        1.0_f32 + filter_hover * 0.7,
                         egui::Color32::from_rgba_unmultiplied(
                             89, 205, 231, (65.0 + filter_hover * 155.0) as u8,
                         ),
@@ -935,7 +935,7 @@ pub fn show(
                                 icon_rect,
                                 3.0,
                                 egui::Stroke::new(
-                                    0.8 + pulse * 0.9,
+                                    0.8_f32 + pulse * 0.9,
                                     egui::Color32::from_rgba_unmultiplied(
                                         hack_color.r(), hack_color.g(), hack_color.b(),
                                         if matrix_hack_unlocked {
@@ -1852,7 +1852,7 @@ fn show_vault_page(ctx: &egui::Context, screen: egui::Rect, _time: f32) -> bool 
             };
             egui::Frame::new()
                 .fill(egui::Color32::from_rgb(7, 12, 21))
-                .stroke(egui::Stroke::new(1.15 + failure_progress * 1.3, border_color))
+                .stroke(egui::Stroke::new(1.15_f32 + failure_progress * 1.3, border_color))
                 .corner_radius(egui::CornerRadius::same(19))
                 .inner_margin(egui::Margin::same(25))
                 .show(ui, |ui| {
@@ -1983,7 +1983,7 @@ fn show_vault_page(ctx: &egui::Context, screen: egui::Rect, _time: f32) -> bool 
                                     .color(egui::Color32::from_rgb(248, 237, 215)),
                             )
                             .fill(button_fill)
-                            .stroke(egui::Stroke::new(1.0 + failure_progress, button_stroke)),
+                            .stroke(egui::Stroke::new(1.0_f32 + failure_progress, button_stroke)),
                         );
                         let submit = submit_response.clicked() || enter_pressed;
 
@@ -2211,7 +2211,7 @@ fn paint_vault_emblem(
         painter.line_segment([inner, outer], egui::Stroke::new(1.1_f32, base));
     }
     painter.circle_filled(center, 20.0, egui::Color32::from_rgb(13, 23, 32));
-    painter.circle_stroke(center, 20.0, egui::Stroke::new(1.0 + pulse * 0.6, base));
+    painter.circle_stroke(center, 20.0, egui::Stroke::new(1.0_f32 + pulse * 0.6, base));
 
     // Custom lock glyph, drawn as vector geometry rather than a font symbol.
     let lock_body = egui::Rect::from_center_size(center + egui::vec2(0.0, 5.0), egui::vec2(19.0, 15.0));
@@ -2249,7 +2249,7 @@ fn paint_vault_success_burst(ctx: &egui::Context, screen: egui::Rect, now: f64, 
         if elapsed >= delay {
             let radius = 28.0 + p * (210.0 + ring as f32 * 28.0);
             let alpha = ((1.0 - p) * 115.0) as u8;
-            painter.circle_stroke(center, radius, egui::Stroke::new(1.0 + (1.0 - p) * 2.0, egui::Color32::from_rgba_unmultiplied(119, 245, 196, alpha)));
+            painter.circle_stroke(center, radius, egui::Stroke::new(1.0_f32 + (1.0 - p) * 2.0, egui::Color32::from_rgba_unmultiplied(119, 245, 196, alpha)));
         }
     }
     for index in 0..52 {
@@ -2332,7 +2332,7 @@ fn environment_plus_entry(ui: &mut egui::Ui, time: f32) -> bool {
         visual,
         8.0,
         egui::Stroke::new(
-            1.0 + hover * 0.6,
+            1.0_f32 + hover * 0.6,
             egui::Color32::from_rgb(
                 153 + (hover * 65.0) as u8,
                 111 + (hover * 62.0) as u8,
@@ -2355,7 +2355,7 @@ fn environment_plus_entry(ui: &mut egui::Ui, time: f32) -> bool {
         let inner = icon_center + egui::vec2(angle.cos(), angle.sin()) * 2.8;
         painter.line_segment(
             [inner, outer],
-            egui::Stroke::new(1.0 + hover * 0.35, gold),
+            egui::Stroke::new(1.0_f32 + hover * 0.35, gold),
         );
     }
     painter.circle_filled(icon_center, 2.2, egui::Color32::from_rgb(255, 239, 190));
@@ -2441,7 +2441,7 @@ fn paint_environment_plus_transition(
     painter.line_segment(
         [egui::pos2(x, screen.top()), egui::pos2(x, screen.bottom())],
         egui::Stroke::new(
-            1.5,
+            1.5_f32,
             egui::Color32::from_rgba_unmultiplied(255, 239, 195, core_alpha),
         ),
     );
@@ -2452,7 +2452,7 @@ fn paint_environment_plus_transition(
         seal,
         seal_radius,
         egui::Stroke::new(
-            1.0 + phase * 1.3,
+            1.0_f32 + phase * 1.3,
             egui::Color32::from_rgba_unmultiplied(
                 245, 194, 119, (strength * 115.0) as u8,
             ),
@@ -2462,7 +2462,7 @@ fn paint_environment_plus_transition(
         seal,
         seal_radius * 0.82,
         egui::Stroke::new(
-            0.65,
+            0.65_f32,
             egui::Color32::from_rgba_unmultiplied(
                 255, 226, 173, (strength * 70.0) as u8,
             ),
@@ -2477,7 +2477,7 @@ fn paint_environment_plus_transition(
         painter.line_segment(
             [egui::pos2(x + drift - half, y), egui::pos2(x + drift + half, y)],
             egui::Stroke::new(
-                0.8,
+                0.8_f32,
                 egui::Color32::from_rgba_unmultiplied(
                     255, 218, 158, (strength * 88.0) as u8,
                 ),
@@ -2528,7 +2528,7 @@ fn show_environment_plus_page(ui: &mut egui::Ui, time: f32) -> (bool, Option<Ani
     back_painter.rect_stroke(
         back_rect,
         8.0,
-        egui::Stroke::new(1.0, egui::Color32::from_rgb(166, 119, 62)),
+        egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(166, 119, 62)),
         egui::StrokeKind::Outside,
     );
     back_painter.text(
@@ -2658,7 +2658,7 @@ fn deluxe_environment_card(
         rect,
         13.0,
         egui::Stroke::new(
-            0.9 + hover * 1.1,
+            0.9_f32 + hover * 1.1,
             egui::Color32::from_rgb(
                 (palette.end[0] as f32 * (0.34 + hover * 0.38)) as u8,
                 (palette.end[1] as f32 * (0.34 + hover * 0.38)) as u8,
@@ -2670,7 +2670,7 @@ fn deluxe_environment_card(
     painter.line_segment(
         [rect.left_top() + egui::vec2(16.0, 1.0), rect.right_top() + egui::vec2(-16.0, 1.0)],
         egui::Stroke::new(
-            1.1 + hover * 0.7,
+            1.1_f32 + hover * 0.7,
             egui::Color32::from_rgba_unmultiplied(palette.end[0], palette.end[1], palette.end[2], (95.0 + hover * 105.0) as u8),
         ),
     );
@@ -2797,7 +2797,7 @@ fn paint_ton618_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
             1 => egui::Color32::from_rgba_unmultiplied(197, 149, 117, 31),
             _ => egui::Color32::from_rgba_unmultiplied(124, 151, 196, 22),
         };
-        painter.add(egui::Shape::line(points, egui::Stroke::new(2.0, color)));
+        painter.add(egui::Shape::line(points, egui::Stroke::new(2.0_f32, color)));
     }
 
     // The thin equatorial stream extends past the shadow on both sides.
@@ -2829,7 +2829,7 @@ fn paint_ton618_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
         painter.add(egui::Shape::line(
             points,
             egui::Stroke::new(
-                2.0,
+                2.0_f32,
                 egui::Color32::from_rgba_unmultiplied(255, 208, 164, 170),
             ),
         ));
@@ -2840,12 +2840,12 @@ fn paint_ton618_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
     painter.circle_stroke(
         center,
         hole * 1.07,
-        egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(255, 226, 190, 185)),
+        egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(255, 226, 190, 185)),
     );
     painter.circle_stroke(
         center,
         hole * 1.15,
-        egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(225, 160, 114, 75)),
+        egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(225, 160, 114, 75)),
     );
 }
 
@@ -2862,7 +2862,7 @@ fn paint_liminal_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
     painter.add(egui::Shape::convex_polygon(
         floor,
         egui::Color32::from_rgb(63, 53, 32),
-        egui::Stroke::new(0.8, egui::Color32::from_rgb(128, 104, 60)),
+        egui::Stroke::new(0.8_f32, egui::Color32::from_rgb(128, 104, 60)),
     ));
     let ceiling = vec![
         rect.left_top(),
@@ -2873,7 +2873,7 @@ fn paint_liminal_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
     painter.add(egui::Shape::convex_polygon(
         ceiling,
         egui::Color32::from_rgb(60, 55, 33),
-        egui::Stroke::new(0.7, egui::Color32::from_rgb(104, 91, 52)),
+        egui::Stroke::new(0.7_f32, egui::Color32::from_rgb(104, 91, 52)),
     ));
 
     for i in 0..9 {
@@ -2882,7 +2882,7 @@ fn paint_liminal_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
         let target_x = cx + (t - 0.5) * rect.width() * 0.24;
         painter.line_segment(
             [egui::pos2(target_x, vanishing.y), egui::pos2(x, rect.bottom())],
-            egui::Stroke::new(0.55, egui::Color32::from_rgba_unmultiplied(190, 163, 93, 70)),
+            egui::Stroke::new(0.55_f32, egui::Color32::from_rgba_unmultiplied(190, 163, 93, 70)),
         );
     }
     for i in 1..8 {
@@ -2890,7 +2890,7 @@ fn paint_liminal_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
         let y = vanishing.y + t * (rect.bottom() - vanishing.y);
         painter.line_segment(
             [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
-            egui::Stroke::new(0.6, egui::Color32::from_rgba_unmultiplied(192, 166, 102, 65)),
+            egui::Stroke::new(0.6_f32, egui::Color32::from_rgba_unmultiplied(192, 166, 102, 65)),
         );
     }
     for side in [-1.0_f32, 1.0] {
@@ -2904,7 +2904,7 @@ fn paint_liminal_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
         painter.rect_stroke(
             door_rect,
             1.0,
-            egui::Stroke::new(1.0, egui::Color32::from_rgb(143, 116, 67)),
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(143, 116, 67)),
             egui::StrokeKind::Inside,
         );
         painter.circle_filled(
@@ -2920,7 +2920,7 @@ fn paint_liminal_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
     );
     painter.rect_filled(light.expand(5.0), 2.0, egui::Color32::from_rgba_unmultiplied(255, 225, 147, (13.0 * flicker) as u8));
     painter.rect_filled(light, 1.0, egui::Color32::from_rgba_unmultiplied(255, 241, 192, (155.0 * flicker) as u8));
-    painter.rect_stroke(rect, 5.0, egui::Stroke::new(0.7, egui::Color32::from_rgb(131, 115, 77)), egui::StrokeKind::Inside);
+    painter.rect_stroke(rect, 5.0, egui::Stroke::new(0.7_f32, egui::Color32::from_rgb(131, 115, 77)), egui::StrokeKind::Inside);
 }
 
 fn paint_milky_way_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
@@ -2962,7 +2962,7 @@ fn paint_milky_way_preview(painter: &egui::Painter, rect: egui::Rect, time: f32)
                 } else {
                     egui::Color32::from_rgba_unmultiplied(196, 101, 225, alpha)
                 };
-                painter.line_segment([old, point], egui::Stroke::new(1.0 + (1.0 - t) * 1.2, stroke));
+                painter.line_segment([old, point], egui::Stroke::new(1.0_f32 + (1.0 - t) * 1.2, stroke));
             }
             previous = Some(point);
         }
@@ -2977,7 +2977,7 @@ fn paint_milky_way_preview(painter: &egui::Painter, rect: egui::Rect, time: f32)
     }
     painter.circle_filled(center, scale * 0.065, egui::Color32::from_rgb(255, 227, 177));
     painter.circle_filled(center + egui::vec2(-scale * 0.025, -scale * 0.015), scale * 0.032, egui::Color32::from_rgb(255, 248, 225));
-    painter.rect_stroke(rect, 5.0, egui::Stroke::new(0.7, egui::Color32::from_rgb(73, 83, 125)), egui::StrokeKind::Inside);
+    painter.rect_stroke(rect, 5.0, egui::Stroke::new(0.7_f32, egui::Color32::from_rgb(73, 83, 125)), egui::StrokeKind::Inside);
 }
 
 fn paint_carmine_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
@@ -3002,7 +3002,7 @@ fn paint_carmine_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
     painter.add(egui::Shape::convex_polygon(
         almond,
         egui::Color32::from_rgb(103, 9, 17),
-        egui::Stroke::new(1.4, egui::Color32::from_rgb(231, 53, 38)),
+        egui::Stroke::new(1.4_f32, egui::Color32::from_rgb(231, 53, 38)),
     ));
 
     let iris_radius = rect.height() * 0.205;
@@ -3018,7 +3018,7 @@ fn paint_carmine_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
                 center + egui::vec2(angle.cos(), angle.sin()) * inner,
                 center + egui::vec2(angle.cos(), angle.sin()) * outer,
             ],
-            egui::Stroke::new(0.8, if ray % 3 == 0 {
+            egui::Stroke::new(0.8_f32, if ray % 3 == 0 {
                 egui::Color32::from_rgb(255, 129, 70)
             } else {
                 egui::Color32::from_rgb(224, 51, 42)
@@ -3026,19 +3026,19 @@ fn paint_carmine_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
         );
     }
     painter.circle_stroke(center, iris_radius * 0.88,
-        egui::Stroke::new(1.1, egui::Color32::from_rgb(255, 111, 63)));
+        egui::Stroke::new(1.1_f32, egui::Color32::from_rgb(255, 111, 63)));
     painter.circle_filled(center, iris_radius * 0.42, egui::Color32::from_rgb(5, 0, 2));
     painter.circle_filled(center + egui::vec2(-iris_radius * 0.28, -iris_radius * 0.34),
         iris_radius * 0.12, egui::Color32::from_rgb(255, 221, 186));
     painter.line_segment(
         [center + egui::vec2(-rect.width() * 0.40, -rect.height() * 0.28),
          center + egui::vec2(-rect.width() * 0.25, -rect.height() * 0.13)],
-        egui::Stroke::new(1.5, egui::Color32::from_rgb(255, 96, 63)),
+        egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(255, 96, 63)),
     );
     painter.line_segment(
         [center + egui::vec2(rect.width() * 0.25, rect.height() * 0.13),
          center + egui::vec2(rect.width() * 0.40, rect.height() * 0.22)],
-        egui::Stroke::new(1.0, egui::Color32::from_rgb(170, 35, 29)),
+        egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(170, 35, 29)),
     );
 }
 
@@ -3133,11 +3133,11 @@ fn paint_background(ui: &egui::Ui, screen: egui::Rect, time: f32, gold_theme: bo
             let arm_alpha = (alpha as f32 * 0.56) as u8;
             painter.line_segment(
                 [position - egui::vec2(3.0, 0.0), position + egui::vec2(3.0, 0.0)],
-                egui::Stroke::new(0.6, egui::Color32::from_rgba_unmultiplied(stars[0], stars[1], stars[2], arm_alpha)),
+                egui::Stroke::new(0.6_f32, egui::Color32::from_rgba_unmultiplied(stars[0], stars[1], stars[2], arm_alpha)),
             );
             painter.line_segment(
                 [position - egui::vec2(0.0, 3.0), position + egui::vec2(0.0, 3.0)],
-                egui::Stroke::new(0.6, egui::Color32::from_rgba_unmultiplied(stars[0], stars[1], stars[2], arm_alpha)),
+                egui::Stroke::new(0.6_f32, egui::Color32::from_rgba_unmultiplied(stars[0], stars[1], stars[2], arm_alpha)),
             );
         }
     }
@@ -3165,7 +3165,7 @@ fn paint_background(ui: &egui::Ui, screen: egui::Rect, time: f32, gold_theme: bo
     painter.circle_stroke(
         satellite,
         6.0,
-        egui::Stroke::new(0.65, egui::Color32::from_rgba_unmultiplied(stars[0], stars[1], stars[2], 32)),
+        egui::Stroke::new(0.65_f32, egui::Color32::from_rgba_unmultiplied(stars[0], stars[1], stars[2], 32)),
     );
 
     // Perspective floor grid below a soft horizon line.
@@ -3189,12 +3189,12 @@ fn paint_background(ui: &egui::Ui, screen: egui::Rect, time: f32, gold_theme: bo
         let y = horizon + t * t * (screen.bottom() - horizon);
         painter.line_segment(
             [egui::pos2(screen.left(), y), egui::pos2(screen.right(), y)],
-            egui::Stroke::new(0.5, egui::Color32::from_rgba_unmultiplied(grid[0], grid[1], grid[2], (5.0 + t * 14.0) as u8)),
+            egui::Stroke::new(0.5_f32, egui::Color32::from_rgba_unmultiplied(grid[0], grid[1], grid[2], (5.0 + t * 14.0) as u8)),
         );
     }
     painter.line_segment(
         [egui::pos2(screen.left(), horizon), egui::pos2(screen.right(), horizon)],
-        egui::Stroke::new(0.7, egui::Color32::from_rgba_unmultiplied(grid[0], grid[1], grid[2], 25)),
+        egui::Stroke::new(0.7_f32, egui::Color32::from_rgba_unmultiplied(grid[0], grid[1], grid[2], 25)),
     );
 
     if let Some(pointer) = ui.ctx().input(|input| input.pointer.hover_pos()) {
@@ -3207,7 +3207,7 @@ fn paint_background(ui: &egui::Ui, screen: egui::Rect, time: f32, gold_theme: bo
             painter.circle_stroke(
                 pointer,
                 23.0,
-                egui::Stroke::new(0.55, egui::Color32::from_rgba_unmultiplied(stars[0], stars[1], stars[2], 18)),
+                egui::Stroke::new(0.55_f32, egui::Color32::from_rgba_unmultiplied(stars[0], stars[1], stars[2], 18)),
             );
         }
     }
@@ -3756,16 +3756,16 @@ fn paint_environment_icon(
     let dim = egui::Color32::from_rgba_unmultiplied(
         palette.end[0], palette.end[1], palette.end[2], (115.0 * opacity) as u8,
     );
-    let stroke = egui::Stroke::new(1.55 * scale, main);
-    let thin = egui::Stroke::new(1.05 * scale, dim);
-    let bold = egui::Stroke::new(2.0 * scale, accent);
+    let stroke = egui::Stroke::new(1.55_f32 * scale, main);
+    let thin = egui::Stroke::new(1.05_f32 * scale, dim);
+    let bold = egui::Stroke::new(2.0_f32 * scale, accent);
 
     // A very restrained animated halo keeps the icons feeling alive without
     // depending on symbol fonts or distracting from the card titles.
     painter.circle_stroke(
         center,
         (radius * 0.88) + pulse * 0.45 + hover * 0.55,
-        egui::Stroke::new(0.7 * scale, egui::Color32::from_rgba_unmultiplied(
+        egui::Stroke::new(0.7_f32 * scale, egui::Color32::from_rgba_unmultiplied(
             palette.end[0], palette.end[1], palette.end[2], (42.0 * opacity) as u8,
         )),
     );
@@ -4524,7 +4524,7 @@ fn animation_card(
             egui::pos2(sweep_x, gradient_rect.top() + 1.0),
             egui::pos2(sweep_x, gradient_rect.bottom() - 1.0),
         ],
-        egui::Stroke::new(1.3 + hover * 0.8, fade_color(egui::Color32::WHITE, (0.25 + hover * 0.38) * opacity)),
+        egui::Stroke::new(1.3_f32 + hover * 0.8, fade_color(egui::Color32::WHITE, (0.25 + hover * 0.38) * opacity)),
     );
 
     // A brighter two-layer border and a small active rail make hover obvious.
@@ -4532,7 +4532,7 @@ fn animation_card(
         visual_rect,
         11.0,
         egui::Stroke::new(
-            1.0 + hover * 1.25,
+            1.0_f32 + hover * 1.25,
             egui::Color32::from_rgba_unmultiplied(
                 palette.middle[0], palette.middle[1], palette.middle[2], ((58.0 + hover * 155.0) * opacity) as u8,
             ),
@@ -4573,7 +4573,7 @@ fn animation_card(
         icon_center,
         17.0 * scale + hover * 4.0,
         egui::Stroke::new(
-            1.0 + hover * 0.8,
+            1.0_f32 + hover * 0.8,
             egui::Color32::from_rgba_unmultiplied(
                 palette.end[0], palette.end[1], palette.end[2], (65.0 + hover * 150.0) as u8,
             ),
@@ -4693,7 +4693,7 @@ fn animation_card(
         rail.rect_stroke(
             button,
             6.0,
-            egui::Stroke::new(1.0 + end_button_hover * 0.8, egui::Color32::from_rgb(211, 65, 78)),
+            egui::Stroke::new(1.0_f32 + end_button_hover * 0.8, egui::Color32::from_rgb(211, 65, 78)),
             egui::StrokeKind::Inside,
         );
         let cap = button.shrink2(egui::vec2(3.0, 3.0));
@@ -4780,7 +4780,7 @@ fn animation_card(
         visual_control_rect,
         6.0,
         egui::Stroke::new(
-            0.8 + control_hover * 0.5,
+            0.8_f32 + control_hover * 0.5,
             egui::Color32::from_rgba_unmultiplied(
                 palette.middle[0], palette.middle[1], palette.middle[2], (34.0 + control_hover * 110.0) as u8,
             ),

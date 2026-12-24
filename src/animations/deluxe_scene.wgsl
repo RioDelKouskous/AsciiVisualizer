@@ -438,6 +438,140 @@ fn galaxy_color(screen_x: f32, screen_y: f32, aspect: f32, time: f32, x: u32, y:
     }
     return vec4<f32>(color, f32(glyph));
 }
+fn ton618_color(
+    screen_x: f32,
+    screen_y: f32,
+    aspect: f32,
+    time: f32,
+    x: u32,
+    y: u32,
+) -> vec4<f32> {
+    // A compact, edge-on Kerr-quasar composition: a dark shadow, a thin
+    // equatorial disk, and the far side of the disk bent into two bright arcs.
+    let p = vec2<f32>(
+        screen_x * clamp(aspect, 0.70, 2.20) * 0.66,
+        screen_y * 0.82,
+    );
+    let radius = length(p);
+    let angle = atan2(p.y, p.x);
+    let flow_time = time * 0.055;
+
+    let broad_noise = fbm2(vec2<f32>(
+        p.x * 9.0 + flow_time * 0.7,
+        p.y * 17.0 - flow_time * 0.22,
+    ));
+    let fine_noise = lattice_noise(vec2<f32>(
+        p.x * 31.0 - flow_time * 1.8,
+        p.y * 49.0 + flow_time * 0.5,
+    ));
+
+    var color = vec3<f32>(0.0007, 0.0010, 0.0024);
+
+    // Distant stars stay very subdued, so the black shadow reads as a void.
+    let star_hash = hash2(x * 19u + 73u, y * 31u + 151u);
+    let star_roll = f32(star_hash & 65535u) / 65535.0;
+    let star_tone = f32((star_hash >> 20u) & 255u) / 255.0;
+    if star_roll < 0.0038 {
+        let star_brightness = 0.20 + star_tone * 0.42;
+        color += mix(
+            vec3<f32>(0.34, 0.48, 0.72),
+            vec3<f32>(0.82, 0.76, 0.66),
+            star_tone,
+        ) * star_brightness;
+    }
+
+    // Turbulent, extremely thin equatorial accretion flow.
+    let disk_warp = 0.008 * sin(p.x * 5.2 + flow_time * 1.4)
+        + 0.004 * sin(p.x * 13.0 - flow_time * 0.8);
+    let disk_delta = p.y - disk_warp;
+    let disk_width = 0.010 + 0.008 * soft_edge(0.25, 1.12, abs(p.x));
+    let disk_edge = soft_edge(0.19, 0.29, abs(p.x))
+        * (1.0 - soft_edge(1.02, 1.30, abs(p.x)));
+    let disk_band = exp(-pow(disk_delta / disk_width, 2.0)) * disk_edge;
+
+    let spiral_phase = angle * 8.0
+        - log(max(radius, 0.22) / 0.28) * 3.6
+        + flow_time * 2.0;
+    let filament = 0.76
+        + 0.24 * (0.5 + 0.5 * sin(spiral_phase + (broad_noise - 0.5) * 1.4))
+        + (fine_noise - 0.5) * 0.18;
+    let inner_heat = 1.0 - soft_edge(0.30, 1.04, abs(p.x));
+    let approaching_side = soft_edge(-0.15, 0.92, p.x);
+    let outer_disk = vec3<f32>(0.74, 0.19, 0.035);
+    let hot_disk = vec3<f32>(1.0, 0.78, 0.48);
+    var disk_color = mix(outer_disk, hot_disk, inner_heat * 0.78);
+    disk_color = mix(
+        disk_color,
+        vec3<f32>(0.62, 0.80, 1.0),
+        approaching_side * inner_heat * 0.30,
+    );
+    let disk_emission = disk_band * max(filament, 0.0);
+    color += disk_color * disk_emission * 1.55;
+
+    // Gravitationally lensed image of the far-side disk: upper and lower arcs.
+    let lens_radius = 0.302 + 0.004 * sin(flow_time * 0.35 + angle * 2.0);
+    let arc_y = sqrt(max(lens_radius * lens_radius - p.x * p.x, 0.0));
+    let arc_valid = 1.0 - soft_edge(lens_radius * 0.92, lens_radius * 1.045, abs(p.x));
+    let arc_distance = abs(abs(p.y) - arc_y);
+    let lensed_arc = exp(-pow(arc_distance / 0.015, 2.0)) * arc_valid;
+    let arc_texture = 0.84 + broad_noise * 0.20 + fine_noise * 0.08;
+    let arc_hotspot = exp(-pow((p.x - 0.18) / 0.19, 2.0));
+    let arc_color = mix(
+        vec3<f32>(0.76, 0.31, 0.10),
+        vec3<f32>(1.0, 0.88, 0.69),
+        clamp(0.50 + arc_hotspot * 0.42 + approaching_side * 0.15, 0.0, 1.0),
+    );
+    color += arc_color * lensed_arc * arc_texture * 1.05;
+
+    // A narrow photon ring and a softer outer lensing halo add depth.
+    let photon_ring = exp(-pow((radius - 0.251) / 0.0048, 2.0));
+    let inner_ring = exp(-pow((radius - 0.266) / 0.010, 2.0));
+    let outer_halo = exp(-pow((radius - 0.333) / 0.080, 2.0));
+    color += vec3<f32>(1.0, 0.87, 0.68) * photon_ring * 1.45;
+    color += vec3<f32>(0.88, 0.49, 0.23) * inner_ring * 0.36;
+    color += vec3<f32>(0.34, 0.22, 0.16) * outer_halo * 0.11;
+
+    // The event-horizon shadow occludes the disk and the background.
+    let shadow_edge = soft_edge(0.225, 0.247, radius);
+    color *= shadow_edge;
+
+    // Keep fine structure visible while compressing only the brightest plasma.
+    color = max(color, vec3<f32>(0.0));
+    color = pow(color, vec3<f32>(0.88));
+    color = color / (vec3<f32>(1.0) + color * 0.24);
+    let brightness = max(max(color.r, color.g), color.b);
+
+    var glyph = 0u;
+    if brightness > 0.91 {
+        glyph = 19u;
+    } else if brightness > 0.76 {
+        glyph = 18u;
+    } else if brightness > 0.59 {
+        glyph = 17u;
+    } else if brightness > 0.43 {
+        glyph = 14u;
+    } else if brightness > 0.28 {
+        glyph = 13u;
+    } else if brightness > 0.14 {
+        glyph = 3u;
+    } else if brightness > 0.070 && star_roll < 0.0038 {
+        glyph = 1u;
+    }
+
+    if photon_ring > 0.40 {
+        glyph = 13u;
+    } else if disk_band > 0.24 {
+        glyph = select(10u, 11u, disk_band > 0.62);
+        if brightness > 0.83 {
+            glyph = 19u;
+        }
+    } else if lensed_arc > 0.36 {
+        glyph = select(13u, 18u, lensed_arc > 0.78);
+    }
+
+    return vec4<f32>(color, f32(glyph));
+}
+
 @compute @workgroup_size(8, 8, 1)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let width = params.size.x;
@@ -484,7 +618,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             1.0,
         );
         result = vec4<f32>(result.rgb * vignette, result.a);
-    } else {
+    } else if params.size.z == 1u {
         result = galaxy_color(
             screen_x,
             screen_y,
@@ -496,6 +630,21 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let vignette = clamp(
             1.0 - dot(vec2<f32>(screen_x, screen_y), vec2<f32>(screen_x, screen_y)) * 0.055,
             0.80,
+            1.0,
+        );
+        result = vec4<f32>(result.rgb * vignette, result.a);
+    } else {
+        result = ton618_color(
+            screen_x,
+            screen_y,
+            max(params.motion.y, 0.35),
+            params.motion.x,
+            id.x,
+            id.y,
+        );
+        let vignette = clamp(
+            1.0 - dot(vec2<f32>(screen_x, screen_y), vec2<f32>(screen_x, screen_y)) * 0.038,
+            0.86,
             1.0,
         );
         result = vec4<f32>(result.rgb * vignette, result.a);

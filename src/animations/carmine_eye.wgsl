@@ -172,8 +172,15 @@ fn shade_cell(index: u32, x: u32, y: u32) -> u32 {
             let iris_green = clamp(0.008 + iris_value * 0.19 + rings * 0.035, 0.0, 0.25);
             let iris_blue = clamp(0.012 + iris_value * 0.08, 0.0, 0.12);
             let limbal = smoothstep_custom(iris_outer - 0.045, iris_outer, radius);
-            eye_color = mix_color(
+            let amber_band = smoothstep_custom(0.180, 0.145, radius)
+                * (1.0 - smoothstep_custom(0.110, 0.077, radius));
+            let warm_iris = mix_color(
                 vec3<f32>(iris_red, iris_green, iris_blue),
+                vec3<f32>(1.0, 0.30, 0.025),
+                amber_band * 0.82
+            );
+            eye_color = mix_color(
+                warm_iris,
                 vec3<f32>(0.105, 0.002, 0.009),
                 limbal * 0.88
             );

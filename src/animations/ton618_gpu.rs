@@ -590,7 +590,7 @@ fn build_glyph_assets() -> (Vec<u8>, Vec<f32>) {
 
     let mut atlas = vec![0_u8; (ATLAS_WIDTH * ATLAS_HEIGHT) as usize];
     let mut raw = [[0.0_f32; SAMPLE_COUNT]; GLYPH_COUNT];
-    let mut maxima = [0.001_f32; SAMPLE_COUNT];
+
 
     for glyph_index in 0..GLYPH_COUNT {
         let character = char::from_u32(32 + glyph_index as u32)
@@ -649,15 +649,32 @@ fn build_glyph_assets() -> (Vec<u8>, Vec<f32>) {
 
             let value = coverage_sum / pixel_count.max(1.0);
             raw[glyph_index][sample_index] = value;
-            maxima[sample_index] = maxima[sample_index].max(value);
         }
     }
+
+    // Match FpvPrince's global glyph normalization: scale all 24 regions by
+    // the third-densest printable glyph, preserving the relative ink weight.
+    let mut top_means = [0.0_f32; 3];
+    for glyph in 0..GLYPH_COUNT {
+        let mean = raw[glyph].iter().sum::<f32>() / SAMPLE_COUNT as f32;
+        if mean > top_means[0] {
+            top_means[2] = top_means[1];
+            top_means[1] = top_means[0];
+            top_means[0] = mean;
+        } else if mean > top_means[1] {
+            top_means[2] = top_means[1];
+            top_means[1] = mean;
+        } else if mean > top_means[2] {
+            top_means[2] = mean;
+        }
+    }
+    let pattern_scale = top_means[2].max(0.001);
 
     // Pack each glyph's 24 shape samples as six vec4 values for WGSL.
     let mut patterns = Vec::with_capacity(GLYPH_COUNT * SAMPLE_COUNT);
     for glyph in 0..GLYPH_COUNT {
         for sample in 0..SAMPLE_COUNT {
-            raw[glyph][sample] /= maxima[sample];
+            raw[glyph][sample] /= pattern_scale;
         }
         patterns.extend_from_slice(&raw[glyph]);
     }

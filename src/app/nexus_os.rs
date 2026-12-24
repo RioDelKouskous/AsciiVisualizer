@@ -440,7 +440,7 @@ impl NexusOs {
                 painter.rect_stroke(
                     rect.shrink(2.0 * scale),
                     0.0,
-                    egui::Stroke::new(1.0, egui::Color32::from_rgb(192, 192, 192)),
+                    egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(192, 192, 192)),
                     egui::StrokeKind::Inside,
                 );
             }
@@ -536,14 +536,14 @@ impl NexusOs {
                 egui::pos2(separator_x, bar.top() + 4.0 * scale),
                 egui::pos2(separator_x, bar.bottom() - 4.0 * scale),
             ],
-            egui::Stroke::new(1.0, egui::Color32::from_rgb(128, 128, 128)),
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(128, 128, 128)),
         );
         painter.line_segment(
             [
                 egui::pos2(separator_x + 2.0 * scale, bar.top() + 4.0 * scale),
                 egui::pos2(separator_x + 2.0 * scale, bar.bottom() - 4.0 * scale),
             ],
-            egui::Stroke::new(1.0, egui::Color32::WHITE),
+            egui::Stroke::new(1.0_f32, egui::Color32::WHITE),
         );
 
         let tray = egui::Rect::from_min_size(
@@ -813,7 +813,7 @@ impl NexusOs {
         clipped.rect_filled(menu_rect, 0.0, WINDOW_BLACK);
         clipped.line_segment(
             [menu_rect.left_bottom(), menu_rect.right_bottom()],
-            egui::Stroke::new(1.0, SILVER),
+            egui::Stroke::new(1.0_f32, SILVER),
         );
         clipped.text(
             menu_rect.left_center() + egui::vec2(7.0 * scale, 0.0),
@@ -831,7 +831,7 @@ impl NexusOs {
         clipped.rect_stroke(
             body,
             0.0,
-            egui::Stroke::new(1.0, SILVER),
+            egui::Stroke::new(1.0_f32, SILVER),
             egui::StrokeKind::Inside,
         );
 
@@ -1029,7 +1029,7 @@ impl NexusOs {
             egui::vec2((toolbar.width() - 205.0 * scale).max(100.0 * scale), 19.0 * scale),
         );
         painter.rect_filled(address, 0.0, WINDOW_BLACK);
-        painter.rect_stroke(address, 0.0, egui::Stroke::new(1.0, SILVER), egui::StrokeKind::Inside);
+        painter.rect_stroke(address, 0.0, egui::Stroke::new(1.0_f32, SILVER), egui::StrokeKind::Inside);
         painter.text(
             address.left_center() + egui::vec2(4.0 * scale, 0.0),
             egui::Align2::LEFT_CENTER,
@@ -1138,7 +1138,7 @@ impl NexusOs {
         painter.rect_filled(status, 0.0, WINDOW_BLACK);
         painter.line_segment(
             [status.left_top(), status.right_top()],
-            egui::Stroke::new(1.0, egui::Color32::from_rgb(75, 75, 75)),
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(75, 75, 75)),
         );
         painter.text(
             status.left_center() + egui::vec2(5.0 * scale, 0.0),
@@ -1201,8 +1201,8 @@ impl NexusOs {
         style.visuals.widgets.inactive.bg_fill = WINDOW_BLACK;
         style.visuals.widgets.hovered.bg_fill = WINDOW_BLACK;
         style.visuals.widgets.active.bg_fill = WINDOW_BLACK;
-        style.visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, TEXT);
-        style.visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.0, TEXT);
+        style.visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, TEXT);
+        style.visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.0_f32, TEXT);
         ui.set_style(style);
         let response = ui.put(
             field,
@@ -1421,7 +1421,7 @@ impl NexusOs {
         painter.rect_stroke(
             rect,
             0.0,
-            egui::Stroke::new(1.0, egui::Color32::from_rgb(75, 75, 75)),
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(75, 75, 75)),
             egui::StrokeKind::Inside,
         );
         painter.text(
@@ -1786,7 +1786,7 @@ fn draw_icon_art(painter: &egui::Painter, rect: egui::Rect, kind: IconKind, scal
                 egui::vec2(31.0 * scale, 23.0 * scale),
             );
             painter.rect_filled(screen, 1.0, egui::Color32::from_rgb(190, 190, 190));
-            painter.rect_stroke(screen, 0.0, egui::Stroke::new(1.0, egui::Color32::WHITE), egui::StrokeKind::Inside);
+            painter.rect_stroke(screen, 0.0, egui::Stroke::new(1.0_f32, egui::Color32::WHITE), egui::StrokeKind::Inside);
             painter.rect_filled(screen.shrink(3.0 * scale), 0.0, egui::Color32::from_rgb(0, 70, 145));
             painter.line_segment(
                 [center + egui::vec2(0.0, 9.0 * scale), center + egui::vec2(0.0, 15.0 * scale)],
@@ -1803,7 +1803,7 @@ fn draw_icon_art(painter: &egui::Painter, rect: egui::Rect, kind: IconKind, scal
                 egui::vec2(22.0 * scale, 30.0 * scale),
             );
             painter.rect_filled(page, 0.0, egui::Color32::from_rgb(245, 245, 238));
-            painter.rect_stroke(page, 0.0, egui::Stroke::new(1.0, egui::Color32::from_rgb(70, 70, 70)), egui::StrokeKind::Inside);
+            painter.rect_stroke(page, 0.0, egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(70, 70, 70)), egui::StrokeKind::Inside);
             for line in 0..4 {
                 let y = page.top() + (8.0 + line as f32 * 5.0) * scale;
                 painter.line_segment(
@@ -1843,7 +1843,7 @@ fn draw_icon_art(painter: &egui::Painter, rect: egui::Rect, kind: IconKind, scal
                 egui::vec2(30.0 * scale, 21.0 * scale),
             );
             painter.rect_filled(folder, 1.0, egui::Color32::from_rgb(230, 171, 45));
-            painter.rect_stroke(folder, 1.0, egui::Stroke::new(1.0, egui::Color32::from_rgb(255, 226, 130)), egui::StrokeKind::Inside);
+            painter.rect_stroke(folder, 1.0, egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(255, 226, 130)), egui::StrokeKind::Inside);
             painter.rect_filled(
                 egui::Rect::from_min_size(folder.left_bottom() - egui::vec2(0.0, 10.0 * scale), egui::vec2(folder.width(), 10.0 * scale)),
                 1.0,
@@ -1865,7 +1865,7 @@ fn draw_icon_art(painter: &egui::Painter, rect: egui::Rect, kind: IconKind, scal
                 egui::vec2(22.0 * scale, 25.0 * scale),
             );
             painter.rect_filled(bin, 1.0, egui::Color32::from_rgb(183, 205, 218));
-            painter.rect_stroke(bin, 1.0, egui::Stroke::new(1.0, egui::Color32::WHITE), egui::StrokeKind::Inside);
+            painter.rect_stroke(bin, 1.0, egui::Stroke::new(1.0_f32, egui::Color32::WHITE), egui::StrokeKind::Inside);
             painter.line_segment(
                 [bin.left_top() + egui::vec2(4.0 * scale, 5.0 * scale), bin.right_top() + egui::vec2(-4.0 * scale, 5.0 * scale)],
                 egui::Stroke::new(2.0 * scale, egui::Color32::from_rgb(55, 107, 145)),
@@ -2234,7 +2234,7 @@ pub fn show_library_return_icon(
         tile,
         3.0,
         egui::Stroke::new(
-            1.2,
+            1.2_f32,
             if first_time || response.hovered() {
                 egui::Color32::from_rgb(85, 177, 255)
             } else {
@@ -2251,7 +2251,7 @@ pub fn show_library_return_icon(
     painter.rect_filled(monitor.shrink(2.0), 0.0, egui::Color32::from_rgb(24, 95, 164));
     painter.line_segment(
         [tile.center_bottom() + egui::vec2(0.0, -8.0), tile.center_bottom() + egui::vec2(0.0, -3.0)],
-        egui::Stroke::new(2.0, egui::Color32::from_rgb(190, 208, 220)),
+        egui::Stroke::new(2.0_f32, egui::Color32::from_rgb(190, 208, 220)),
     );
     painter.text(
         egui::pos2(rect.center().x, rect.bottom() - 7.0),

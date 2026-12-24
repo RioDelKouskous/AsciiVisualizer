@@ -405,6 +405,80 @@ fn stone_spire(frame: &mut Frame, center_x: isize, peak_y: isize, base_y: isize,
     }
 }
 
+
+fn ruin_wall(
+    frame: &mut Frame,
+    left: isize,
+    top: isize,
+    right: isize,
+    bottom: isize,
+    stone: [u8; 3],
+) {
+    if frame.is_empty() || frame[0].is_empty() || right < left || bottom < top {
+        return;
+    }
+    let max_x = frame[0].len() as isize - 1;
+    let max_y = frame.len() as isize - 1;
+    for x in left.max(0)..=right.min(max_x) {
+        let chips = (hash(x as i32, 419) % 7) as isize;
+        let broken_top = top + chips;
+        for y in broken_top.max(0)..=bottom.min(max_y) {
+            let course = (y - broken_top) % 5 == 0;
+            let joint = (x - left) % 8 == 0;
+            let wear = hash((x / 2) as i32, (y / 2) as i32) % 9;
+            let character = if y == broken_top {
+                if wear % 2 == 0 { '^' } else { '_' }
+            } else if course {
+                '-'
+            } else if joint {
+                ':'
+            } else if wear == 0 {
+                '+'
+            } else {
+                '#'
+            };
+            let shade = if y == broken_top {
+                mix(stone, [105, 174, 166], 0.34)
+            } else {
+                mix(stone, [1, 16, 29], wear as f32 * 0.025)
+            };
+            put(frame, x, y, character, shade);
+        }
+    }
+}
+
+fn reef_branch(
+    frame: &mut Frame,
+    base_x: isize,
+    base_y: isize,
+    height: isize,
+    spread: isize,
+    color: [u8; 3],
+    phase: f32,
+) {
+    if height <= 0 {
+        return;
+    }
+    for rise in 0..height {
+        let sway = ((rise as f32 * 0.34 + phase).sin() * 1.2) as isize;
+        let x = base_x + sway;
+        let y = base_y - rise;
+        let branch_color = mix(color, [112, 208, 190], rise as f32 / height.max(1) as f32 * 0.22);
+        put(frame, x, y, if rise % 3 == 0 { 'Y' } else { '|' }, branch_color);
+        if rise > height / 5 && rise % 3 == 1 {
+            let reach = (spread * (rise as f32 / height as f32 * 0.9)).round() as isize;
+            for side in [-1_isize, 1_isize] {
+                for step in 1..=reach.max(1) {
+                    let branch_x = x + side * step;
+                    let branch_y = y - step / 2;
+                    let ch = if step == reach.max(1) { '*' } else if side < 0 { '/' } else { '\\' };
+                    put(frame, branch_x, branch_y, ch, mix(branch_color, [167, 224, 193], step as f32 / (spread.max(1) as f32) * 0.28));
+                }
+            }
+        }
+    }
+}
+
 impl Animation for SunkenCathedral {
     fn resize(&mut self, width: usize, height: usize) {
         if self.width != width || self.height != height {
@@ -417,294 +491,312 @@ impl Animation for SunkenCathedral {
     fn update(&mut self, delta: f32) -> Frame {
         let dt = delta.clamp(0.0, 0.05);
         self.time += dt;
-        self.fish_phase += dt * 0.38;
+        self.fish_phase += dt * 0.42;
         let width = self.width.max(1);
         let height = self.height.max(1);
         let mut frame = vec![vec![None; width]; height];
         let cx = width as f32 * 0.5;
-        let base_y = (height as f32 * 0.82) as usize;
+        let floor_y = (height as f32 * 0.82) as isize;
+        let mut rng = rand::rng();
 
-        // Deep water and moving caustics establish an underwater atmosphere.
+        // Deep, open water with soft caustics and suspended particles.
         for y in 0..height {
             let ny = y as f32 / height as f32;
             for x in 0..width {
                 let nx = x as f32 / width as f32;
-                let caustic_a = (nx * 23.0 + (ny * 13.0 - self.time * 0.42).sin() * 2.4).sin();
-                let caustic_b = (ny * 29.0 + self.time * 0.31 + (nx * 9.0).cos()).cos();
+                let caustic_a = (nx * 19.0 + self.time * 0.16 + (ny * 11.0).sin() * 1.8).sin();
+                let caustic_b = (ny * 27.0 - self.time * 0.24 + (nx * 8.0).cos()).cos();
                 let caustic = (caustic_a * caustic_b).max(0.0);
-                let deep = mix([2, 9, 27], [5, 37, 57], ny);
-                let color = mix(deep, [25, 115, 139], caustic * 0.19);
-                let character = if caustic > 0.76 && y < height / 2 { '.' } else { ' ' };
-                frame[y][x] = Some(Cell { character, color });
+                let deep = mix([1, 8, 24], [4, 39, 54], ny * 0.92);
+                let water = mix(deep, [18, 83, 91], caustic * 0.15);
+                let motes = hash((x / 3) as i32, (y / 2) as i32) % 137 == 0;
+                let character = if motes && (self.time * 0.7 + nx * 8.0 + ny * 5.0).sin() > -0.15 {
+                    '.'
+                } else {
+                    ' '
+                };
+                frame[y][x] = Some(Cell { character, color: water });
             }
         }
 
-        // Cold shafts from the surface pass behind the ruined fortress.
-        for beam in 0..5 {
-            let origin = width as f32 * (0.08 + beam as f32 * 0.21);
-            let drift = (self.time * 0.23 + beam as f32 * 1.7).sin() * width as f32 * 0.025;
+        // Sunbeams taper through the water and shimmer across the broken stone.
+        for beam in 0..6 {
+            let origin = width as f32 * (0.07 + beam as f32 * 0.17);
+            let drift = (self.time * 0.19 + beam as f32 * 1.6).sin() * width as f32 * 0.025;
             for y in 0..(height * 3 / 4) {
                 let depth = y as f32 / height as f32;
-                let beam_x = origin + drift + (depth * 8.0 + self.time * 0.18).sin() * depth * 2.3;
-                let half = 0.5 + depth * 3.2;
+                let beam_x = origin + drift + (depth * 7.0 + self.time * 0.11).sin() * depth * 2.8;
+                let half = 0.5 + depth * 2.7;
                 for dx in -(half as isize)..=(half as isize) {
-                    if hash((beam_x as i32 + dx as i32) / 2, (y / 3) as i32) % 4 == 0 {
-                        put(&mut frame, beam_x as isize + dx, y as isize, '.', [27, 104, 139]);
+                    if hash((beam_x as i32 + dx as i32) / 2, (y / 3) as i32) % 5 == 0 {
+                        put(
+                            &mut frame,
+                            beam_x as isize + dx,
+                            y as isize,
+                            '.',
+                            [24, 91, 106],
+                        );
                     }
                 }
             }
         }
 
-        // Distant broken turrets behind the main castle create real scale.
-        stone_block(
+        // Distant fragments of an ancient settlement sit behind the main ruin.
+        ruin_wall(
             &mut frame,
-            (width as f32 * 0.02) as isize,
-            (height as f32 * 0.43) as isize,
-            (width as f32 * 0.14) as isize,
-            base_y as isize,
-            [8, 48, 65],
-            [25, 106, 126],
-        );
-        stone_spire(
-            &mut frame,
-            (width as f32 * 0.08) as isize,
-            (height as f32 * 0.28) as isize,
-            (height as f32 * 0.44) as isize,
-            (width as f32 * 0.065).max(2.0) as isize,
-        );
-        stone_block(
-            &mut frame,
-            (width as f32 * 0.86) as isize,
-            (height as f32 * 0.47) as isize,
-            (width as f32 * 0.98) as isize,
-            base_y as isize,
-            [7, 43, 61],
-            [24, 99, 119],
-        );
-        stone_spire(
-            &mut frame,
-            (width as f32 * 0.92) as isize,
-            (height as f32 * 0.32) as isize,
-            (height as f32 * 0.48) as isize,
-            (width as f32 * 0.06).max(2.0) as isize,
-        );
-
-        // A huge outer curtain wall anchors the whole structure.
-        let wall_top = (height as f32 * 0.57) as isize;
-        let wall_bottom = (height as f32 * 0.82) as isize;
-        let wall_left = (width as f32 * 0.10) as isize;
-        let wall_right = (width as f32 * 0.90) as isize;
-        stone_block(
-            &mut frame,
-            wall_left,
-            wall_top,
-            wall_right,
-            wall_bottom,
-            [13, 74, 91],
-            [47, 150, 161],
-        );
-        for x in (wall_left..=wall_right).step_by(3) {
-            if (x - wall_left) % 6 == 0 {
-                put(&mut frame, x, wall_top - 1, '#', [49, 153, 166]);
-                put(&mut frame, x + 1, wall_top - 1, '#', [35, 124, 145]);
-            }
-        }
-
-        // Central keep: broad, tall, and visibly higher than the curtain wall.
-        let keep_left = (cx - width as f32 * 0.16) as isize;
-        let keep_right = (cx + width as f32 * 0.16) as isize;
-        let keep_top = (height as f32 * 0.27) as isize;
-        let keep_bottom = (height as f32 * 0.73) as isize;
-        stone_block(
-            &mut frame,
-            keep_left,
-            keep_top,
-            keep_right,
-            keep_bottom,
-            [18, 91, 108],
-            [69, 178, 181],
-        );
-        stone_spire(
-            &mut frame,
-            cx as isize,
-            (height as f32 * 0.09) as isize,
-            keep_top,
-            (width as f32 * 0.17).max(5.0) as isize,
-        );
-        // A smaller lantern turret crowns the main roof.
-        let lantern_top = (height as f32 * 0.19) as isize;
-        let lantern_bottom = keep_top + 2;
-        stone_block(
-            &mut frame,
-            cx as isize - (width as f32 * 0.045) as isize,
-            lantern_top,
-            cx as isize + (width as f32 * 0.045) as isize,
-            lantern_bottom,
-            [20, 105, 121],
-            [76, 182, 188],
-        );
-        stone_spire(
-            &mut frame,
-            cx as isize,
-            (height as f32 * 0.11) as isize,
-            lantern_top,
-            (width as f32 * 0.055).max(2.0) as isize,
-        );
-
-        // Two enormous gate towers, with crenellated parapets and pointed roofs.
-        let tower_centers = [
+            (width as f32 * 0.03) as isize,
+            (height as f32 * 0.49) as isize,
             (width as f32 * 0.25) as isize,
+            floor_y,
+            [8, 49, 62],
+        );
+        ruin_wall(
+            &mut frame,
             (width as f32 * 0.75) as isize,
-        ];
-        for (index, tower_x) in tower_centers.into_iter().enumerate() {
-            let half = (width as f32 * 0.075).max(4.0) as isize;
-            let top = (height as f32 * (0.32 + index as f32 * 0.025)) as isize;
-            let bottom = wall_bottom;
-            stone_block(
-                &mut frame,
-                tower_x - half,
-                top,
-                tower_x + half,
-                bottom,
-                [15, 83, 101],
-                [61, 164, 174],
-            );
-            stone_spire(
-                &mut frame,
-                tower_x,
-                top - (height as f32 * 0.17) as isize,
-                top,
-                half + 2,
-            );
-            for row in 0..3 {
-                let wy = top + (height as f32 * (0.14 + row as f32 * 0.10)) as isize;
-                put(&mut frame, tower_x - 2, wy, '[', [82, 189, 190]);
-                put(&mut frame, tower_x - 1, wy, '|', [26, 142, 165]);
-                put(&mut frame, tower_x + 1, wy, '|', [26, 142, 165]);
-                put(&mut frame, tower_x + 2, wy, ']', [82, 189, 190]);
-                put(&mut frame, tower_x, wy, if (self.time * 0.7 + row as f32).sin() > 0.75 { '*' } else { '.' }, [129, 231, 211]);
-            }
-            for dx in (-half..=half).step_by(3) {
-                put(&mut frame, tower_x + dx, top - 1, '#', [68, 173, 180]);
-            }
-        }
-
-        // Smaller corner turrets connect the great towers into a full fortress.
+            (height as f32 * 0.47) as isize,
+            (width as f32 * 0.97) as isize,
+            floor_y,
+            [7, 45, 59],
+        );
         for x in [
-            (width as f32 * 0.13) as isize,
-            (width as f32 * 0.87) as isize,
+            (width as f32 * 0.11) as isize,
+            (width as f32 * 0.89) as isize,
         ] {
-            let top = (height as f32 * 0.45) as isize;
-            stone_block(
-                &mut frame,
-                x - 3,
-                top,
-                x + 3,
-                wall_bottom,
-                [10, 62, 78],
-                [39, 132, 145],
-            );
-            stone_spire(
-                &mut frame,
-                x,
-                top - (height as f32 * 0.10) as isize,
-                top,
-                5,
-            );
-        }
-
-        // The gate is a dark recessed arch with broad stairs leading into it.
-        let gate_top = (height as f32 * 0.61) as isize;
-        let gate_bottom = wall_bottom;
-        let gate_half = (width as f32 * 0.055).max(3.0) as isize;
-        for y in gate_top..=gate_bottom {
-            let progress = (y - gate_top) as f32 / (gate_bottom - gate_top).max(1) as f32;
-            let arch_half = (gate_half as f32 * (0.62 + progress * 0.38)) as isize;
-            for dx in -arch_half..=arch_half {
-                put(&mut frame, cx as isize + dx, y, if y == gate_top { '_' } else { ' ' }, [3, 23, 40]);
-            }
-        }
-        put(&mut frame, cx as isize, gate_top + 3, '*', [84, 212, 204]);
-        for step in 0..5 {
-            let half = gate_half + step * 2;
-            let y = gate_bottom + step;
-            for x in cx as isize - half..=cx as isize + half {
-                put(&mut frame, x, y, if (x - cx as isize).abs() % 3 == 0 { '=' } else { '-' }, [36, 118, 135]);
-            }
-        }
-
-        // Stone buttresses and narrow illuminated windows break up blank walls.
-        for side in [-1.0_f32, 1.0] {
-            for buttress in 0..3 {
-                let x = (cx + side * width as f32 * (0.22 + buttress as f32 * 0.075)) as isize;
-                for y in (height as f32 * 0.54) as isize..wall_bottom {
-                    let flare = ((y as f32 / height as f32 - 0.54) * 3.0).max(0.0) as isize;
-                    put(&mut frame, x - flare, y, '/', [38, 133, 149]);
-                    put(&mut frame, x + flare, y, '\\', [38, 133, 149]);
-                }
-            }
-        }
-        for y in [
-            (height as f32 * 0.42) as isize,
-            (height as f32 * 0.50) as isize,
-            (height as f32 * 0.67) as isize,
-        ] {
-            for x in [
-                (width as f32 * 0.43) as isize,
-                (width as f32 * 0.57) as isize,
-            ] {
-                put(&mut frame, x - 1, y, '[', [111, 201, 191]);
-                put(&mut frame, x, y, '|', [39, 146, 162]);
-                put(&mut frame, x + 1, y, ']', [111, 201, 191]);
-            }
-        }
-
-        // The submerged causeway disappears into the foreground silt.
-        let road_y = (height as f32 * 0.84) as isize;
-        for y in road_y..height as isize {
-            let depth = (y - road_y) as f32 / height.max(1) as f32;
-            let half = (width as f32 * (0.06 + depth * 0.12)) as isize;
-            for x in cx as isize - half..=cx as isize + half {
-                if (x + y) % 4 == 0 {
-                    put(&mut frame, x, y, '=', [21, 90, 111]);
-                } else {
-                    put(&mut frame, x, y, '.', [12, 59, 78]);
+            for y in (height as f32 * 0.35) as isize..floor_y {
+                let chip = hash(x as i32, y as i32) % 8;
+                if chip > 1 {
+                    put(
+                        &mut frame,
+                        x + ((y as f32 * 0.11).sin() * 1.5) as isize,
+                        y,
+                        if chip % 3 == 0 { ':' } else { '|' },
+                        [30, 104, 112],
+                    );
                 }
             }
         }
 
-        // Bubbles and small fish drift in front of the castle, preserving scale.
+        // The central structure is a collapsed sanctuary, not an intact castle:
+        // broken arch stones, snapped pillars, missing roof sections and open water.
+        let arch_left = width as f32 * 0.23;
+        let arch_right = width as f32 * 0.77;
+        let arch_span = (arch_right - arch_left).max(1.0);
+        for x in arch_left as isize..=arch_right as isize {
+            let t = (x as f32 - arch_left) / arch_span;
+            let arch_y = height as f32 * 0.39 - (t * std::f32::consts::PI).sin() * height as f32 * 0.19;
+            let noise = hash(x as i32, 283) % 100;
+            if noise > 17 {
+                for thickness in 0..3 {
+                    let y = arch_y as isize + thickness;
+                    let ch = if noise % 4 == 0 { '+' } else if thickness == 0 { '_' } else { '#' };
+                    put(&mut frame, x, y, ch, [39, 119, 124]);
+                }
+            }
+        }
+
+        // Some arch stones have fallen; the rubble below is deliberately uneven.
+        for rubble in 0..21 {
+            let seed = hash(rubble, 811);
+            let x = (width as f32 * (0.18 + (seed % 640) as f32 / 1000.0)) as isize;
+            let y = (height as f32 * (0.60 + ((seed >> 8) % 170) as f32 / 1000.0)) as isize;
+            let size = 1 + (seed % 3) as isize;
+            for dy in 0..size {
+                for dx in 0..=size {
+                    put(&mut frame, x + dx, y + dy, if dy == 0 { '^' } else { '#' }, [23, 86, 96]);
+                }
+            }
+        }
+
+        // Four weather-worn columns hold only fragments of the ancient facade.
+        let pillars = [
+            (width as f32 * 0.31, height as f32 * 0.33),
+            (width as f32 * 0.43, height as f32 * 0.42),
+            (width as f32 * 0.57, height as f32 * 0.39),
+            (width as f32 * 0.69, height as f32 * 0.31),
+        ];
+        for (index, (px, top)) in pillars.into_iter().enumerate() {
+            let x = px as isize;
+            let top_y = (top * height as f32) as isize;
+            let bottom = floor_y - 1;
+            let half = if index == 0 || index == 3 { 2 } else { 1 };
+            for y in top_y..bottom {
+                let weather = hash(x as i32, y as i32) % 7;
+                for dx in -half..=half {
+                    let edge = dx.abs() == half;
+                    let ch = if edge { '|' } else if (y - top_y) % 6 == 0 { '-' } else if weather == 0 { ':' } else { '#' };
+                    let tint = if edge { [62, 150, 151] } else { [20, 77, 89] };
+                    put(&mut frame, x + dx, y, ch, tint);
+                }
+            }
+            // Capitals and fractured ledges make the pillars read as carved stone.
+            for dx in -(half + 2)..=(half + 2) {
+                put(&mut frame, x + dx, top_y, '_', [83, 164, 157]);
+                if index % 2 == 0 {
+                    put(&mut frame, x + dx, top_y + 1, '-', [43, 119, 128]);
+                }
+            }
+        }
+
+        // A low broken wall remains between the columns, leaving the sanctuary open.
+        ruin_wall(
+            &mut frame,
+            (width as f32 * 0.36) as isize,
+            (height as f32 * 0.57) as isize,
+            (width as f32 * 0.64) as isize,
+            floor_y - 1,
+            [13, 66, 77],
+        );
+        // Carved openings in the surviving wall reveal the dark water behind it.
+        for x in [
+            (width as f32 * 0.45) as isize,
+            (width as f32 * 0.55) as isize,
+        ] {
+            for y in (height as f32 * 0.62) as isize..floor_y {
+                put(&mut frame, x - 1, y, '[', [69, 157, 151]);
+                put(&mut frame, x, y, ' ', [3, 25, 38]);
+                put(&mut frame, x + 1, y, ']', [69, 157, 151]);
+            }
+        }
+
+        // Tilted columns and hanging kelp emphasize how long the site has slept.
+        for lean in 0..2 {
+            let start_x = width as f32 * if lean == 0 { 0.20 } else { 0.80 };
+            let start_y = height as f32 * 0.45;
+            for step in 0..(height as f32 * 0.30) as isize {
+                let t = step as f32 / (height as f32 * 0.30).max(1.0);
+                let x = start_x + (if lean == 0 { 1.0 } else { -1.0 }) * t * width as f32 * 0.045;
+                let y = start_y + step as f32;
+                put(&mut frame, x as isize, y as isize, if step % 4 == 0 { '/' } else { '|' }, [38, 125, 131]);
+                if step % 5 == 0 {
+                    put(&mut frame, x as isize + 1, y as isize, '#', [24, 79, 91]);
+                }
+            }
+        }
+
+        // Reef growth frames the ruins on both sides: branching coral, sea fans,
+        // sponges and bright polyps rise out of the rocky seabed.
+        let reef_colors = [
+            [43, 166, 157],
+            [189, 113, 111],
+            [218, 147, 91],
+            [109, 172, 119],
+            [103, 153, 195],
+        ];
+        let reef_sites = [
+            (width as f32 * 0.045, 0.26_f32, 0.12_f32, 1.0_f32),
+            (width as f32 * 0.14, 0.19, 0.09, 2.0),
+            (width as f32 * 0.87, 0.23, 0.11, 3.0),
+            (width as f32 * 0.96, 0.30, 0.13, 4.0),
+            (width as f32 * 0.24, 0.10, 0.09, 5.0),
+            (width as f32 * 0.77, 0.11, 0.09, 6.0),
+        ];
+        for (index, (site_x, relative_height, spread, phase)) in reef_sites.into_iter().enumerate() {
+            let base_x = site_x as isize;
+            let coral_height = (height as f32 * relative_height).max(3.0) as isize;
+            let base = floor_y + (index as isize % 3);
+            reef_branch(
+                &mut frame,
+                base_x,
+                base,
+                coral_height,
+                (width as f32 * spread).max(2.0) as isize,
+                reef_colors[index % reef_colors.len()],
+                self.time * 0.22 + phase,
+            );
+            if index < 4 {
+                reef_branch(
+                    &mut frame,
+                    base_x + if index % 2 == 0 { 3 } else { -3 },
+                    base,
+                    (coral_height as f32 * 0.68) as isize,
+                    (width as f32 * spread * 0.55).max(2.0) as isize,
+                    reef_colors[(index + 2) % reef_colors.len()],
+                    self.time * 0.18 + phase * 1.7,
+                );
+            }
+        }
+
+        // Soft anemones and sponge clusters add a little colour at the seabed.
+        for colony in 0..14 {
+            let seed = hash(colony, 1207);
+            let x = (width as f32 * (0.04 + (seed % 920) as f32 / 1000.0)) as isize;
+            let y = floor_y + 1 + ((seed >> 10) % 4) as isize;
+            let tint = reef_colors[(seed as usize) % reef_colors.len()];
+            let pulse = (self.time * 1.1 + colony as f32).sin() > 0.25;
+            for dx in -2..=2 {
+                put(
+                    &mut frame,
+                    x + dx,
+                    y,
+                    if pulse && dx.abs() == 2 { '*' } else { 'o' },
+                    mix(tint, [184, 218, 165], 0.22),
+                );
+            }
+        }
+
+        // Seagrass and small rocks break up the foreground sand.
+        for tuft in 0..(width / 3).max(1) {
+            let seed = hash(tuft as i32, 1901);
+            let x = (seed as usize % width) as isize;
+            let base = floor_y + 2 + ((seed >> 9) % 5) as isize;
+            let blades = 2 + (seed % 3) as isize;
+            for blade in 0..blades {
+                let sway = (self.time * 0.8 + tuft as f32 * 0.9 + blade as f32).sin() * 1.6;
+                let bx = x + blade - blades / 2;
+                let height_blade = 2 + ((seed >> (blade as u32 + 3)) % 5) as isize;
+                for rise in 0..height_blade {
+                    put(
+                        &mut frame,
+                        bx + (sway * rise as f32 / height_blade.max(1) as f32) as isize,
+                        base - rise,
+                        if rise == height_blade - 1 { '^' } else { '/' },
+                        [44, 131, 105],
+                    );
+                }
+            }
+        }
+
+        // Fine silt drifts slowly through the open water in front of the ruins.
+        for mote in 0..34 {
+            let seed = hash(mote, 2311);
+            let x = (seed as usize % width) as isize;
+            let phase = self.time * (0.35 + (seed % 7) as f32 * 0.04) + mote as f32;
+            let y = ((seed >> 9) as f32 % height as f32 + phase.sin() * 1.6).rem_euclid(height as f32) as isize;
+            put(&mut frame, x, y, '.', [68, 143, 148]);
+        }
+
+        // Bubbles rise past the coral while tiny schools of fish cross the ruin.
         for bubble in &mut self.bubbles {
             bubble.y -= bubble.speed * dt;
             bubble.phase += dt;
             if bubble.y < 0.0 {
                 bubble.y = height as f32;
-                bubble.x = rand::rng().random_range(0.0..width as f32);
+                bubble.x = rng.random_range(0.0..width as f32);
             }
-            let x = (bubble.x + (bubble.phase * 1.7).sin() * 1.8) as isize;
+            let x = (bubble.x + (bubble.phase * 1.5).sin() * 1.5) as isize;
             put(
                 &mut frame,
                 x,
                 bubble.y as isize,
                 if bubble.speed > 5.5 { 'o' } else { '.' },
-                [82, 194, 206],
+                [91, 197, 200],
             );
         }
 
-        for fish in 0..5 {
-            let y = (height as f32 * (0.22 + fish as f32 * 0.13)
-                + (self.fish_phase * 1.1 + fish as f32).sin() * 2.0) as isize;
-            let travel = (self.fish_phase * (6.0 + fish as f32)
-                + fish as f32 * 17.0) % (width as f32 + 24.0);
+        for fish in 0..6 {
+            let y = (height as f32 * (0.24 + fish as f32 * 0.105)
+                + (self.fish_phase * 1.15 + fish as f32).sin() * 1.5) as isize;
+            let travel = (self.fish_phase * (5.0 + fish as f32)
+                + fish as f32 * 15.0) % (width as f32 + 24.0);
             let x = travel as isize - 12;
-            let ch = if fish % 2 == 0 { '>' } else { '<' };
+            let facing = if fish % 2 == 0 { '>' } else { '<' };
             let tint = [
-                75 + fish as u8 * 10,
-                164 + fish as u8 * 8,
-                184 + fish as u8 * 7,
+                83 + fish as u8 * 8,
+                171 + fish as u8 * 7,
+                178 + fish as u8 * 9,
             ];
-            put(&mut frame, x, y, ch, tint);
-            put(&mut frame, x + if ch == '>' { -1 } else { 1 }, y, '.', tint);
+            put(&mut frame, x, y, facing, tint);
+            put(&mut frame, x + if facing == '>' { -1 } else { 1 }, y, '.', tint);
         }
 
         frame
@@ -923,6 +1015,291 @@ impl Animation for Emberfall {
                 [128, (55.0 + glow * 70.0) as u8, (35.0 + glow * 34.0) as u8]
             };
             put(&mut frame, ember.x as isize, ember.y as isize, if bright { '*' } else { '.' }, color);
+        }
+
+        frame
+    }
+}
+
+
+#[derive(Clone, Copy)]
+struct FallingLeaf {
+    x: f32,
+    y: f32,
+    speed: f32,
+    drift: f32,
+    phase: f32,
+    tint: u8,
+}
+
+fn canopy_patch(
+    frame: &mut Frame,
+    center_x: isize,
+    center_y: isize,
+    radius_x: isize,
+    radius_y: isize,
+    color: [u8; 3],
+    seed: i32,
+    time: f32,
+) {
+    if radius_x <= 0 || radius_y <= 0 {
+        return;
+    }
+    for y in (center_y - radius_y).max(0)..=(center_y + radius_y).min(frame.len() as isize - 1) {
+        for x in (center_x - radius_x).max(0)..=(center_x + radius_x).min(frame[0].len() as isize - 1) {
+            let nx = (x - center_x) as f32 / radius_x as f32;
+            let ny = (y - center_y) as f32 / radius_y as f32;
+            let edge = nx * nx + ny * ny;
+            let noise = hash(x as i32 + seed, y as i32 - seed);
+            if edge < 1.0 + (noise % 13) as f32 * 0.012 && noise % 100 > 13 {
+                let flutter = (time * 0.18 + x as f32 * 0.035 + y as f32 * 0.08).sin() * 0.06;
+                let shade = ((noise >> 8) % 100) as f32 / 100.0;
+                let tint = mix(color, [92, 139, 83], shade * 0.24 + flutter.abs());
+                let ch = match noise % 9 {
+                    0 => '*',
+                    1 | 2 => ',',
+                    3 => '+',
+                    _ => '~',
+                };
+                put(frame, x, y, ch, tint);
+            }
+        }
+    }
+}
+
+fn forest_trunk(
+    frame: &mut Frame,
+    top_x: f32,
+    top_y: isize,
+    base_x: f32,
+    base_y: isize,
+    thickness: isize,
+    color: [u8; 3],
+) {
+    if base_y <= top_y {
+        return;
+    }
+    for y in top_y..=base_y {
+        let t = (y - top_y) as f32 / (base_y - top_y).max(1) as f32;
+        let center_x = top_x + (base_x - top_x) * t;
+        let half = (thickness as f32 * (0.35 + t * 0.65)).round() as isize;
+        for dx in -half..=half {
+            let ch = if dx.abs() == half { '|' } else if (y + dx) % 6 == 0 { ':' } else { '#' };
+            put(frame, center_x as isize + dx, y, ch, mix(color, [17, 29, 22], dx.abs() as f32 * 0.06));
+        }
+    }
+}
+
+pub struct WhisperingWoods {
+    width: usize,
+    height: usize,
+    time: f32,
+    leaves: Vec<FallingLeaf>,
+}
+
+impl WhisperingWoods {
+    pub fn new(width: usize, height: usize) -> Self {
+        let mut scene = Self {
+            width: width.max(1),
+            height: height.max(1),
+            time: 0.0,
+            leaves: Vec::new(),
+        };
+        scene.seed_leaves();
+        scene
+    }
+
+    fn seed_leaves(&mut self) {
+        let mut rng = rand::rng();
+        self.leaves = (0..46)
+            .map(|_| FallingLeaf {
+                x: rng.random_range(0.0..self.width.max(1) as f32),
+                y: rng.random_range(0.0..self.height.max(1) as f32),
+                speed: rng.random_range(2.0..6.5),
+                drift: rng.random_range(-1.7..1.7),
+                phase: rng.random_range(0.0..std::f32::consts::TAU),
+                tint: rng.random_range(0..5),
+            })
+            .collect();
+    }
+}
+
+impl Animation for WhisperingWoods {
+    fn resize(&mut self, width: usize, height: usize) {
+        if self.width != width || self.height != height {
+            self.width = width.max(1);
+            self.height = height.max(1);
+            self.seed_leaves();
+        }
+    }
+
+    fn update(&mut self, delta: f32) -> Frame {
+        let dt = delta.clamp(0.0, 0.05);
+        self.time += dt;
+        let width = self.width.max(1);
+        let height = self.height.max(1);
+        let mut frame = vec![vec![None; width]; height];
+        let mut rng = rand::rng();
+
+        // Gentle late-afternoon light fades into the cool shade beneath the trees.
+        for y in 0..height {
+            let ny = y as f32 / height as f32;
+            for x in 0..width {
+                let nx = x as f32 / width as f32;
+                let sun_haze = ((1.0 - (nx - 0.58).abs() * 2.2).max(0.0)
+                    * (1.0 - (ny - 0.28).abs() * 2.8).max(0.0)) * 0.22;
+                let base = mix([13, 29, 35], [91, 126, 91], (1.0 - ny) * 0.30 + 0.12);
+                let light = mix(base, [190, 177, 119], sun_haze);
+                frame[y][x] = Some(Cell { character: ' ', color: light });
+            }
+        }
+
+        // Misty distant treeline and rolling woodland floor.
+        for x in 0..width {
+            let nx = x as f32 / width as f32;
+            let ridge = height as f32 * (0.39
+                + (nx * 11.0).sin() * 0.035
+                + (nx * 23.0).cos() * 0.018);
+            for y in ridge.max(0.0) as usize..height {
+                let texture = hash((x / 2) as i32, (y / 2) as i32) % 11;
+                let ground = mix([31, 65, 50], [17, 40, 35], (y as f32 / height as f32) * 0.72);
+                let ch = if texture == 0 && y < height * 3 / 4 { ',' } else { ' ' };
+                put(&mut frame, x as isize, y as isize, ch, ground);
+            }
+        }
+
+        // Faraway tree silhouettes build depth without crowding the river opening.
+        for index in 0..11 {
+            let x = (width as f32 * (0.04 + index as f32 * 0.092)) as isize;
+            let top = (height as f32 * (0.18 + (index as f32 * 1.7).sin().abs() * 0.10)) as isize;
+            let base = (height as f32 * 0.67) as isize;
+            let spread = (width as f32 * 0.055).max(2.0) as isize;
+            canopy_patch(&mut frame, x, top + 2, spread, (height as f32 * 0.10).max(2.0) as isize,
+                [27, 73, 55], index * 19, self.time);
+            forest_trunk(&mut frame, x as f32, top + 4, x as f32, base, 1, [47, 74, 52]);
+        }
+
+        // Large framing trees: broad crowns, thick trunks and crooked branches.
+        let foreground_trees = [
+            (width as f32 * 0.015, 0.08_f32, 0.15_f32, 5_isize),
+            (width as f32 * 0.19, 0.13, 0.115, 3),
+            (width as f32 * 0.82, 0.12, 0.12, 3),
+            (width as f32 * 0.985, 0.07, 0.16, 5),
+        ];
+        for (index, (x, top_ratio, spread_ratio, trunk_width)) in foreground_trees.into_iter().enumerate() {
+            let top = (height as f32 * top_ratio) as isize;
+            let canopy_y = (height as f32 * (top_ratio + 0.09)) as isize;
+            let spread = (width as f32 * spread_ratio).max(3.0) as isize;
+            canopy_patch(&mut frame, x as isize, canopy_y, spread, (height as f32 * 0.16).max(3.0) as isize,
+                [27, 83, 56], 101 + index as i32 * 31, self.time);
+            canopy_patch(&mut frame, x as isize - spread / 2, canopy_y + 2, spread * 2 / 3,
+                (height as f32 * 0.105).max(2.0) as isize, [42, 103, 66], 211 + index as i32 * 17, self.time);
+            forest_trunk(&mut frame, x as f32, top + 5, x as f32 + (index as f32 - 1.5) * 1.4,
+                (height as f32 * 0.95) as isize, trunk_width, [78, 70, 47]);
+
+            let branch_y = top + (height as f32 * 0.25) as isize;
+            let branch_len = (width as f32 * 0.075).max(3.0) as isize;
+            for side in [-1_isize, 1_isize] {
+                for step in 0..branch_len {
+                    let bx = x as isize + side * step;
+                    let by = branch_y - step / 3;
+                    put(&mut frame, bx, by, if side < 0 { '/' } else { '\\' }, [76, 80, 52]);
+                    if step % 3 == 0 {
+                        put(&mut frame, bx, by - 1, '~', [48, 101, 63]);
+                    }
+                }
+            }
+        }
+
+        // A few fern-like plants and mossy banks line the lower clearing.
+        for patch in 0..18 {
+            let seed = hash(patch, 3029);
+            let x = (seed as usize % width) as isize;
+            let base_y = (height as f32 * (0.76 + (seed % 18) as f32 / 100.0)) as isize;
+            for blade in 0..4 {
+                let lean = ((patch as f32 * 0.7 + blade as f32).sin() * 2.2) as isize;
+                for rise in 0..(2 + (seed % 4) as isize) {
+                    put(&mut frame, x + lean + blade - 2, base_y - rise,
+                        if rise == 0 { ',' } else { '/' }, [73, 127, 75]);
+                }
+            }
+        }
+
+        // The narrow stream meanders out of the forest and widens toward the viewer.
+        for y in (height as f32 * 0.36) as usize..height {
+            let depth = (y as f32 / height as f32 - 0.36) / 0.64;
+            let curve = (depth * 5.3 + self.time * 0.08).sin() * width as f32 * 0.075;
+            let center = width as f32 * 0.53 + curve - depth * width as f32 * 0.035;
+            let half = width as f32 * (0.012 + depth * 0.205);
+            for x in 0..width {
+                let distance = (x as f32 - center).abs();
+                if distance <= half {
+                    let across = distance / half.max(1.0);
+                    let ripple = (x as f32 * 0.32 + y as f32 * 0.14 - self.time * 1.9
+                        + (depth * 8.0).sin()).sin();
+                    let sparkle = (ripple * 0.5 + 0.5) * (1.0 - across * 0.55);
+                    let color = mix([16, 59, 66], [91, 157, 151], sparkle * 0.72);
+                    let ch = if sparkle > 0.81 && hash(x as i32, y as i32) % 3 == 0 { '=' }
+                        else if ripple > 0.78 { '~' } else { ' ' };
+                    put(&mut frame, x as isize, y as isize, ch, color);
+                } else if distance <= half + 1.2 {
+                    let bank = if (x + y) % 3 == 0 { ':' } else { '.' };
+                    put(&mut frame, x as isize, y as isize, bank, [67, 103, 70]);
+                }
+            }
+        }
+
+        // Stones catch a little light along the stream bends.
+        for rock in 0..13 {
+            let seed = hash(rock, 4211);
+            let y = (height as f32 * (0.49 + (seed % 43) as f32 / 100.0)) as isize;
+            let depth = (y as f32 / height as f32 - 0.36).clamp(0.0, 1.0);
+            let curve = (depth * 5.3 + self.time * 0.08).sin() * width as f32 * 0.075;
+            let center = width as f32 * 0.53 + curve - depth * width as f32 * 0.035;
+            let half = width as f32 * (0.012 + depth * 0.205);
+            let side = if rock % 2 == 0 { -1.0_f32 } else { 1.0 };
+            let x = (center + side * (half + 1.0 + (seed % 4) as f32)) as isize;
+            put(&mut frame, x, y, if rock % 3 == 0 { 'o' } else { 'O' }, [107, 111, 77]);
+            put(&mut frame, x + 1, y, '.', [133, 139, 99]);
+        }
+
+        // Slow leaves tumble through the light; a few tiny fireflies hover near the bank.
+        let leaf_colors = [
+            [190, 144, 76],
+            [211, 171, 91],
+            [147, 133, 76],
+            [194, 111, 66],
+            [130, 157, 88],
+        ];
+        for leaf in &mut self.leaves {
+            leaf.y += leaf.speed * dt;
+            leaf.x += (leaf.drift + (leaf.phase + self.time * 1.25).sin() * 1.7) * dt;
+            leaf.phase += dt * (0.65 + leaf.speed * 0.08);
+            if leaf.y > height as f32 + 1.0 {
+                leaf.y = -rng.random_range(0.0..(height as f32 * 0.25).max(1.0));
+                leaf.x = rng.random_range(0.0..width as f32);
+                leaf.speed = rng.random_range(2.0..6.5);
+                leaf.drift = rng.random_range(-1.7..1.7);
+                leaf.tint = rng.random_range(0..5);
+            }
+            if leaf.x < -1.0 {
+                leaf.x = width as f32;
+            } else if leaf.x > width as f32 {
+                leaf.x = 0.0;
+            }
+            let color = leaf_colors[(leaf.tint as usize) % leaf_colors.len()];
+            let glyph = if leaf.phase.sin() > 0.35 { '*' } else { ',' };
+            put(&mut frame, leaf.x as isize, leaf.y as isize, glyph, color);
+        }
+
+        for firefly in 0..9 {
+            let seed = hash(firefly, 5147);
+            let x = (seed as usize % width) as isize;
+            let base_y = (height as f32 * (0.57 + (seed % 28) as f32 / 100.0)) as isize;
+            let y = base_y + ((self.time * 0.7 + firefly as f32).sin() * 1.6) as isize;
+            if (self.time * 1.3 + firefly as f32 * 1.9).sin() > 0.28 {
+                put(&mut frame, x, y, '.', [186, 190, 118]);
+            }
         }
 
         frame

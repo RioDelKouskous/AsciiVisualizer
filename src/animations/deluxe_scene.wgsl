@@ -23,8 +23,8 @@ const LEVEL_ZERO_MAP: array<u32, 24> = array<u32, 24>(
     9503777u, 9503777u, 12450797u, 9438241u,
     8455169u, 9503777u, 9503777u, 12316605u,
     9502753u, 9438241u, 8455169u, 12549613u,
-    9503777u, 9502753u, 9438209u, 12311549u,
-    8454177u, 8388609u, 8388609u, 16777215u,
+    9503777u, 9502753u, 9306561u, 8511609u,
+    8388609u, 8388609u, 8388609u, 16777215u,
 );
 const CAMERA_POSITION: vec2<f32> = vec2<f32>(12.5, 21.5);
 const LEVEL_ZERO_HORIZON: f32 = 0.475;
@@ -297,6 +297,31 @@ fn galaxy_color(screen_x: f32, screen_y: f32, aspect: f32, time: f32, x: u32, y:
     color += vec3<f32>(1.0, 0.84, 0.60) * nucleus;
     color -= vec3<f32>(0.12, 0.095, 0.060) * dust;
 
+    // Uneven HII/star-forming knots follow all four spiral arms.
+    // These are analytic shapes, independent of the protected Atlas source.
+    for (var knot_index = 0u; knot_index < 16u; knot_index += 1u) {
+        let arm_index = knot_index % 4u;
+        let ring_index = knot_index / 4u;
+        let seed = hash2(knot_index * 53u + 11u, knot_index * 19u + 71u);
+        let jitter = (f32(seed & 65535u) / 65535.0 - 0.5) * 0.26;
+        let knot_radius = 0.25 + f32(ring_index) * 0.16;
+        let theta = log(knot_radius / 0.20)
+            + f32(arm_index) * 1.5707963 + jitter;
+        let radial = vec2<f32>(cos(theta), sin(theta));
+        let tangent = vec2<f32>(-radial.y, radial.x);
+        let center = radial * knot_radius;
+        let delta = q - center;
+        let along = dot(delta, tangent);
+        let across = dot(delta, radial);
+        let width = 0.012 + f32(ring_index) * 0.002;
+        let knot = exp(
+            -pow(along / (0.045 + knot_radius * 0.01), 2.0)
+            -pow(across / width, 2.0)
+        );
+        let texture = 0.72 + 0.28 * fbm2(q * 48.0 + vec2<f32>(f32(knot_index), -f32(knot_index) * 0.7));
+        color += vec3<f32>(0.18, 0.055, 0.24) * knot * texture;
+    }
+
     // Compact globular clusters sit in the outer halo, away from the arms.
     for (var cluster_index = 0u; cluster_index < 10u; cluster_index += 1u) {
         let seed = hash2(cluster_index * 31u + 7u, cluster_index * 97u + 13u);
@@ -313,7 +338,7 @@ fn galaxy_color(screen_x: f32, screen_y: f32, aspect: f32, time: f32, x: u32, y:
     // Stochastic star points: sparse in the halo, denser in the arms and bulge.
     let star_hash = hash2(x * 13u + 19u, y * 17u + 41u);
     let star_phase = f32((star_hash >> 9u) & 1023u) / 1023.0;
-    let star_chance = 3.0 + arms * 90.0 + dense_arms * 120.0 + bulge * 220.0 + halo * 2.0;
+    let star_chance = 8.0 + arms * 90.0 + dense_arms * 120.0 + bulge * 220.0 + halo * 2.0;
     var glyph = 0u;
     if f32(star_hash % 2048u) < star_chance {
         let twinkle = 0.965 + 0.035 * sin(time * (0.8 + star_phase * 1.8) + star_phase * 21.0);

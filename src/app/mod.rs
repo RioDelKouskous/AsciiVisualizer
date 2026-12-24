@@ -412,7 +412,7 @@ impl Visualizer {
             AnimationKind::SunkenCathedral => "sunken_cathedral",
             AnimationKind::Emberfall => "emberfall",
             AnimationKind::BiolumeGrove => "bloom",
-            AnimationKind::LiminalArchive => "dead_channel",
+            AnimationKind::LiminalArchive => "liminal_archive",
             AnimationKind::MilkyWay => "milky_way",
             AnimationKind::Ton618 => "ton618",
         };
@@ -421,11 +421,7 @@ impl Visualizer {
         let path = music_override.unwrap_or(default_path.as_str());
 
         if let Some(audio) = &mut self.audio {
-            // TON 618 has no dedicated soundtrack yet. Do not reuse the Milky
-            // Way score; fade the previous environment track into silence.
-            if matches!(kind, AnimationKind::Ton618) && music_override.is_none() {
-                audio.stop();
-            } else if let Err(error) = audio.play(path) {
+            if let Err(error) = audio.play(path) {
                 eprintln!("Could not play {path}: {error}");
                 if music_override.is_some() {
                     if let Err(fallback_error) = audio.play(&default_path) {

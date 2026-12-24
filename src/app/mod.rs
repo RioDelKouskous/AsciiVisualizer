@@ -408,20 +408,24 @@ impl Visualizer {
             AnimationKind::DeadChannel => "dead_channel",
             AnimationKind::Flood => "flood",
             AnimationKind::CarmineEye => "carmine_eye",
-            AnimationKind::Rainline => "tempest",
-            AnimationKind::SunkenCathedral => "abyss",
-            AnimationKind::Emberfall => "fallout",
+            AnimationKind::Rainline => "rainline",
+            AnimationKind::SunkenCathedral => "sunken_cathedral",
+            AnimationKind::Emberfall => "emberfall",
             AnimationKind::BiolumeGrove => "bloom",
             AnimationKind::LiminalArchive => "dead_channel",
-            AnimationKind::MilkyWay => "nebula",
-            AnimationKind::Ton618 => "nebula",
+            AnimationKind::MilkyWay => "milky_way",
+            AnimationKind::Ton618 => "ton618",
         };
 
         let default_path = format!("assets/music/{folder}/{folder}.ogg");
         let path = music_override.unwrap_or(default_path.as_str());
 
         if let Some(audio) = &mut self.audio {
-            if let Err(error) = audio.play(path) {
+            // TON 618 has no dedicated soundtrack yet. Do not reuse the Milky
+            // Way score; fade the previous environment track into silence.
+            if matches!(kind, AnimationKind::Ton618) && music_override.is_none() {
+                audio.stop();
+            } else if let Err(error) = audio.play(path) {
                 eprintln!("Could not play {path}: {error}");
                 if music_override.is_some() {
                     if let Err(fallback_error) = audio.play(&default_path) {

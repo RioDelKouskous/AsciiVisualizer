@@ -119,8 +119,6 @@ impl egui_wgpu::CallbackTrait for Ton618Callback {
         queue.write_buffer(&resources.draw_params, 0, &draw);
 
         if !resources.rays_valid {
-            let unit = (21.5 / self.frame.width.max(1) as f32)
-                .max(12.5 * self.frame.cell_aspect / self.frame.height.max(1) as f32);
             let mut trace = Vec::with_capacity(48);
             for value in [
                 self.frame.width as u32,
@@ -133,7 +131,7 @@ impl egui_wgpu::CallbackTrait for Ton618Callback {
             for value in [
                 9.0_f32.to_radians(),
                 24.0,
-                unit,
+                0.0,
                 self.frame.cell_aspect,
             ] {
                 trace.extend_from_slice(&value.to_ne_bytes());

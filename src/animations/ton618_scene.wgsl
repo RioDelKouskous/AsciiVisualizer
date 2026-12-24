@@ -160,17 +160,16 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
 
-    let maximum = max(max_tone, 0.0001);
     var target_patterns: array<vec4<f32>, 6>;
 
     // Each group contains four consecutive rays from one row of the 4x6 cell.
     for (var group = 0u; group < 6u; group += 1u) {
         let base = group * 4u;
         let values = vec4<f32>(
-            shape_luminance(intensities[base] / maximum) * maximum,
-            shape_luminance(intensities[base + 1u] / maximum) * maximum,
-            shape_luminance(intensities[base + 2u] / maximum) * maximum,
-            shape_luminance(intensities[base + 3u] / maximum) * maximum,
+            shape_luminance(intensities[base]),
+            shape_luminance(intensities[base + 1u]),
+            shape_luminance(intensities[base + 2u]),
+            shape_luminance(intensities[base + 3u]),
         );
         let dither = vec4<f32>(
             (random01(star_hash + group * 181u + 13u) - 0.5) * 0.018,

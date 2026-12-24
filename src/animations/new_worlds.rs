@@ -142,7 +142,7 @@ impl Animation for Rainline {
                         cell.character = if window_hash % 3 == 0 { '+' } else { '.' };
                         cell.color = if warm { [255, 174, 104] } else { [79, 190, 225] };
                     }
-                    if rel_y > 5 && (x + block) % 11 == 0 && rel_y % 7 == 0 {
+                    if rel_y > 5 && (x as i32 + block) % 11 == 0 && rel_y % 7 == 0 {
                         cell.character = '=';
                         cell.color = [39, 101, 133];
                     }

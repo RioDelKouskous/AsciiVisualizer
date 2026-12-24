@@ -19,7 +19,7 @@ const CAMERA_X: f32 = 12.5;
 const CAMERA_Y: f32 = 21.5;
 const LEVEL_ZERO_HORIZON: f32 = 0.475;
 const LEVEL_ZERO_FOV: f32 = 0.76;
-const LEVEL_ZERO_YAW: f32 = 0.13;
+const LEVEL_ZERO_YAW: f32 = 0.0;
 
 pub struct DeluxeScene {
     width: usize,

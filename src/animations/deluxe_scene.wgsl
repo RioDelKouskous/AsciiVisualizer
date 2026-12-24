@@ -147,48 +147,65 @@ fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, aspect: f32, ti
 
     if screen_y >= wall_top && screen_y <= wall_bottom {
         let wall_v = clamp((screen_y - wall_top) / max(wall_bottom - wall_top, 0.0001), 0.0, 1.0);
-        // Small repeating damask flowers, staggered between wallpaper rows.
-        // Fine details become readable now that Deluxe uses the eye-sized grid.
-        let wallpaper_u = hit.wall_u * 14.0;
-        let wallpaper_v = wall_v * 10.0;
-        let wallpaper_row = floor(wallpaper_v);
-        let stagger = select(0.0, 0.5, (u32(abs(wallpaper_row)) & 1u) != 0u);
-        let motif_uv = fract(vec2<f32>(wallpaper_u + stagger, wallpaper_v)) - vec2<f32>(0.5);
-        let motif_x = motif_uv.x * 0.92;
-        let motif_y = motif_uv.y;
-        let motif_radius = length(vec2<f32>(motif_x, motif_y));
-        let motif_angle = atan2(motif_y, motif_x);
-        let petal_ring = exp(-pow((motif_radius - 0.205) / 0.052, 2.0));
-        let petal_lobes = pow(0.5 + 0.5 * cos(motif_angle * 4.0), 3.0);
-        let floral_petals = petal_ring * (0.34 + 0.66 * petal_lobes);
-        let floral_center = exp(-motif_radius * motif_radius * 190.0);
-        let floral_outer = exp(-pow((motif_radius - 0.315) / 0.018, 2.0));
-        let motif = clamp(floral_petals * 0.72 + floral_center * 0.32 + floral_outer * 0.24, 0.0, 1.0);
+        // Repeating Level 0 wallpaper: connected vertical vines and alternating
+        // leaves. The motif is line-based rather than a field of circular rosettes.
+        let wallpaper_u = hit.wall_u * 8.0;
+        let wallpaper_v = wall_v * 5.4;
+        let cell_u = fract(wallpaper_u) - 0.5;
+        let cell_v = fract(wallpaper_v) - 0.5;
+
+        let vine_center = 0.085 * sin((cell_v + 0.5) * 6.2831853);
+        let vine = 1.0 - soft_edge(0.010, 0.024, abs(cell_u - vine_center));
+        let side_vine_x = 0.315 + 0.028 * cos((cell_v + 0.5) * 6.2831853);
+        let side_vine = 1.0 - soft_edge(0.008, 0.020, abs(abs(cell_u) - side_vine_x));
+
+        let leaf1_delta = vec2<f32>(cell_u - 0.17, cell_v + 0.20);
+        let leaf1_major = leaf1_delta.x * 0.7071 - leaf1_delta.y * 0.7071;
+        let leaf1_minor = leaf1_delta.x * 0.7071 + leaf1_delta.y * 0.7071;
+        let leaf1_shape = sqrt(
+            pow(leaf1_major / 0.135, 2.0) + pow(leaf1_minor / 0.052, 2.0)
+        );
+        let leaf1_edge = 1.0 - soft_edge(0.018, 0.050, abs(leaf1_shape - 0.88));
+        let leaf1_vein = (1.0 - soft_edge(0.005, 0.016, abs(leaf1_minor)))
+            * (1.0 - soft_edge(0.72, 1.02, leaf1_shape));
+
+        let leaf2_delta = vec2<f32>(cell_u + 0.17, cell_v - 0.20);
+        let leaf2_major = -leaf2_delta.x * 0.7071 + leaf2_delta.y * 0.7071;
+        let leaf2_minor = leaf2_delta.x * 0.7071 + leaf2_delta.y * 0.7071;
+        let leaf2_shape = sqrt(
+            pow(leaf2_major / 0.135, 2.0) + pow(leaf2_minor / 0.052, 2.0)
+        );
+        let leaf2_edge = 1.0 - soft_edge(0.018, 0.050, abs(leaf2_shape - 0.88));
+        let leaf2_vein = (1.0 - soft_edge(0.005, 0.016, abs(leaf2_minor)))
+            * (1.0 - soft_edge(0.72, 1.02, leaf2_shape));
 
         let paper_noise = fbm2(vec2<f32>(
             hit.wall_u * 6.0 + f32(hit.map_x) * 0.37,
             wall_v * 5.0 + f32(hit.map_y) * 0.29,
         ));
-        let paper_fibres = sin(hit.wall_u * 118.0 + sin(wall_v * 21.0) * 2.1)
-            * cos(wall_v * 86.0 - hit.wall_u * 13.0);
-        let damp_stain = pow(max(paper_noise - 0.58, 0.0), 2.0) * 0.62;
+        let paper_fibres = sin(hit.wall_u * 66.0 + sin(wall_v * 21.0) * 1.5)
+            * cos(wall_v * 48.0 - hit.wall_u * 8.0);
+        let damp_stain = pow(max(paper_noise - 0.58, 0.0), 2.0) * 0.55;
         let wallpaper_seam = 1.0 - soft_edge(0.004, 0.022, min(
             fract(hit.wall_u * 2.0),
             1.0 - fract(hit.wall_u * 2.0),
         ));
-        let grime = (grain - 0.5) * 0.020 + (paper_noise - 0.5) * 0.035;
-        let wallpaper = 0.705
-            + motif * 0.082
-            + paper_fibres * 0.012
-            + grime
-            - damp_stain * 0.095
-            - wallpaper_seam * 0.035;
+        let leaf_edges = max(leaf1_edge, leaf2_edge);
+        let leaf_veins = max(leaf1_vein, leaf2_vein);
+        let pattern_ink = clamp(
+            vine * 0.90 + side_vine * 0.42 + leaf_edges * 0.72 + leaf_veins * 0.24,
+            0.0,
+            1.0,
+        );
+        let pattern_highlight = clamp(leaf_veins * 0.78 + vine * 0.16, 0.0, 1.0);
+        let grime = (grain - 0.5) * 0.012 + (paper_noise - 0.5) * 0.022;
+        let wallpaper = 0.705 - pattern_ink * 0.105 + pattern_highlight * 0.025
+            + paper_fibres * 0.005 + grime
+            - damp_stain * 0.070 - wallpaper_seam * 0.035;
         color = vec3<f32>(wallpaper * 1.06, wallpaper * 0.91, wallpaper * 0.65);
-        glyph = select(0u, 1u, grain > 0.42 || paper_fibres > 0.34);
-        if motif > 0.54 && (hash % 3u) != 0u {
-            glyph = select(2u, 3u, motif > 0.78);
-        } else if damp_stain > 0.065 && (hash % 3u) == 0u {
-            glyph = 9u;
+        glyph = select(0u, 10u, vine > 0.42 || side_vine > 0.52 || leaf_edges > 0.30);
+        if leaf_veins > 0.64 {
+            glyph = 12u;
         }
 
         if wall_v > 0.925 {
@@ -252,23 +269,35 @@ fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, aspect: f32, ti
                     * (1.0 - soft_edge(0.25, 0.34, fixture_y)),
                 has_fixture,
             );
-            let phase = fract(time * 0.12 + 0.50);
-            let outage = 0.08 + 0.92 * min(1.0 - soft_edge(0.84, 0.90, phase), soft_edge(0.04, 0.12, phase));
-            let flicker = outage * (0.90 + 0.07 * sin(time * 17.0 + f32(tile_id & 1023u) * 0.09));
+            // Each ceiling fixture gets a stable frequency and phase from its own tile id.
+            // A short, deterministic dropout cuts the light instantly; there is no fade.
+            let frequency_roll = f32(tile_id & 1023u) / 1023.0;
+            let phase_roll = f32((tile_id >> 10u) & 65535u) / 65535.0;
+            let flicker_frequency = 0.20 + frequency_roll * 0.55;
+            let flicker_position = time * flicker_frequency + phase_roll;
+            let flicker_cycle = u32(max(floor(flicker_position), 0.0));
+            let flicker_phase = fract(flicker_position);
+            let pulse_seed = hash2(tile_id, flicker_cycle);
+            let pulse_roll = f32(pulse_seed & 65535u) / 65535.0;
+            let blink_seconds = 0.055 + f32((pulse_seed >> 16u) & 255u) / 255.0 * 0.075;
+            let hard_off = pulse_roll > 0.64 && flicker_phase < blink_seconds * flicker_frequency;
+            let flicker = select(1.0, 0.0, hard_off);
             color = vec3<f32>(0.42, 0.36, 0.25)
                 + vec3<f32>(0.075, 0.065, 0.045) * seam;
             glyph = select(1u, 0u, hash % 3u == 0u);
             if seam > 0.70 { glyph = 10u; }
             if fixture > 0.1 {
-                color += vec3<f32>(0.82, 0.70, 0.48) * fixture * flicker;
-                glyph = select(12u, 13u, fixture > 0.68);
+                if flicker > 0.5 {
+                    color += vec3<f32>(0.82, 0.70, 0.48) * fixture;
+                    glyph = select(12u, 13u, fixture > 0.68);
+                } else {
+                    glyph = 0u;
+                }
             }
             color = mix(color, vec3<f32>(0.40, 0.35, 0.22), fog * 0.34);
         }
     }
-    let blackout_phase = fract(time * 0.12 + 0.50);
-    let building_power = 0.72 + 0.28 * min(1.0 - soft_edge(0.84, 0.90, blackout_phase), soft_edge(0.04, 0.12, blackout_phase));
-    return vec4<f32>(color * building_power, f32(glyph));
+    return vec4<f32>(color, f32(glyph));
 }
 
 fn galaxy_color(screen_x: f32, screen_y: f32, aspect: f32, time: f32, x: u32, y: u32) -> vec4<f32> {

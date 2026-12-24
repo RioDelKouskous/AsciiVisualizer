@@ -173,5 +173,6 @@ pub fn tags_for(kind: AnimationKind) -> &'static [Tag] {
         AnimationKind::BiolumeGrove => &[Nature, Dreamlike, Relaxing, Mystery],
         AnimationKind::LiminalArchive => &[Dark, Eerie, Mystery, Atmospheric],
         AnimationKind::MilkyWay => &[Space, Dreamlike, Calm, SciFi],
+        AnimationKind::Ton618 => &[Space, SciFi, Intense, Mystery, Dark],
     }
 }

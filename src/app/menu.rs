@@ -2704,8 +2704,8 @@ fn deluxe_environment_card(
     };
     let feature = match kind {
         AnimationKind::CarmineEye => "POINTER GAZE  ·  MORPHING IRIS  ·  CRIMSON GLOW",
-        AnimationKind::LiminalArchive => "PERSPECTIVE DEPTH  ·  FLICKERING LIGHTS  ·  FILM GRAIN",
-        AnimationKind::MilkyWay => "3D DISK  ·  DUST LANES  ·  STELLAR CLUSTERS",
+        AnimationKind::LiminalArchive => "MOUSE LOOK  ·  LEFT PULSE  ·  RIGHT LIGHT",
+        AnimationKind::MilkyWay => "MOUSE TILT  ·  LEFT SUPERNOVA  ·  RIGHT WARP",
         _ => "",
     };
     painter.text(

@@ -461,8 +461,15 @@ impl CarmineEye {
                     (0.008 + iris_value * 0.19 + rings * 0.035).clamp(0.0, 0.25);
                 let iris_blue = (0.012 + iris_value * 0.08).clamp(0.0, 0.12);
                 let limbal = smoothstep(iris_outer - 0.045, iris_outer, radius);
-                mix_color(
+                let amber_band = smoothstep(0.180, 0.145, radius)
+                    * (1.0 - smoothstep(0.110, 0.077, radius));
+                let warm_iris = mix_color(
                     [iris_red, iris_green, iris_blue],
+                    [1.0, 0.30, 0.025],
+                    amber_band * 0.82,
+                );
+                mix_color(
+                    warm_iris,
                     [0.105, 0.002, 0.009],
                     limbal * 0.88,
                 )
@@ -687,9 +694,9 @@ impl CarmineEye {
         self.glows.push(Glow {
             x: width * 0.50,
             y: height * 0.50,
-            radius: height * 0.42,
+            radius: height * 0.24,
             color: [128, 3, 12],
-            intensity: 0.18,
+            intensity: 0.085,
         });
         // A short, brighter bloom behind the eye flashes on click. The
         // surrounding speed lines remain sharp because the bloom is drawn
@@ -699,24 +706,24 @@ impl CarmineEye {
             self.glows.push(Glow {
                 x: width * 0.50,
                 y: height * 0.50,
-                radius: height * 0.78,
+                radius: height * 0.48,
                 color: [255, 0, 28],
-                intensity: pressure_flash,
+                intensity: pressure_flash * 0.58,
             });
         }
         self.glows.push(Glow {
             x: iris_x,
             y: iris_y,
-            radius: height * 0.115,
+            radius: height * 0.080,
             color: [255, 13, 8],
-            intensity: 0.78,
+            intensity: 0.40,
         });
         self.glows.push(Glow {
             x: iris_x - height * 0.035,
             y: iris_y - height * 0.052,
-            radius: height * 0.045,
+            radius: height * 0.032,
             color: [255, 104, 49],
-            intensity: 0.38,
+            intensity: 0.22,
         });
     }
 

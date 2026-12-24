@@ -4,7 +4,7 @@ struct SceneParams {
 };
 
 struct RaySample {
-    meta: vec4<u32>,
+    flags: vec4<u32>,
     hit0: vec4<f32>,
     hit1: vec4<f32>,
 };
@@ -130,10 +130,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let ray = ray_buffer.samples[cell_index * sample_count + sample_index];
         var energy = 0.0;
 
-        if ray.meta.x > 0u {
+        if ray.flags.x > 0u {
             energy += ray.hit0.x * sample_rotating_gas(ray.hit0, params.motion.x);
         }
-        if ray.meta.x > 1u {
+        if ray.flags.x > 1u {
             energy += ray.hit1.x * sample_rotating_gas(ray.hit1, params.motion.x);
         }
 
@@ -141,8 +141,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         intensities[sample_index] = intensity;
         total_tone += intensity;
         max_tone = max(max_tone, intensity);
-        any_hit = any_hit || ray.meta.x > 0u;
-        any_escape = any_escape || ray.meta.y > 0u;
+        any_hit = any_hit || ray.flags.x > 0u;
+        any_escape = any_escape || ray.flags.y > 0u;
     }
 
     let average_tone = total_tone / max(f32(sample_count), 1.0);

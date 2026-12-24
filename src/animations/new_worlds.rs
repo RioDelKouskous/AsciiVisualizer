@@ -332,80 +332,6 @@ impl SunkenCathedral {
     }
 }
 
-fn stone_block(
-    frame: &mut Frame,
-    left: isize,
-    top: isize,
-    right: isize,
-    bottom: isize,
-    stone: [u8; 3],
-    edge: [u8; 3],
-) {
-    if frame.is_empty() || frame[0].is_empty() {
-        return;
-    }
-    let max_x = frame[0].len() as isize - 1;
-    let max_y = frame.len() as isize - 1;
-    let left = left.max(0);
-    let right = right.min(max_x);
-    let top = top.max(0);
-    let bottom = bottom.min(max_y);
-    if left > right || top > bottom {
-        return;
-    }
-
-    for y in top..=bottom {
-        for x in left..=right {
-            let border = x == left || x == right || y == top || y == bottom;
-            let course = (y - top) % 4 == 0;
-            let joint = (x - left) % 7 == 0;
-            let variation = hash((x / 3) as i32, (y / 2) as i32) % 7;
-            let character = if border {
-                if y == top { '_' } else { '|' }
-            } else if course {
-                '-'
-            } else if joint {
-                ':'
-            } else if variation == 0 {
-                '+'
-            } else {
-                '#'
-            };
-            let color = if border {
-                edge
-            } else if course {
-                mix(stone, [83, 160, 169], 0.23)
-            } else {
-                mix(stone, [2, 20, 34], variation as f32 * 0.035)
-            };
-            put(frame, x, y, character, color);
-        }
-    }
-}
-
-fn stone_spire(frame: &mut Frame, center_x: isize, peak_y: isize, base_y: isize, half_width: isize) {
-    if base_y <= peak_y || half_width <= 0 {
-        return;
-    }
-    for y in peak_y..=base_y {
-        let progress = (y - peak_y) as f32 / (base_y - peak_y).max(1) as f32;
-        let half = (progress * half_width as f32).round() as isize;
-        for dx in -half..=half {
-            let edge = dx.abs() == half;
-            let character = if edge {
-                if dx < 0 { '/' } else { '\\' }
-            } else if (dx + y) % 4 == 0 {
-                '-'
-            } else {
-                '#'
-            };
-            let color = if edge { [60, 153, 169] } else { [18, 83, 105] };
-            put(frame, center_x + dx, y, character, color);
-        }
-    }
-}
-
-
 fn ruin_wall(
     frame: &mut Frame,
     left: isize,
@@ -616,7 +542,7 @@ impl Animation for SunkenCathedral {
         ];
         for (index, (px, top)) in pillars.into_iter().enumerate() {
             let x = px as isize;
-            let top_y = (top * height as f32) as isize;
+            let top_y = top as isize;
             let bottom = floor_y - 1;
             let half = if index == 0 || index == 3 { 2 } else { 1 };
             for y in top_y..bottom {

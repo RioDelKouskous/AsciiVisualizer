@@ -19,16 +19,17 @@ struct RayHit {
 };
 
 const LEVEL_ZERO_MAP: array<u32, 24> = array<u32, 24>(
-    16777215u, 8390657u, 8390657u, 8390657u,
-    8915009u, 8912961u, 8404545u, 8389185u,
-    8847937u, 8454657u, 8454777u, 8389129u,
-    9404425u, 8421385u, 8421497u, 8421377u,
-    8390529u, 8388737u, 8388737u, 8618113u,
-    8421377u, 8388609u, 8388609u, 16777215u,
+    16777215u, 8388609u, 8388609u, 8455201u,
+    9503777u, 9503777u, 12450797u, 9438241u,
+    8455169u, 9503777u, 9503777u, 12316605u,
+    9502753u, 9438241u, 8455169u, 12549613u,
+    9503777u, 9502753u, 9438209u, 12311549u,
+    8454177u, 8388609u, 8388609u, 16777215u,
 );
 const CAMERA_POSITION: vec2<f32> = vec2<f32>(12.5, 21.5);
 const LEVEL_ZERO_HORIZON: f32 = 0.475;
 const LEVEL_ZERO_FOV: f32 = 0.76;
+const LEVEL_ZERO_YAW: f32 = 0.13;
 
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var<storage, read_write> output_buffer: OutputBuffer;
@@ -133,11 +134,11 @@ fn pack_cell(glyph: u32, color: vec3<f32>) -> u32 {
 }
 
 fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, time: f32, hash: u32) -> vec4<f32> {
-    let ray_angle = screen_x * LEVEL_ZERO_FOV;
+    let ray_angle = screen_x * LEVEL_ZERO_FOV + LEVEL_ZERO_YAW;
     let ray = vec2<f32>(sin(ray_angle), -cos(ray_angle));
     let hit = trace_level_zero(ray);
     let perpendicular = max(hit.distance * cos(ray_angle), 0.05);
-    let wall_half = 0.52 / perpendicular;
+    let wall_half = 0.94 / perpendicular;
     let wall_top = -wall_half;
     let wall_bottom = wall_half;
     let grain = f32(hash & 1023u) / 1023.0;
@@ -146,11 +147,11 @@ fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, time: f32, hash
 
     if screen_y >= wall_top && screen_y <= wall_bottom {
         let wall_v = clamp((screen_y - wall_top) / max(wall_bottom - wall_top, 0.0001), 0.0, 1.0);
-        let pattern_a = abs(fract(hit.wall_u * 8.0 + wall_v * 1.65) - 0.5);
-        let pattern_b = abs(fract(hit.wall_u * 8.0 - wall_v * 1.65) - 0.5);
-        let motif = 1.0 - soft_edge(0.055, 0.13, min(pattern_a, pattern_b));
-        let pinstripe = sin(hit.wall_u * 38.0 + wall_v * 23.0)
-            * cos(wall_v * 31.0 - hit.wall_u * 7.0);
+        let pattern_a = abs(fract(hit.wall_u * 14.0 + wall_v * 3.1) - 0.5);
+        let pattern_b = abs(fract(hit.wall_u * 14.0 - wall_v * 3.1) - 0.5);
+        let motif = 1.0 - soft_edge(0.045, 0.105, min(pattern_a, pattern_b));
+        let pinstripe = sin(hit.wall_u * 56.0 + wall_v * 37.0)
+            * cos(wall_v * 49.0 - hit.wall_u * 9.0);
         let grime = (grain - 0.5) * 0.028;
         let wallpaper = 0.60 + motif * 0.075 + pinstripe * 0.012 + grime;
         color = vec3<f32>(wallpaper * 1.02, wallpaper * 0.91, wallpaper * 0.66);
@@ -180,9 +181,9 @@ fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, time: f32, hash
         let fog = soft_edge(9.0, 19.0, perpendicular) * 0.40;
         color = mix(color, vec3<f32>(0.41, 0.36, 0.23), fog);
     } else {
-        let plane_distance = min(0.52 / max(abs(screen_y), 0.015), 28.0);
+        let plane_distance = min(0.94 / max(abs(screen_y), 0.015), 28.0);
         let world = CAMERA_POSITION + ray * plane_distance;
-        let tile = fract(world / vec2<f32>(3.2, 2.4));
+        let tile = fract(world / vec2<f32>(2.4, 1.8));
         let fog = soft_edge(10.0, 26.0, plane_distance);
 
         if uv.y > LEVEL_ZERO_HORIZON {
@@ -201,8 +202,8 @@ fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, time: f32, hash
             color = mix(color, vec3<f32>(0.40, 0.35, 0.22), fog * 0.34);
         } else {
             let tile_id = hash2(
-                u32(abs(floor(world.x / 3.2))),
-                u32(abs(floor(world.y / 2.4))),
+                u32(abs(floor(world.x / 2.4))),
+                u32(abs(floor(world.y / 1.8))),
             );
             let seam = max(
                 1.0 - soft_edge(0.012, 0.052, min(tile.x, 1.0 - tile.x)),
@@ -248,46 +249,51 @@ fn galaxy_color(screen_x: f32, screen_y: f32, aspect: f32, time: f32, x: u32, y:
     // Four logarithmic arms with variable width and small secondary branches.
     let phase = 4.0 * angle - log(safe_radius / 0.20) * 4.0;
     let wrapped = wrap_angle(phase);
+    let arm_wave = max(0.5 + 0.5 * cos(phase), 0.0);
+    let arm_broad = pow(arm_wave, 1.55);
+    let arm_spine = pow(arm_wave, 6.0);
     let arm_distance = abs(wrapped) * radius * 0.25;
-    let arm_width = 0.018 + radius * 0.034;
+    let arm_width = 0.034 + radius * 0.060;
     let arm_ridge = exp(-pow(arm_distance / arm_width, 2.0));
-    let disk_edge = 1.0 - soft_edge(0.94, 1.22, radius);
-    let disk_profile = exp(-radius * 1.75) * disk_edge;
-    let inner_arm = soft_edge(0.055, 0.20, radius);
-    let arms = arm_ridge * disk_profile * inner_arm;
+    let disk_edge = 1.0 - soft_edge(0.97, 1.30, radius);
+    let disk_profile = exp(-radius * 1.28) * disk_edge;
+    let inner_arm = soft_edge(0.04, 0.16, radius);
+    let arms = arm_broad * disk_profile * inner_arm;
+    let dense_arms = max(arm_spine, arm_ridge * 0.62) * disk_profile * inner_arm;
 
     // A short, angled galactic bar sits inside the old-star bulge.
     let bar_x = q.x * 0.94 + q.y * 0.34;
     let bar_y = -q.x * 0.34 + q.y * 0.94;
-    let bar = exp(-pow(bar_y / 0.055, 2.0))
-        * exp(-pow(abs(bar_x) / 0.38, 4.0))
+    let bar = exp(-pow(bar_y / 0.060, 2.0))
+        * exp(-pow(abs(bar_x) / 0.42, 4.0))
         * soft_edge(0.025, 0.10, radius);
-    let bulge = exp(-pow(radius / 0.205, 2.0));
-    let nucleus = exp(-radius * 24.0);
-    let halo = exp(-radius * 2.1) * (1.0 - soft_edge(0.85, 1.42, radius));
+    let bulge = exp(-pow(radius / 0.29, 2.0));
+    let nucleus = exp(-radius * 17.0);
+    let halo = exp(-radius * 1.6) * (1.0 - soft_edge(0.94, 1.50, radius));
 
     // Multi-scale gas texture and bright, irregular star-forming knots.
     let turbulent = fbm2(q * 18.0 + vec2<f32>(2.1, -7.4));
     let fine_turbulence = fbm2(q * 42.0 + vec2<f32>(-8.8, 13.2));
-    let gas_ridge = pow(max(fine_turbulence - 0.44, 0.0), 2.0) * arms;
-    let star_forming = soft_edge(0.58, 0.82, turbulent) * arms;
-    let spur_noise = soft_edge(0.56, 0.82, fine_turbulence) * arms * 0.24;
+    let gas_ridge = pow(max(fine_turbulence - 0.40, 0.0), 2.0) * dense_arms;
+    let star_forming = soft_edge(0.52, 0.77, turbulent) * arms;
+    let spur_noise = soft_edge(0.54, 0.80, fine_turbulence) * arms * 0.30;
 
     // A narrow dust lane runs along the inner edge of each arm.
     let dust_phase = wrap_angle(phase + 0.78);
     let dust_distance = abs(dust_phase) * radius * 0.25;
-    let dust = exp(-pow(dust_distance / (arm_width * 0.44), 2.0))
+    let dust = exp(-pow(dust_distance / (arm_width * 0.36), 2.0))
         * disk_profile
         * soft_edge(0.12, 0.28, radius);
 
     var color = vec3<f32>(0.002, 0.003, 0.014);
     color += vec3<f32>(0.025, 0.032, 0.11) * halo;
-    color += vec3<f32>(0.11, 0.075, 0.24) * arms;
-    color += vec3<f32>(0.12, 0.10, 0.30) * gas_ridge;
-    color += vec3<f32>(0.10, 0.19, 0.43) * spur_noise;
-    color += vec3<f32>(0.25, 0.055, 0.17) * star_forming;
-    color += vec3<f32>(0.34, 0.17, 0.065) * bar;
-    color += vec3<f32>(0.64, 0.38, 0.17) * bulge;
+    color += vec3<f32>(0.12, 0.075, 0.25) * arms;
+    color += vec3<f32>(0.12, 0.10, 0.31) * dense_arms;
+    color += vec3<f32>(0.14, 0.18, 0.45) * gas_ridge;
+    color += vec3<f32>(0.14, 0.22, 0.54) * spur_noise;
+    color += vec3<f32>(0.32, 0.06, 0.20) * star_forming;
+    color += vec3<f32>(0.38, 0.19, 0.07) * bar;
+    color += vec3<f32>(0.68, 0.41, 0.18) * bulge;
     color += vec3<f32>(1.0, 0.84, 0.60) * nucleus;
     color -= vec3<f32>(0.12, 0.095, 0.060) * dust;
 
@@ -307,7 +313,7 @@ fn galaxy_color(screen_x: f32, screen_y: f32, aspect: f32, time: f32, x: u32, y:
     // Stochastic star points: sparse in the halo, denser in the arms and bulge.
     let star_hash = hash2(x * 13u + 19u, y * 17u + 41u);
     let star_phase = f32((star_hash >> 9u) & 1023u) / 1023.0;
-    let star_chance = 5.0 + arms * 118.0 + bulge * 145.0 + halo * 2.5;
+    let star_chance = 3.0 + arms * 90.0 + dense_arms * 120.0 + bulge * 220.0 + halo * 2.0;
     var glyph = 0u;
     if f32(star_hash % 2048u) < star_chance {
         let twinkle = 0.965 + 0.035 * sin(time * (0.8 + star_phase * 1.8) + star_phase * 21.0);

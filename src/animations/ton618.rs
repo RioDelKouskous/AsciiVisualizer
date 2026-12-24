@@ -1,10 +1,6 @@
 use crate::engine::{Animation, Cell, Frame};
 
 #[cfg(not(target_os = "android"))]
-#[path = "ton618_font.rs"]
-mod font;
-
-#[cfg(not(target_os = "android"))]
 #[path = "ton618_gpu.rs"]
 mod gpu;
 #[cfg(not(target_os = "android"))]

@@ -492,7 +492,6 @@ impl Animation for BiolumeGrove {
             let x = (width as f32 * (tree as f32 / 8.0)).round() as isize;
             let sway = (self.time * 0.22 + tree as f32).sin() * 1.2;
             let trunk_x = x + sway as isize;
-            let base = height as isize - 1;
             let top = (height as f32 * (0.12 + (hash(tree, 9) % 100) as f32 / 1000.0)) as isize;
             for y in top..height as isize {
                 let thick = if tree % 3 == 0 { 1 } else { 0 };

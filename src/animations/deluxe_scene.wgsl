@@ -318,8 +318,8 @@ fn galaxy_color(screen_x: f32, screen_y: f32, aspect: f32, time: f32, x: u32, y:
         let outer_blue = vec3<f32>(0.105, 0.205, 0.47);
         let violet_gas = vec3<f32>(0.29, 0.105, 0.39);
         let rose_emission = vec3<f32>(0.58, 0.19, 0.39);
-        let cloud_tint = mix(outer_blue, violet_gas, broad_noise * 0.72);
-        let cloud_tint = mix(cloud_tint, rose_emission, fine_wisps * 0.62);
+        let blue_violet_tint = mix(outer_blue, violet_gas, broad_noise * 0.72);
+        let cloud_tint = mix(blue_violet_tint, rose_emission, fine_wisps * 0.62);
         let hot_region = pow(max(fine_noise - 0.72, 0.0), 2.1)
             * arm_core * disk_density * vertical_density;
         let emission = cloud_tint * (0.62 + broad_cloud * 0.54)

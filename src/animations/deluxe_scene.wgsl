@@ -234,144 +234,118 @@ fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, time: f32, hash
 }
 
 fn galaxy_color(screen_x: f32, screen_y: f32, aspect: f32, time: f32, x: u32, y: u32) -> vec4<f32> {
-    // A broad, inclined barred spiral. The viewport aspect is included in the
-    // coordinate system so the galaxy keeps its proper proportions on 16:10,
-    // 16:9 and ultrawide displays.
-    let plane = vec2<f32>(screen_x * aspect / 1.48, screen_y / 0.88);
-    let rotation = time * 0.004;
+    // The disk nearly fills the viewport while keeping its proportions on
+    // widescreen and 16:10 displays.
+    let plane = vec2<f32>(screen_x * aspect / 1.58, screen_y / 1.08);
+    let rotation = time * 0.003;
     let cs = cos(rotation);
     let sn = sin(rotation);
     let q = vec2<f32>(plane.x * cs - plane.y * sn, plane.x * sn + plane.y * cs);
     let radius = length(q);
-    let safe_radius = max(radius, 0.018);
+    let safe_radius = max(radius, 0.016);
     let angle = atan2(q.y, q.x);
 
-    // Four logarithmic arms with variable width and small secondary branches.
-    let phase = 4.0 * angle - log(safe_radius / 0.20) * 4.0;
-    let wrapped = wrap_angle(phase);
-    let arm_wave = max(0.5 + 0.5 * cos(phase), 0.0);
-    let arm_broad = pow(arm_wave, 1.55);
-    let arm_spine = pow(arm_wave, 6.0);
-    let arm_distance = abs(wrapped) * radius * 0.25;
-    let arm_width = 0.034 + radius * 0.060;
-    let arm_ridge = exp(-pow(arm_distance / arm_width, 2.0));
-    let disk_edge = 1.0 - soft_edge(0.97, 1.30, radius);
-    let disk_profile = exp(-radius * 1.28) * disk_edge;
-    let inner_arm = soft_edge(0.04, 0.16, radius);
-    let arms = arm_broad * disk_profile * inner_arm;
-    let dense_arms = max(arm_spine, arm_ridge * 0.62) * disk_profile * inner_arm;
+    // Four tighter logarithmic arms. The old phase only made a few broad,
+    // evenly spaced ribbons; this pitch gives the arms several graceful turns.
+    let spiral_phase = 4.0 * angle - log(safe_radius / 0.18) * 13.2;
+    let wrapped_phase = wrap_angle(spiral_phase);
+    let arm_distance = abs(wrapped_phase) * radius * 0.25;
+    let arm_width = 0.022 + radius * 0.030;
+    let arm_body = exp(-pow(arm_distance / (arm_width * 2.35), 2.0));
+    let arm_filament = exp(-pow(arm_distance / (arm_width * 0.62), 2.0));
+    let disk_edge = 1.0 - soft_edge(1.02, 1.36, radius);
+    let disk_profile = exp(-radius * 1.08) * disk_edge;
+    let inner_fade = soft_edge(0.045, 0.15, radius);
+    let arm_mass = arm_body * disk_profile * inner_fade;
+    let arm_spine = arm_filament * disk_profile * inner_fade;
 
-    // A short, angled galactic bar sits inside the old-star bulge.
+    // Irregular secondary branches break the grand-design arms into natural
+    // wisps rather than four perfect neon lines.
+    let broad_noise = fbm2(q * 3.8 + vec2<f32>(4.2, -1.8));
+    let cloud_noise = fbm2(q * 11.0 + vec2<f32>(-7.3, 9.1));
+    let fine_noise = fbm2(q * 28.0 + vec2<f32>(13.6, 2.7));
+    let grain = lattice_noise(q * 86.0 + vec2<f32>(-21.0, 15.0));
+    let branch_phase = spiral_phase + 0.92 + (broad_noise - 0.5) * 0.82 + (fine_noise - 0.5) * 0.32;
+    let branch_distance = abs(wrap_angle(branch_phase)) * radius * 0.25;
+    let branches = exp(-pow(branch_distance / (arm_width * 1.05), 2.0))
+        * disk_profile * inner_fade * 0.34;
+    let cloud_modulation = 0.48 + broad_noise * 0.78 + fine_noise * 0.28;
+    let star_forming = soft_edge(0.53, 0.78, cloud_noise) * arm_mass;
+    let bright_filaments = soft_edge(0.58, 0.84, fine_noise) * arm_spine;
+    let clustered_gas = soft_edge(0.74, 0.94, cloud_noise) * arm_mass * (0.35 + grain * 0.65);
+
+    // Dark dust lanes sit just inside the bright arms and cut through the bar.
+    let dust_phase = wrap_angle(spiral_phase + 0.34 + (broad_noise - 0.5) * 0.20);
+    let dust_distance = abs(dust_phase) * radius * 0.25;
+    let dust = exp(-pow(dust_distance / (arm_width * 0.38), 2.0))
+        * disk_profile * soft_edge(0.11, 0.27, radius)
+        * (0.58 + fine_noise * 0.55);
+
     let bar_x = q.x * 0.94 + q.y * 0.34;
     let bar_y = -q.x * 0.34 + q.y * 0.94;
-    let bar = exp(-pow(bar_y / 0.060, 2.0))
-        * exp(-pow(abs(bar_x) / 0.42, 4.0))
-        * soft_edge(0.025, 0.10, radius);
-    let bulge = exp(-pow(radius / 0.29, 2.0));
-    let nucleus = exp(-radius * 17.0);
-    let halo = exp(-radius * 1.6) * (1.0 - soft_edge(0.94, 1.50, radius));
+    let bar = exp(-pow(bar_y / 0.070, 2.0))
+        * exp(-pow(abs(bar_x) / 0.48, 4.0))
+        * soft_edge(0.02, 0.10, radius);
+    let bulge = exp(-pow(radius / 0.32, 2.0));
+    let nucleus = exp(-radius * 25.0);
+    let halo = exp(-radius * 1.42) * (1.0 - soft_edge(0.96, 1.40, radius));
 
-    // Multi-scale gas texture and bright, irregular star-forming knots.
-    let turbulent = fbm2(q * 18.0 + vec2<f32>(2.1, -7.4));
-    let fine_turbulence = fbm2(q * 42.0 + vec2<f32>(-8.8, 13.2));
-    let gas_ridge = pow(max(fine_turbulence - 0.40, 0.0), 2.0) * dense_arms;
-    let star_forming = soft_edge(0.52, 0.77, turbulent) * arms;
-    let spur_noise = soft_edge(0.54, 0.80, fine_turbulence) * arms * 0.30;
+    // Warm old stars in the core, blue-white stellar arms, pink H-alpha knots,
+    // and restrained violet gas between the arms.
+    var color = vec3<f32>(0.0008, 0.0012, 0.0040);
+    color += vec3<f32>(0.020, 0.030, 0.082) * halo;
+    color += vec3<f32>(0.105, 0.165, 0.355) * arm_mass * cloud_modulation;
+    color += vec3<f32>(0.185, 0.285, 0.525) * arm_spine;
+    color += vec3<f32>(0.070, 0.115, 0.270) * branches;
+    color += vec3<f32>(0.235, 0.075, 0.205) * star_forming;
+    color += vec3<f32>(0.185, 0.105, 0.315) * bright_filaments;
+    color += vec3<f32>(0.155, 0.060, 0.205) * clustered_gas;
+    color += vec3<f32>(0.390, 0.235, 0.115) * bar;
+    color += vec3<f32>(0.780, 0.600, 0.365) * bulge;
+    color += vec3<f32>(1.32, 1.12, 0.86) * nucleus;
+    color -= vec3<f32>(0.145, 0.092, 0.058) * dust;
 
-    // A narrow dust lane runs along the inner edge of each arm.
-    let dust_phase = wrap_angle(phase + 0.78);
-    let dust_distance = abs(dust_phase) * radius * 0.25;
-    let dust = exp(-pow(dust_distance / (arm_width * 0.36), 2.0))
-        * disk_profile
-        * soft_edge(0.12, 0.28, radius);
-
-    var color = vec3<f32>(0.002, 0.003, 0.014);
-    color += vec3<f32>(0.025, 0.032, 0.11) * halo;
-    color += vec3<f32>(0.12, 0.075, 0.25) * arms;
-    color += vec3<f32>(0.12, 0.10, 0.31) * dense_arms;
-    color += vec3<f32>(0.14, 0.18, 0.45) * gas_ridge;
-    color += vec3<f32>(0.14, 0.22, 0.54) * spur_noise;
-    color += vec3<f32>(0.32, 0.06, 0.20) * star_forming;
-    color += vec3<f32>(0.38, 0.19, 0.07) * bar;
-    color += vec3<f32>(0.68, 0.41, 0.18) * bulge;
-    color += vec3<f32>(1.0, 0.84, 0.60) * nucleus;
-    color -= vec3<f32>(0.12, 0.095, 0.060) * dust;
-
-    // Uneven HII/star-forming knots follow all four spiral arms.
-    // These are analytic shapes, independent of the protected Atlas source.
-    for (var knot_index = 0u; knot_index < 16u; knot_index += 1u) {
-        let arm_index = knot_index % 4u;
-        let ring_index = knot_index / 4u;
-        let seed = hash2(knot_index * 53u + 11u, knot_index * 19u + 71u);
-        let jitter = (f32(seed & 65535u) / 65535.0 - 0.5) * 0.26;
-        let knot_radius = 0.25 + f32(ring_index) * 0.16;
-        let theta = log(knot_radius / 0.20)
-            + f32(arm_index) * 1.5707963 + jitter;
-        let radial = vec2<f32>(cos(theta), sin(theta));
-        let tangent = vec2<f32>(-radial.y, radial.x);
-        let center = radial * knot_radius;
-        let delta = q - center;
-        let along = dot(delta, tangent);
-        let across = dot(delta, radial);
-        let width = 0.012 + f32(ring_index) * 0.002;
-        let knot = exp(
-            -pow(along / (0.045 + knot_radius * 0.01), 2.0)
-            -pow(across / width, 2.0)
-        );
-        let knot_noise = 0.72 + 0.28 * fine_turbulence;
-        color += vec3<f32>(0.18, 0.055, 0.24) * knot * knot_noise;
-    }
-
-    // Compact globular clusters sit in the outer halo, away from the arms.
-    for (var cluster_index = 0u; cluster_index < 10u; cluster_index += 1u) {
-        let seed = hash2(cluster_index * 31u + 7u, cluster_index * 97u + 13u);
-        let phase_seed = f32((seed >> 8u) & 65535u) / 65535.0;
-        let radius_seed = f32((seed >> 20u) & 1023u) / 1023.0;
-        let cluster_angle = phase_seed * 6.2831853;
-        let cluster_radius = 0.80 + radius_seed * 0.38;
-        let center = vec2<f32>(cos(cluster_angle), sin(cluster_angle) * 0.72) * cluster_radius;
-        let d2 = dot(q - center, q - center);
-        let cluster = exp(-d2 * 180.0) * (0.018 + radius_seed * 0.018);
-        color += vec3<f32>(1.0, 0.82, 0.58) * cluster;
-    }
-
-    // Stochastic star points: sparse in the halo, denser in the arms and bulge.
+    // Stars are seeded per character cell so the field stays crisp and stable.
     let star_hash = hash2(x * 13u + 19u, y * 17u + 41u);
+    let star_roll = f32(star_hash & 65535u) / 65535.0;
     let star_phase = f32((star_hash >> 9u) & 1023u) / 1023.0;
-    let star_chance = 8.0 + arms * 90.0 + dense_arms * 120.0 + bulge * 220.0 + halo * 2.0;
+    let star_density = 0.0018 + arm_mass * 0.018 + arm_spine * 0.014 + bulge * 0.018 + halo * 0.0012;
     var glyph = 0u;
-    if f32(star_hash % 2048u) < star_chance {
-        let twinkle = 0.965 + 0.035 * sin(time * (0.8 + star_phase * 1.8) + star_phase * 21.0);
+    if star_roll < star_density {
+        let twinkle = 0.94 + 0.06 * sin(time * (0.7 + star_phase * 1.7) + star_phase * 23.0);
         let temperature = f32((star_hash >> 21u) & 255u) / 255.0;
-        let brightness = (0.22 + star_phase * 0.76) * twinkle;
-        color += mix(
-            vec3<f32>(0.60, 0.69, 0.86),
-            vec3<f32>(1.0, 0.89, 0.72),
+        let star_brightness = (0.34 + star_phase * 0.66) * twinkle;
+        let stellar_tint = mix(
+            vec3<f32>(0.64, 0.76, 1.0),
+            vec3<f32>(1.0, 0.84, 0.66),
             temperature,
-        ) * brightness;
-        glyph = select(1u, select(13u, 18u, brightness > 0.82), brightness > 0.56);
+        );
+        color += stellar_tint * star_brightness * 0.82;
+        glyph = select(13u, select(18u, 19u, star_brightness > 0.94), star_brightness > 0.72);
     }
 
+    // Lift faint structure without flattening the bright center into a white blob.
     color = max(color, vec3<f32>(0.0));
-    // A gentle lift keeps the faint arms visible without washing out the core.
-    color = pow(color, vec3<f32>(0.86));
+    color = pow(color, vec3<f32>(0.84));
+    color = color / (vec3<f32>(1.0) + color * 0.22);
     let brightness = max(max(color.r, color.g), color.b);
-    if glyph == 0u && brightness > 0.86 {
-        glyph = 19u;
-    } else if glyph == 0u && brightness > 0.60 {
-        glyph = 18u;
-    } else if glyph == 0u && brightness > 0.33 {
-        glyph = 13u;
-    } else if glyph == 0u && brightness > 0.14 {
-        glyph = 3u;
-    } else if glyph == 0u && arms > 0.12 {
-        glyph = 1u;
-    } else if glyph == 0u && halo > 0.12 && star_hash % 13u == 0u {
-        glyph = 1u;
+    if glyph == 0u {
+        if brightness > 0.90 {
+            glyph = 19u;
+        } else if brightness > 0.70 {
+            glyph = 18u;
+        } else if brightness > 0.49 {
+            glyph = 17u;
+        } else if brightness > 0.31 {
+            glyph = 14u;
+        } else if brightness > 0.16 {
+            glyph = 3u;
+        } else if arm_mass > 0.055 || halo > 0.18 {
+            glyph = 1u;
+        }
     }
     return vec4<f32>(color, f32(glyph));
 }
-
 @compute @workgroup_size(8, 8, 1)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let width = params.size.x;

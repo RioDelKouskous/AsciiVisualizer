@@ -2,6 +2,8 @@ pub mod borderless;
 pub mod discord_rpc;
 pub mod end_sequence;
 pub mod game_2048;
+#[cfg(target_os = "windows")]
+pub mod haircut_video;
 pub mod hack_archive;
 pub mod menu;
 pub mod nexus_os;
@@ -87,6 +89,9 @@ pub struct Visualizer {
     transition_active: bool,
 
     audio: Option<crate::audio::AudioEngine>,
+
+    #[cfg(target_os = "windows")]
+    haircut_video: Option<haircut_video::HaircutVideo>,
 
     #[cfg(target_os = "windows")]
     update_check_receiver: std::sync::mpsc::Receiver<Result<Option<crate::updater::UpdateInfo>, String>>,
@@ -193,6 +198,8 @@ impl Visualizer {
                     None
                 }
             },
+            #[cfg(target_os = "windows")]
+            haircut_video: None,
             #[cfg(target_os = "windows")]
             update_check_receiver,
             #[cfg(target_os = "windows")]
@@ -366,6 +373,17 @@ impl Visualizer {
     }
 
     fn launch(&mut self, kind: AnimationKind) {
+        #[cfg(target_os = "windows")]
+        {
+            // Roll exactly once per Fairy Fountain launch. The clip is started
+            // lazily after the entry transition so none of its runtime is lost.
+            self.haircut_video = if kind == AnimationKind::FairyFountain {
+                haircut_video::HaircutVideo::roll()
+            } else {
+                None
+            };
+        }
+
         let animation = kind.create();
         let music_override = animation.music_path_override();
         self.animation = Some(animation);
@@ -801,6 +819,10 @@ impl eframe::App for Visualizer {
                     self.update_discord_presence();
                     if destination == Screen::Menu {
                         self.animation = None;
+                        #[cfg(target_os = "windows")]
+                        {
+                            self.haircut_video = None;
+                        }
                         if let Some(audio) = &mut self.audio {
                             audio.stop();
                             audio.stop_2048_music();
@@ -963,6 +985,17 @@ impl eframe::App for Visualizer {
                             self.carmine_eye_gpu_enabled,
                             _frame.wgpu_render_state(),
                         );
+                        #[cfg(target_os = "windows")]
+                        {
+                            // Start the video only after the environment has
+                            // fully entered, and draw it above the live scene.
+                            let finished = !self.transition_active
+                                && self.haircut_video.as_mut()
+                                    .is_some_and(|video| video.show(ui, ctx));
+                            if finished {
+                                self.haircut_video = None;
+                            }
+                        }
                         #[cfg(target_os = "android")]
                         player::show(
                             ui,

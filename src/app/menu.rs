@@ -2856,7 +2856,6 @@ fn paint_ton618_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
 
 fn paint_fairy_fountain_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
     let sky = egui::Color32::from_rgb(70, 145, 207);
-    let horizon = egui::Color32::from_rgb(159, 202, 202);
     let grass = egui::Color32::from_rgb(83, 143, 79);
     painter.rect_filled(rect, 9.0, sky);
     painter.rect_filled(
@@ -2912,7 +2911,18 @@ fn paint_fairy_fountain_preview(painter: &egui::Painter, rect: egui::Rect, time:
     let base_y = rect.top() + rect.height() * 0.77;
     let gold = egui::Color32::from_rgb(238, 189, 92);
     let pink = egui::Color32::from_rgb(220, 121, 152);
-    // A few oversized petals around the pool.
+    // A few oversized petals around the pool, drawn as compact vector ellipses.
+    let ellipse_points = |center: egui::Pos2, radius: egui::Vec2| {
+        (0..20)
+            .map(|step| {
+                let angle = step as f32 * std::f32::consts::TAU / 20.0;
+                egui::pos2(
+                    center.x + angle.cos() * radius.x,
+                    center.y + angle.sin() * radius.y,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
     for (dx, dy, rx, ry) in [
         (0.0_f32, -0.16_f32, 0.075_f32, 0.23_f32),
         (-0.12, -0.10, 0.11, 0.17),
@@ -2921,14 +2931,9 @@ fn paint_fairy_fountain_preview(painter: &egui::Painter, rect: egui::Rect, time:
         (0.20, -0.02, 0.10, 0.12),
     ] {
         let center = egui::pos2(cx + dx * rect.width(), base_y + dy * rect.height());
-        painter.add(egui::Shape::ellipse_filled(
-            center,
-            egui::vec2(rx * rect.width(), ry * rect.height()),
+        painter.add(egui::Shape::convex_polygon(
+            ellipse_points(center, egui::vec2(rx * rect.width(), ry * rect.height())),
             pink,
-        ));
-        painter.add(egui::Shape::ellipse_stroke(
-            center,
-            egui::vec2(rx * rect.width(), ry * rect.height()),
             egui::Stroke::new(0.8_f32, egui::Color32::from_rgb(247, 185, 194)),
         ));
     }
@@ -3009,7 +3014,6 @@ fn paint_fairy_fountain_preview(painter: &egui::Painter, rect: egui::Rect, time:
             egui::Stroke::new(0.8_f32, egui::Color32::from_rgb(255, 233, 178)),
         ));
     }
-    let _ = horizon;
 }
 
 fn paint_liminal_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {

@@ -667,7 +667,7 @@ fn build_glyph_assets() -> (Vec<u8>, Vec<f32>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{build_glyph_assets, ATLAS_HEIGHT, ATLAS_WIDTH, GLYPH_COUNT};
+    use super::{build_glyph_assets, ATLAS_HEIGHT, ATLAS_WIDTH, GLYPH_COUNT, SAMPLE_COUNT};
 
     #[test]
     fn ton618_builds_full_printable_ascii_atlas_and_signatures() {

@@ -603,7 +603,7 @@ fn build_glyph_patterns() -> Vec<f32> {
             let center_x = fx * 8.0;
             let center_y = fy * 8.0;
             let mut coverage = 0.0;
-            let mut count = 0.0;
+            let mut count: f32 = 0.0;
             for y in 0..8 {
                 for x in 0..8 {
                     let dx = x as f32 + 0.5 - center_x;

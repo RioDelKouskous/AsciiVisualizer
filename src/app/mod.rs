@@ -414,6 +414,7 @@ impl Visualizer {
             AnimationKind::BiolumeGrove => "bloom",
             AnimationKind::LiminalArchive => "dead_channel",
             AnimationKind::MilkyWay => "nebula",
+            AnimationKind::Ton618 => "nebula",
         };
 
         let default_path = format!("assets/music/{folder}/{folder}.ogg");

@@ -39,14 +39,14 @@ pub struct DeluxeScene {
 }
 
 impl DeluxeScene {
-    /// Scene 0 is Level 0; scene 1 is the Milky Way.
+    /// Scene 0 is Level 0; scene 1 is the Milky Way; scene 2 is TON 618.
     pub fn new(scene: u32) -> Self {
         Self {
             width: 80,
             height: 40,
             cell_aspect: 0.66,
             time: 0.0,
-            scene: scene.min(1),
+            scene: scene.min(2),
             flashlight_on: false,
             flashlight_aim: [0.0, 0.0],
             galaxy_paused: false,
@@ -65,10 +65,10 @@ impl DeluxeScene {
 
     fn fallback_frame(&self) -> Frame {
         let mut frame = vec![vec![None; self.width.max(1)]; self.height.max(1)];
-        if self.scene == 0 {
-            self.fallback_level_zero(&mut frame);
-        } else {
-            self.fallback_galaxy(&mut frame);
+        match self.scene {
+            0 => self.fallback_level_zero(&mut frame),
+            1 => self.fallback_galaxy(&mut frame),
+            _ => self.fallback_ton618(&mut frame),
         }
         frame
     }
@@ -574,6 +574,155 @@ impl DeluxeScene {
             }
         }
     }
+    fn fallback_ton618(&self, frame: &mut Frame) {
+        let height = frame.len();
+        let width = frame.first().map_or(0, Vec::len);
+        let aspect = (width as f32 * self.cell_aspect) / height.max(1) as f32;
+
+        for y in 0..height {
+            let screen_y = ((y as f32 + 0.5) / height.max(1) as f32 - 0.5) * 2.0;
+            for x in 0..width {
+                let screen_x = ((x as f32 + 0.5) / width.max(1) as f32 - 0.5) * 2.0;
+                let px = screen_x * aspect.clamp(0.70, 2.20) * 0.66;
+                let py = screen_y * 0.82;
+                let radius = (px * px + py * py).sqrt();
+                let angle = py.atan2(px);
+                let flow_time = self.time * 0.055;
+
+                let broad_noise = Self::fbm(
+                    px * 9.0 + flow_time * 0.7,
+                    py * 17.0 - flow_time * 0.22,
+                );
+                let fine_noise = Self::value_noise(
+                    px * 31.0 - flow_time * 1.8,
+                    py * 49.0 + flow_time * 0.5,
+                );
+
+                let star_hash = Self::hash(x.wrapping_mul(19).wrapping_add(73), y.wrapping_mul(31).wrapping_add(151));
+                let star_roll = (star_hash & 65_535) as f32 / 65_535.0;
+                let star_tone = ((star_hash >> 20) & 255) as f32 / 255.0;
+                let mut color = [0.0007_f32, 0.0010, 0.0024];
+                if star_roll < 0.0038 {
+                    let star_brightness = 0.20 + star_tone * 0.42;
+                    let cool = [0.34_f32, 0.48, 0.72];
+                    let warm = [0.82_f32, 0.76, 0.66];
+                    for channel in 0..3 {
+                        color[channel] += (cool[channel]
+                            + (warm[channel] - cool[channel]) * star_tone)
+                            * star_brightness;
+                    }
+                }
+
+                // The equatorial flow is thin, turbulent and slightly warped.
+                let disk_warp = 0.008 * (px * 5.2 + flow_time * 1.4).sin()
+                    + 0.004 * (px * 13.0 - flow_time * 0.8).sin();
+                let disk_delta = py - disk_warp;
+                let disk_width = 0.010 + 0.008 * Self::smooth(0.25, 1.12, px.abs());
+                let disk_edge = Self::smooth(0.19, 0.29, px.abs())
+                    * (1.0 - Self::smooth(1.02, 1.30, px.abs()));
+                let disk_band = (-(disk_delta / disk_width).powi(2)).exp() * disk_edge;
+
+                let spiral_phase = angle * 8.0
+                    - (radius.max(0.22) / 0.28).ln() * 3.6
+                    + flow_time * 2.0;
+                let filament = 0.76
+                    + 0.24 * (0.5 + 0.5 * (spiral_phase + (broad_noise - 0.5) * 1.4).sin())
+                    + (fine_noise - 0.5) * 0.18;
+                let inner_heat = 1.0 - Self::smooth(0.30, 1.04, px.abs());
+                let approaching_side = Self::smooth(-0.15, 0.92, px);
+                let outer_disk = [0.74_f32, 0.19, 0.035];
+                let hot_disk = [1.0_f32, 0.78, 0.48];
+                let blue_disk = [0.62_f32, 0.80, 1.0];
+                let mut disk_color = [0.0_f32; 3];
+                for channel in 0..3 {
+                    disk_color[channel] = outer_disk[channel]
+                        + (hot_disk[channel] - outer_disk[channel]) * inner_heat * 0.78;
+                    disk_color[channel] += (blue_disk[channel] - disk_color[channel])
+                        * approaching_side * inner_heat * 0.30;
+                    color[channel] += disk_color[channel] * disk_band * filament.max(0.0) * 1.55;
+                }
+
+                // The far side of the disk is bent above and below the shadow.
+                let lens_radius = 0.302 + 0.004 * (flow_time * 0.35 + angle * 2.0).sin();
+                let arc_y = (lens_radius * lens_radius - px * px).max(0.0).sqrt();
+                let arc_valid = 1.0 - Self::smooth(lens_radius * 0.92, lens_radius * 1.045, px.abs());
+                let arc_distance = (py.abs() - arc_y).abs();
+                let lensed_arc = (-(arc_distance / 0.015).powi(2)).exp() * arc_valid;
+                let arc_texture = 0.84 + broad_noise * 0.20 + fine_noise * 0.08;
+                let arc_hotspot = (-((px - 0.18) / 0.19).powi(2)).exp();
+                let arc_mix = (0.50 + arc_hotspot * 0.42 + approaching_side * 0.15)
+                    .clamp(0.0, 1.0);
+                let arc_cool = [0.76_f32, 0.31, 0.10];
+                let arc_hot = [1.0_f32, 0.88, 0.69];
+                for channel in 0..3 {
+                    let arc_color = arc_cool[channel]
+                        + (arc_hot[channel] - arc_cool[channel]) * arc_mix;
+                    color[channel] += arc_color * lensed_arc * arc_texture * 1.05;
+                }
+
+                // Photon ring, inner echo and a restrained gravitational halo.
+                let photon_ring = (-((radius - 0.251) / 0.0048).powi(2)).exp();
+                let inner_ring = (-((radius - 0.266) / 0.010).powi(2)).exp();
+                let outer_halo = (-((radius - 0.333) / 0.080).powi(2)).exp();
+                color[0] += photon_ring * 1.45 + inner_ring * 0.36 + outer_halo * 0.11 * 0.34;
+                color[1] += photon_ring * 0.87 + inner_ring * 0.49 + outer_halo * 0.11 * 0.22;
+                color[2] += photon_ring * 0.68 + inner_ring * 0.23 + outer_halo * 0.11 * 0.16;
+
+                // Nothing behind the event-horizon shadow is allowed through.
+                let shadow_edge = Self::smooth(0.225, 0.247, radius);
+                for component in &mut color {
+                    let lifted = component.max(0.0) * shadow_edge;
+                    let compressed = lifted.powf(0.88);
+                    *component = compressed / (1.0 + compressed * 0.24);
+                }
+
+                let brightness = color[0].max(color[1]).max(color[2]);
+                let mut character = if brightness > 0.91 {
+                    '@'
+                } else if brightness > 0.76 {
+                    '#'
+                } else if brightness > 0.59 {
+                    '%'
+                } else if brightness > 0.43 {
+                    'x'
+                } else if brightness > 0.28 {
+                    '*'
+                } else if brightness > 0.14 {
+                    ':'
+                } else if brightness > 0.070 && star_roll < 0.0038 {
+                    '.'
+                } else {
+                    ' '
+                };
+
+                if photon_ring > 0.40 {
+                    character = '*';
+                } else if disk_band > 0.24 {
+                    character = if brightness > 0.83 {
+                        '@'
+                    } else if disk_band > 0.62 {
+                        '='
+                    } else {
+                        '-'
+                    };
+                } else if lensed_arc > 0.36 {
+                    character = if lensed_arc > 0.78 { '#' } else { '*' };
+                }
+
+                if character != ' ' {
+                    frame[y][x] = Some(Cell {
+                        character,
+                        color: [
+                            (color[0] * 255.0).clamp(0.0, 255.0) as u8,
+                            (color[1] * 255.0).clamp(0.0, 255.0) as u8,
+                            (color[2] * 255.0).clamp(0.0, 255.0) as u8,
+                        ],
+                    });
+                }
+            }
+        }
+    }
+
 }
 
 impl Animation for DeluxeScene {
@@ -584,6 +733,10 @@ impl Animation for DeluxeScene {
 
     fn set_cell_aspect(&mut self, aspect: f32) {
         self.cell_aspect = aspect.clamp(0.25, 2.5);
+    }
+
+    fn cell_size_scale(&self) -> f32 {
+        if self.scene == 2 { 0.72 } else { 1.0 }
     }
 
     fn discard_catch_up_updates(&self) -> bool {
@@ -668,7 +821,7 @@ impl Animation for DeluxeScene {
                     (ny - LEVEL_ZERO_HORIZON) * 2.0,
                 ];
             }
-        } else if input.primary_pressed {
+        } else if self.scene == 1 && input.primary_pressed {
             // The galaxy has exactly one interaction: pause or resume its slow
             // in-plane rotation. No pointer steering or secondary effects.
             self.galaxy_paused = !self.galaxy_paused;

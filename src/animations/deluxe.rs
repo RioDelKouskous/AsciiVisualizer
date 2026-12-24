@@ -729,28 +729,38 @@ impl DeluxeScene {
                     if pool_d < 1.0 {
                         glyph = if texture_hash & 1 == 0 { 9 } else { 11 };
                     } else if v < ridge && v < 0.55 {
-                        if roll < 72 {
-                            glyph = match texture_hash % 3 {
+                        glyph = if roll < 72 {
+                            match texture_hash % 3 {
                                 0 => 1,
                                 1 => 2,
                                 _ => 3,
-                            };
-                        }
+                            }
+                        } else {
+                            1
+                        };
                     } else if v < 0.565 {
-                        if roll < 76 {
-                            glyph = if texture_hash & 1 == 0 { 3 } else { 7 };
-                        }
+                        glyph = if roll < 76 {
+                            if texture_hash & 1 == 0 { 3 } else { 7 }
+                        } else {
+                            3
+                        };
                     } else if v < 0.685 {
-                        if roll < 82 {
-                            glyph = match texture_hash % 4 {
+                        glyph = if roll < 82 {
+                            match texture_hash % 4 {
                                 0 => 6,
                                 1 => 7,
                                 2 => 8,
                                 _ => 5,
-                            };
-                        }
-                    } else if roll < 62 {
-                        glyph = if texture_hash & 1 == 0 { 2 } else { 10 };
+                            }
+                        } else {
+                            1
+                        };
+                    } else {
+                        glyph = if roll < 62 {
+                            if texture_hash & 1 == 0 { 2 } else { 10 }
+                        } else {
+                            2
+                        };
                     }
                 }
 

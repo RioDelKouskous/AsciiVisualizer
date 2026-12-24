@@ -3,6 +3,7 @@ use eframe::egui_wgpu::{self, wgpu};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const SAMPLE_COUNT: u32 = 24;
+const RAY_SAMPLE_STRIDE_BYTES: usize = 48;
 const MAX_TRACE_STEPS: u32 = 600;
 const ATLAS_COLUMNS: u32 = 10;
 const ATLAS_ROWS: u32 = 10;
@@ -326,7 +327,7 @@ impl Ton618Resources {
         });
         let trace_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("NEXUS TON 618 precomputed ray samples"),
-            size: 4,
+            size: (SAMPLE_COUNT as usize * RAY_SAMPLE_STRIDE_BYTES) as u64,
             usage: wgpu::BufferUsages::STORAGE,
             mapped_at_creation: false,
         });
@@ -502,8 +503,8 @@ impl Ton618Resources {
         let cells = width.saturating_mul(height).max(1);
         let ray_bytes = cells
             .saturating_mul(SAMPLE_COUNT as usize)
-            .saturating_mul(48)
-            .max(4);
+            .saturating_mul(RAY_SAMPLE_STRIDE_BYTES)
+            .max(RAY_SAMPLE_STRIDE_BYTES);
         let output_bytes = cells.saturating_mul(4).max(4);
 
         self.trace_buffer = device.create_buffer(&wgpu::BufferDescriptor {

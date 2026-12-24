@@ -488,9 +488,22 @@ impl DeluxeScene {
                         color[2] += 0.020;
                     }
                     let ground_hash = Self::hash(x * 13 + 19, y * 17 + 41);
-                    if ground_hash % 47 == 0 && v > 0.62 {
-                        color = [0.44, 0.64, 0.34];
-                        glyph = if ground_hash % 3 == 0 { 6 } else { 1 };
+                    // Repeated blades break up the meadow into visible grass instead of
+                    // leaving the whole field as a flat colour wash.
+                    if v > 0.59 && ground_hash % 9 == 0 {
+                        let blade = ground_hash % 4;
+                        color = match blade {
+                            0 => [0.37, 0.70, 0.31],
+                            1 => [0.43, 0.73, 0.34],
+                            2 => [0.29, 0.61, 0.27],
+                            _ => [0.48, 0.75, 0.36],
+                        };
+                        glyph = match blade {
+                            0 => 6,
+                            1 => 7,
+                            2 => 8,
+                            _ => 5,
+                        };
                     }
                 }
 
@@ -708,6 +721,12 @@ impl DeluxeScene {
                     glyph = 12;
                 }
 
+                // Daylight scenes must not leave the unmarked sky and meadow transparent.
+                // '#' keeps the CPU fallback textured while the GPU uses a solid fill glyph.
+                if glyph == 0 {
+                    glyph = 18;
+                }
+
                 let vignette = (1.0
                     - (screen_x * screen_x + screen_y * screen_y) * 0.025)
                     .clamp(0.88, 1.0);
@@ -915,7 +934,8 @@ impl Animation for DeluxeScene {
     }
 
     fn cell_size_scale(&self) -> f32 {
-        1.0
+        // Match TON 618's finer showcase grid without changing Level 0 or the galaxy.
+        if self.scene == 2 { 0.72 } else { 1.0 }
     }
 
     fn discard_catch_up_updates(&self) -> bool {

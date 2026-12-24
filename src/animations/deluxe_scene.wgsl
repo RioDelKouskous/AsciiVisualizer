@@ -524,13 +524,32 @@ fn fairy_fountain_color(
         let ground_noise = fbm2(vec2<f32>(u * 10.0, v * 15.0 + time * 0.012));
         let distance = clamp((v - 0.535) / 0.465, 0.0, 1.0);
         let grass_light = (ground_noise - 0.5) * 0.13;
-        color = vec3<f32>(0.24, 0.48, 0.25)
-            + vec3<f32>(0.09, 0.14, 0.04) * distance
-            + vec3<f32>(grass_light, grass_light, grass_light * 0.52);
+        color = vec3<f32>(0.19, 0.50, 0.20)
+            + vec3<f32>(0.09, 0.16, 0.05) * distance
+            + vec3<f32>(grass_light, grass_light, grass_light * 0.42);
         let hill_line = 0.545 + sin(u * 9.0) * 0.012 + cos(u * 19.0 + 1.0) * 0.005;
         if v < hill_line + 0.045 {
             color += vec3<f32>(0.025, 0.055, 0.020);
         }
+
+        // Visible grass blades at several angles, with brighter tips catching the sun.
+        if v > 0.59 && pixel_hash % 9u == 0u {
+            let blade = pixel_hash % 4u;
+            if blade == 0u {
+                color = vec3<f32>(0.37, 0.70, 0.31);
+                glyph = 6u;
+            } else if blade == 1u {
+                color = vec3<f32>(0.43, 0.73, 0.34);
+                glyph = 7u;
+            } else if blade == 2u {
+                color = vec3<f32>(0.29, 0.61, 0.27);
+                glyph = 8u;
+            } else {
+                color = vec3<f32>(0.48, 0.75, 0.36);
+                glyph = 5u;
+            }
+        }
+
         if pixel_hash % 47u == 0u && v > 0.62 {
             color = vec3<f32>(0.44, 0.64, 0.34);
             glyph = select(1u, 6u, pixel_hash % 3u == 0u);
@@ -727,6 +746,12 @@ fn fairy_fountain_color(
     } else if emblem_edge < 0.0045 {
         color = vec3<f32>(0.97, 0.79, 0.43);
         glyph = 12u;
+    }
+
+    // The daylight scene has a continuous background; glyph zero would be discarded
+    // by the ASCII draw pass and turn the sky, grass, rocks and water black.
+    if glyph == 0u {
+        glyph = 20u;
     }
 
     let vignette = clamp(1.0 - dot(vec2<f32>(screen_x, screen_y), vec2<f32>(screen_x, screen_y)) * 0.025, 0.88, 1.0);

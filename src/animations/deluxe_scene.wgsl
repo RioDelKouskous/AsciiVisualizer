@@ -399,10 +399,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             let broad = exp(-aim_distance * 18.0) * 0.34;
             let hot = exp(-aim_distance * 86.0) * 0.82;
             let beam = clamp(broad + hot, 0.0, 1.0);
-            result.rgb += vec3<f32>(0.53, 0.43, 0.25) * beam;
-            result.rgb = min(result.rgb, vec3<f32>(1.0));
+            let lit_rgb = min(result.rgb + vec3<f32>(0.53, 0.43, 0.25) * beam, vec3<f32>(1.0));
+            result = vec4<f32>(lit_rgb, result.a);
             if beam > 0.54 {
-                result.a = select(12.0, 19.0, beam > 0.88);
+                result = vec4<f32>(result.rgb, select(12.0, 19.0, beam > 0.88));
             }
         }
 
@@ -411,7 +411,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             0.72,
             1.0,
         );
-        result.rgb *= vignette;
+        result = vec4<f32>(result.rgb * vignette, result.a);
     } else {
         result = galaxy_color(
             screen_x,
@@ -426,7 +426,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             0.80,
             1.0,
         );
-        result.rgb *= vignette;
+        result = vec4<f32>(result.rgb * vignette, result.a);
     }
 
     output_buffer.cells[id.y * width + id.x] = pack_cell(u32(result.a), result.rgb);

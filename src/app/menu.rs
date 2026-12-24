@@ -2559,7 +2559,7 @@ fn show_environment_plus_page(ui: &mut egui::Ui, time: f32) -> (bool, Option<Ani
     );
     ui.add_space(5.0);
     ui.label(
-        egui::RichText::new("THREE SIGNATURE EXPERIENCES  ·  GPU-ACCELERATED DETAIL  ·  NO PAYWALL")
+        egui::RichText::new("FOUR SIGNATURE EXPERIENCES  ·  GPU-ACCELERATED DETAIL  ·  NO PAYWALL")
             .size(8.0)
             .color(egui::Color32::from_rgb(171, 137, 91)),
     );
@@ -2571,6 +2571,7 @@ fn show_environment_plus_page(ui: &mut egui::Ui, time: f32) -> (bool, Option<Ani
         AnimationKind::CarmineEye,
         AnimationKind::LiminalArchive,
         AnimationKind::MilkyWay,
+        AnimationKind::Ton618,
     ];
     let available = ui.available_width();
     let columns = if available >= 900.0 {
@@ -2685,6 +2686,7 @@ fn deluxe_environment_card(
         AnimationKind::CarmineEye => paint_carmine_preview(painter, preview_rect, time),
         AnimationKind::LiminalArchive => paint_liminal_preview(painter, preview_rect, time),
         AnimationKind::MilkyWay => paint_milky_way_preview(painter, preview_rect, time),
+        AnimationKind::Ton618 => paint_ton618_preview(painter, preview_rect, time),
         _ => {}
     }
 
@@ -2695,18 +2697,21 @@ fn deluxe_environment_card(
     let index_label = match index {
         0 => "01 / SIGNATURE",
         1 => "02 / LIMINAL HORROR",
-        _ => "03 / DEEP SPACE",
+        2 => "03 / DEEP SPACE",
+        _ => "04 / QUASAR",
     };
     let description = match kind {
         AnimationKind::CarmineEye => "A LIVING EYE THAT TRACKS YOUR GAZE.",
         AnimationKind::LiminalArchive => "LEVEL 0: AN EMPTY, ENDLESS MAZE OF YELLOW OFFICE ROOMS.",
         AnimationKind::MilkyWay => "A DETAILED BARRED SPIRAL WITH DUST LANES AND STAR-FORMING ARMS.",
+        AnimationKind::Ton618 => "AN ULTRAMASSIVE QUASAR WITH A WARPED, LUMINOUS ACCRETION DISK.",
         _ => "",
     };
     let feature = match kind {
         AnimationKind::CarmineEye => "POINTER GAZE  ·  MORPHING IRIS  ·  CRIMSON GLOW",
         AnimationKind::LiminalArchive => "HOLD LEFT CLICK  ·  MOVE CURSOR TO AIM FLASHLIGHT",
         AnimationKind::MilkyWay => "LEFT CLICK  ·  PAUSE / RESUME SLOW ROTATION",
+        AnimationKind::Ton618 => "PHOTON RING  ·  GRAVITATIONAL LENSING  ·  RELATIVISTIC DISK",
         _ => "",
     };
     painter.text(
@@ -2750,6 +2755,98 @@ fn deluxe_environment_card(
         ui.ctx().request_repaint();
     }
     if response.clicked() { Some(kind) } else { None }
+}
+
+
+fn paint_ton618_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
+    painter.rect_filled(rect, 5.0, egui::Color32::from_rgb(4, 6, 13));
+    let center = rect.center();
+    let hole = rect.height() * 0.165;
+    let horizontal = hole * 1.72;
+    let vertical = hole * 1.28;
+    let drift = (time * 0.18).sin() * 0.8;
+
+    // Sparse stars behind the lens.
+    for i in 0..34 {
+        let n = i as f32;
+        let x = rect.left() + (n * 37.7 + 11.0).rem_euclid(rect.width());
+        let y = rect.top() + (n * 61.3 + 7.0).rem_euclid(rect.height());
+        let radius = if i % 9 == 0 { 1.2 } else { 0.55 };
+        let alpha = if i % 7 == 0 { 150 } else { 75 };
+        painter.circle_filled(
+            egui::pos2(x, y),
+            radius,
+            egui::Color32::from_rgba_unmultiplied(157, 184, 225, alpha),
+        );
+    }
+
+    // Broad, dim lens halo.
+    for band in 0..3 {
+        let rx = horizontal * (1.14 + band as f32 * 0.11);
+        let ry = vertical * (1.16 + band as f32 * 0.12);
+        let mut points = Vec::with_capacity(65);
+        for step in 0..=64 {
+            let angle = step as f32 / 64.0 * std::f32::consts::TAU;
+            points.push(egui::pos2(
+                center.x + angle.cos() * rx,
+                center.y + angle.sin() * ry,
+            ));
+        }
+        let color = match band {
+            0 => egui::Color32::from_rgba_unmultiplied(255, 174, 105, 46),
+            1 => egui::Color32::from_rgba_unmultiplied(197, 149, 117, 31),
+            _ => egui::Color32::from_rgba_unmultiplied(124, 151, 196, 22),
+        };
+        painter.add(egui::Shape::line(points, egui::Stroke::new(2.0, color)));
+    }
+
+    // The thin equatorial stream extends past the shadow on both sides.
+    for band in 0..5 {
+        let y_offset = (band as f32 - 2.0) * 2.0 + drift * (band as f32 * 0.15);
+        let alpha = (22.0 + (2 - (band as i32 - 2).abs()) as f32 * 14.0) as u8;
+        painter.line_segment(
+            [
+                egui::pos2(rect.left() + 7.0, center.y + y_offset),
+                egui::pos2(rect.right() - 7.0, center.y + y_offset),
+            ],
+            egui::Stroke::new(
+                if band == 2 { 2.3 } else { 1.0 },
+                egui::Color32::from_rgba_unmultiplied(255, 171, 106, alpha),
+            ),
+        );
+    }
+
+    // Far-side disk light, lensed into an upper and lower arc.
+    for side in [-1.0_f32, 1.0_f32] {
+        let mut points = Vec::with_capacity(49);
+        for step in 0..=48 {
+            let t = step as f32 / 48.0;
+            let x = (t * 2.0 - 1.0) * horizontal * 0.98;
+            let y = (1.0 - (x / horizontal).powi(2)).max(0.0).sqrt()
+                * vertical * 1.20 * side;
+            points.push(egui::pos2(center.x + x, center.y + y));
+        }
+        painter.add(egui::Shape::line(
+            points,
+            egui::Stroke::new(
+                2.0,
+                egui::Color32::from_rgba_unmultiplied(255, 208, 164, 170),
+            ),
+        ));
+    }
+
+    // Dark event horizon and its thin photon ring sit above the disk.
+    painter.circle_filled(center, hole * 1.04, egui::Color32::from_rgb(0, 0, 2));
+    painter.circle_stroke(
+        center,
+        hole * 1.07,
+        egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(255, 226, 190, 185)),
+    );
+    painter.circle_stroke(
+        center,
+        hole * 1.15,
+        egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(225, 160, 114, 75)),
+    );
 }
 
 fn paint_liminal_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
@@ -3502,6 +3599,7 @@ fn environment_key(kind: AnimationKind) -> &'static str {
         AnimationKind::BiolumeGrove => "biolume_grove",
         AnimationKind::LiminalArchive => "liminal_archive",
         AnimationKind::MilkyWay => "milky_way",
+        AnimationKind::Ton618 => "ton618",
     }
 }
 
@@ -3544,6 +3642,7 @@ fn palette_for(kind: AnimationKind) -> CardPalette {
         AnimationKind::BiolumeGrove => CardPalette { start: [7, 37, 37], middle: [36, 144, 117], end: [192, 160, 255] },
         AnimationKind::LiminalArchive => CardPalette { start: [36, 32, 18], middle: [132, 108, 57], end: [255, 224, 142] },
         AnimationKind::MilkyWay => CardPalette { start: [13, 18, 60], middle: [103, 76, 182], end: [170, 223, 255] },
+        AnimationKind::Ton618 => CardPalette { start: [8, 10, 23], middle: [156, 80, 46], end: [255, 224, 172] },
     }
 }
 
@@ -4181,6 +4280,15 @@ fn paint_environment_icon(
                 let a = time * 0.1 + i as f32 * std::f32::consts::TAU / 5.0;
                 icon_dot(painter, center, a.cos() * 12.0, a.sin() * 5.0, 0.8, scale, accent);
             }
+        }
+        AnimationKind::Ton618 => {
+            // Event horizon, photon ring and an edge-on quasar disk.
+            icon_circle(painter, center, 0.0, 0.0, 8.0, scale, thin);
+            icon_circle(painter, center, 0.0, 0.0, 6.6, scale, bold);
+            icon_polyline(painter, center, &[(-14.0, 0.0), (-9.0, -0.5), (-4.0, 0.0), (0.0, 0.0), (4.0, 0.0), (9.0, 0.5), (14.0, 0.0)], scale, bold);
+            icon_polyline(painter, center, &[(-8.0, -4.0), (-5.0, -9.0), (0.0, -11.0), (5.0, -9.0), (8.0, -4.0)], scale, stroke);
+            icon_polyline(painter, center, &[(-8.0, 4.0), (-5.0, 9.0), (0.0, 11.0), (5.0, 9.0), (8.0, 4.0)], scale, stroke);
+            icon_dot(painter, center, 0.0, 0.0, 5.2, scale, egui::Color32::from_rgb(5, 6, 12));
         }
         AnimationKind::CarmineEye => {
             // Fine almond outline, radial iris and a dark central pupil.

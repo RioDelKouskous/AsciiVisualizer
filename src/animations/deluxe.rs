@@ -189,8 +189,6 @@ impl DeluxeScene {
                 let wall_half = 0.94 / perpendicular;
                 let wall_top = -wall_half;
                 let wall_bottom = wall_half;
-                let hash = Self::hash(x, y);
-                let grain = (hash & 1023) as f32 / 1023.0;
                 let mut color: [f32; 3];
                 let mut character;
 

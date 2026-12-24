@@ -392,7 +392,7 @@ fn reef_branch(
         let branch_color = mix(color, [112, 208, 190], rise as f32 / height.max(1) as f32 * 0.22);
         put(frame, x, y, if rise % 3 == 0 { 'Y' } else { '|' }, branch_color);
         if rise > height / 5 && rise % 3 == 1 {
-            let reach = (spread * (rise as f32 / height as f32 * 0.9)).round() as isize;
+            let reach = (spread as f32 * (rise as f32 / height as f32 * 0.9)).round() as isize;
             for side in [-1_isize, 1_isize] {
                 for step in 1..=reach.max(1) {
                     let branch_x = x + side * step;
@@ -544,7 +544,7 @@ impl Animation for SunkenCathedral {
             let x = px as isize;
             let top_y = top as isize;
             let bottom = floor_y - 1;
-            let half = if index == 0 || index == 3 { 2 } else { 1 };
+            let half: isize = if index == 0 || index == 3 { 2 } else { 1 };
             for y in top_y..bottom {
                 let weather = hash(x as i32, y as i32) % 7;
                 for dx in -half..=half {

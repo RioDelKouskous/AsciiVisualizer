@@ -133,7 +133,7 @@ fn pack_cell(glyph: u32, color: vec3<f32>) -> u32 {
         | ((rgb.b & 255u) << 21u);
 }
 
-fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, time: f32, hash: u32) -> vec4<f32> {
+fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, aspect: f32, time: f32, hash: u32) -> vec4<f32> {
     let ray_angle = screen_x * LEVEL_ZERO_FOV + LEVEL_ZERO_YAW;
     let ray = vec2<f32>(sin(ray_angle), -cos(ray_angle));
     let hit = trace_level_zero(ray);
@@ -147,15 +147,49 @@ fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, time: f32, hash
 
     if screen_y >= wall_top && screen_y <= wall_bottom {
         let wall_v = clamp((screen_y - wall_top) / max(wall_bottom - wall_top, 0.0001), 0.0, 1.0);
-        let pattern_a = abs(fract(hit.wall_u * 8.0 + wall_v * 1.8) - 0.5);
-        let pattern_b = abs(fract(hit.wall_u * 8.0 - wall_v * 1.8) - 0.5);
-        let motif = 1.0 - soft_edge(0.045, 0.105, min(pattern_a, pattern_b));
-        let pinstripe = sin(hit.wall_u * 56.0 + wall_v * 37.0)
-            * cos(wall_v * 49.0 - hit.wall_u * 9.0);
-        let grime = (grain - 0.5) * 0.028;
-        let wallpaper = 0.72 + motif * 0.10 + pinstripe * 0.020 + grime;
-        color = vec3<f32>(wallpaper * 1.04, wallpaper * 0.89, wallpaper * 0.62);
-        glyph = select(select(0u, 1u, grain > 0.14), 3u, motif > 0.88 && (hash % 3u) == 0u);
+        // Small repeating damask flowers, staggered between wallpaper rows.
+        // Fine details become readable now that Deluxe uses the eye-sized grid.
+        let wallpaper_u = hit.wall_u * 14.0;
+        let wallpaper_v = wall_v * 10.0;
+        let wallpaper_row = floor(wallpaper_v);
+        let stagger = select(0.0, 0.5, (u32(abs(wallpaper_row)) & 1u) != 0u);
+        let motif_uv = fract(vec2<f32>(wallpaper_u + stagger, wallpaper_v)) - vec2<f32>(0.5);
+        let motif_x = motif_uv.x * 0.92;
+        let motif_y = motif_uv.y;
+        let motif_radius = length(vec2<f32>(motif_x, motif_y));
+        let motif_angle = atan2(motif_y, motif_x);
+        let petal_ring = exp(-pow((motif_radius - 0.205) / 0.052, 2.0));
+        let petal_lobes = pow(0.5 + 0.5 * cos(motif_angle * 4.0), 3.0);
+        let floral_petals = petal_ring * (0.34 + 0.66 * petal_lobes);
+        let floral_center = exp(-motif_radius * motif_radius * 190.0);
+        let floral_outer = exp(-pow((motif_radius - 0.315) / 0.018, 2.0));
+        let motif = clamp(floral_petals * 0.72 + floral_center * 0.32 + floral_outer * 0.24, 0.0, 1.0);
+
+        let paper_noise = fbm2(vec2<f32>(
+            hit.wall_u * 6.0 + f32(hit.map_x) * 0.37,
+            wall_v * 5.0 + f32(hit.map_y) * 0.29,
+        ));
+        let paper_fibres = sin(hit.wall_u * 118.0 + sin(wall_v * 21.0) * 2.1)
+            * cos(wall_v * 86.0 - hit.wall_u * 13.0);
+        let damp_stain = pow(max(paper_noise - 0.58, 0.0), 2.0) * 0.62;
+        let wallpaper_seam = 1.0 - soft_edge(0.004, 0.022, min(
+            fract(hit.wall_u * 2.0),
+            1.0 - fract(hit.wall_u * 2.0),
+        ));
+        let grime = (grain - 0.5) * 0.020 + (paper_noise - 0.5) * 0.035;
+        let wallpaper = 0.705
+            + motif * 0.082
+            + paper_fibres * 0.012
+            + grime
+            - damp_stain * 0.095
+            - wallpaper_seam * 0.035;
+        color = vec3<f32>(wallpaper * 1.06, wallpaper * 0.91, wallpaper * 0.65);
+        glyph = select(0u, 1u, grain > 0.42 || paper_fibres > 0.34);
+        if motif > 0.54 && (hash % 3u) != 0u {
+            glyph = select(2u, 3u, motif > 0.78);
+        } else if damp_stain > 0.065 && (hash % 3u) == 0u {
+            glyph = 9u;
+        }
 
         if wall_v > 0.925 {
             color = vec3<f32>(0.34, 0.27, 0.16);
@@ -406,16 +440,21 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
     if params.size.z == 0u {
         let level_y = (uv.y - LEVEL_ZERO_HORIZON) * 2.0;
-        result = level_zero_color(uv, screen_x, level_y, params.motion.x, hash);
+        result = level_zero_color(uv, screen_x, level_y, max(params.motion.y, 0.35), params.motion.x, hash);
 
         // A held click creates a warm central hotspot and a softer halo around
         // the cursor aim. Releasing the button removes the torch immediately.
         if params.flags.z != 0u && params.flags.x != 0u {
-            let aim_delta = vec2<f32>((screen_x - params.pointer.x) * 0.72, (level_y - params.pointer.y) * 1.15);
-            let aim_distance = dot(aim_delta, aim_delta);
-            let broad = exp(-aim_distance * 7.0) * 0.40;
-            let hot = exp(-aim_distance * 34.0) * 0.88;
-            let beam = clamp(broad + hot, 0.0, 1.0);
+            // Convert horizontal normalized coordinates to the same physical
+            // screen scale as vertical coordinates; this keeps the torch round.
+            let aim_delta = vec2<f32>(
+                (screen_x - params.pointer.x) * clamp(aspect, 0.35, 3.0),
+                level_y - params.pointer.y,
+            );
+            let aim_radius = length(aim_delta);
+            let soft_pool = 1.0 - soft_edge(0.14, 0.46, aim_radius);
+            let bright_core = 1.0 - soft_edge(0.015, 0.22, aim_radius);
+            let beam = clamp(soft_pool * 0.34 + bright_core * 0.72, 0.0, 1.0);
             let lit_rgb = min(result.rgb + vec3<f32>(0.72, 0.59, 0.38) * beam, vec3<f32>(1.0));
             result = vec4<f32>(lit_rgb, result.a);
             if beam > 0.62 {

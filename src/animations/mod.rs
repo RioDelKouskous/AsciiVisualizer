@@ -73,6 +73,7 @@ pub enum AnimationKind {
     BiolumeGrove,
     LiminalArchive,
     MilkyWay,
+    Ton618,
 }
 
 impl AnimationKind {
@@ -115,6 +116,7 @@ impl AnimationKind {
             Self::BiolumeGrove => "Biolume Grove",
             Self::LiminalArchive => "Liminal Archive",
             Self::MilkyWay => "The Milky Way",
+            Self::Ton618 => "TON 618",
         }
     }
 
@@ -157,6 +159,7 @@ impl AnimationKind {
             Self::BiolumeGrove => "A quiet forest alive with luminous mushrooms and fireflies",
             Self::LiminalArchive => "An endless yellow-lit corridor beyond the familiar internet",
             Self::MilkyWay => "A vast, tilted spiral galaxy with glowing arms and a living core",
+            Self::Ton618 => "An ultramassive quasar with a gravitationally lensed accretion disk",
         }
     }
 
@@ -199,6 +202,7 @@ impl AnimationKind {
             Self::BiolumeGrove => Box::new(new_worlds::BiolumeGrove::new(80, 40)),
             Self::LiminalArchive => Box::new(deluxe::DeluxeScene::new(0)),
             Self::MilkyWay => Box::new(deluxe::DeluxeScene::new(1)),
+            Self::Ton618 => Box::new(deluxe::DeluxeScene::new(2)),
         }
     }
 }

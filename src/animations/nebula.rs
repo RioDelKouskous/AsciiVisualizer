@@ -7,7 +7,6 @@ pub struct Nebula {
     height: usize,
     time: f32,
     stars: Vec<Star>,
-    shooting_stars: Vec<ShootingStar>,
     field_width: usize,
     field_height: usize,
     cloud_field: Vec<f32>,
@@ -22,14 +21,6 @@ struct Star {
     tint: [u8; 3],
 }
 
-struct ShootingStar {
-    x: f32,
-    y: f32,
-    vx: f32,
-    vy: f32,
-    life: f32,
-}
-
 impl Nebula {
     const FIELD_STEP: usize = 3;
 
@@ -39,7 +30,6 @@ impl Nebula {
             height: height.max(1),
             time: 0.0,
             stars: Vec::new(),
-            shooting_stars: Vec::new(),
             field_width: 0,
             field_height: 0,
             cloud_field: Vec::new(),
@@ -160,14 +150,14 @@ impl Nebula {
     #[inline]
     fn ramp(value: f32) -> [u8; 3] {
         const STOPS: [(f32, [u8; 3]); 8] = [
-            (0.00, [4, 5, 20]),
-            (0.16, [13, 12, 49]),
-            (0.30, [35, 29, 94]),
-            (0.43, [77, 42, 139]),
-            (0.56, [151, 59, 164]),
-            (0.68, [218, 104, 186]),
-            (0.82, [104, 151, 226]),
-            (1.00, [224, 206, 255]),
+            (0.00, [8, 8, 28]),
+            (0.16, [24, 19, 70]),
+            (0.30, [58, 39, 133]),
+            (0.43, [115, 59, 181]),
+            (0.56, [190, 75, 190]),
+            (0.68, [244, 125, 210]),
+            (0.82, [134, 184, 255]),
+            (1.00, [255, 232, 255]),
         ];
         let value = value.clamp(0.0, 1.0);
         for pair in STOPS.windows(2) {
@@ -211,13 +201,19 @@ impl Nebula {
                 let cloud_b = (-(((nx - 0.72) / 0.22).powi(2)
                     + ((ny - 0.61) / 0.25).powi(2)) * 0.85).exp();
                 let filament = ((field * 18.0 + ny * 7.0 - self.time * 0.09).sin() * 0.5 + 0.5);
-                let density = (field * 0.66 + cloud_a * 0.16 + cloud_b * 0.13
-                    + filament * 0.055 - 0.24).clamp(0.0, 0.72);
-                let intensity = (density / 0.72).clamp(0.0, 1.0);
+                let density = (field * 0.72 + cloud_a * 0.19 + cloud_b * 0.17
+                    + filament * 0.065 - 0.18).clamp(0.0, 0.82);
+                // Lift the overall cloud field so the nebula reads clearly
+                // at the standard player brightness without relying on glow.
+                let intensity = ((density / 0.82) * 1.22 + 0.06).clamp(0.0, 1.0);
 
                 if intensity > 0.045 {
                     let bright_knot = ((intensity - 0.58) / 0.42).clamp(0.0, 1.0);
-                    let color = Self::ramp((intensity * 0.92 + bright_knot * 0.08).clamp(0.0, 1.0));
+                    let mut color = Self::ramp((intensity * 0.90 + bright_knot * 0.16).clamp(0.0, 1.0));
+                    let luminous = (intensity * 0.24 + bright_knot * 0.14).clamp(0.0, 0.34);
+                    color[0] = (color[0] as f32 * (1.0 + luminous * 0.52)).min(255.0) as u8;
+                    color[1] = (color[1] as f32 * (1.0 + luminous * 0.40)).min(255.0) as u8;
+                    color[2] = (color[2] as f32 * (1.0 + luminous * 0.58)).min(255.0) as u8;
                     let turbulence = (field * 15.0 + nx * 9.0 + self.time * 0.12).sin().abs();
                     let character = if bright_knot > 0.72 {
                         if turbulence > 0.56 { '@' } else { '#' }
@@ -253,40 +249,6 @@ impl Nebula {
             }
         }
 
-        let mut rng = rand::rng();
-        if rng.random_range(0..1800) < 1 {
-            self.shooting_stars.push(ShootingStar {
-                x: rng.random_range(0.0..width as f32),
-                y: rng.random_range(0.0..(height as f32 * 0.52)),
-                vx: rng.random_range(13.0..22.0),
-                vy: rng.random_range(3.0..8.0),
-                life: 1.0,
-            });
-        }
-        for star in &mut self.shooting_stars {
-            star.x += star.vx * dt;
-            star.y += star.vy * dt;
-            star.life -= dt * 0.72;
-            for trail in 0..7 {
-                let px = star.x as isize - trail;
-                let py = star.y as isize - trail / 3;
-                if px >= 0 && py >= 0 && (px as usize) < width && (py as usize) < height {
-                    let strength = (1.0 - trail as f32 / 7.0) * star.life.clamp(0.0, 1.0);
-                    frame[py as usize][px as usize] = Some(Cell {
-                        character: if trail == 0 { '*' } else { '.' },
-                        color: [
-                            (178.0 + strength * 77.0) as u8,
-                            (188.0 + strength * 67.0) as u8,
-                            255,
-                        ],
-                    });
-                }
-            }
-        }
-        self.shooting_stars.retain(|star| {
-            star.life > 0.0 && star.x < width as f32 && star.y < height as f32
-        });
-
         let _ = aspect;
     }
 }
@@ -300,7 +262,6 @@ impl Animation for Nebula {
             self.field_height = 0;
             self.cloud_field.clear();
             self.seed_stars();
-            self.shooting_stars.clear();
         }
     }
 

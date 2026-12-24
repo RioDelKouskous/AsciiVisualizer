@@ -576,7 +576,7 @@ fn show_interruption_screen(
                 focus_painter.rect_stroke(
                     focus_rect.shrink(1.0),
                     0.0,
-                    egui::Stroke::new(1.0, egui::Color32::from_gray(92)),
+                    egui::Stroke::new(1.0_f32, egui::Color32::from_gray(92)),
                     egui::StrokeKind::Inside,
                 );
 
@@ -603,7 +603,7 @@ fn show_interruption_screen(
                 let py = screen.top() + y as f32;
                 painter.line_segment(
                     [egui::pos2(screen.left(), py), egui::pos2(screen.right(), py)],
-                    egui::Stroke::new(1.0, egui::Color32::from_black_alpha(48)),
+                    egui::Stroke::new(1.0_f32, egui::Color32::from_black_alpha(48)),
                 );
             }
             for index in 0..54 {
@@ -1268,6 +1268,7 @@ impl eframe::App for Visualizer {
                     Some(AnimationKind::BiolumeGrove) => egui::Color32::from_rgb(100, 240, 174),
                     Some(AnimationKind::LiminalArchive) => egui::Color32::from_rgb(232, 197, 112),
                     Some(AnimationKind::MilkyWay) => egui::Color32::from_rgb(149, 139, 255),
+                    Some(AnimationKind::Ton618) => egui::Color32::from_rgb(255, 190, 105),
                     None => egui::Color32::from_rgb(65, 220, 255),
                 }
             };
@@ -1281,7 +1282,7 @@ impl eframe::App for Visualizer {
 
             // The dark shutter is edged by a broad chromatic bloom and a crisp
             // luminous seam, giving each environment a short cinematic arrival.
-            for (thickness, strength) in [(34.0, 0.055), (22.0, 0.11), (12.0, 0.22), (5.0, 0.52), (1.8, 1.0)] {
+            for (thickness, strength) in [(34.0_f32, 0.055_f32), (22.0_f32, 0.11_f32), (12.0_f32, 0.22_f32), (5.0_f32, 0.52_f32), (1.8_f32, 1.0_f32)] {
                 painter.line_segment(
                     [seam_start, seam_end],
                     egui::Stroke::new(
@@ -1294,11 +1295,11 @@ impl eframe::App for Visualizer {
             }
             painter.line_segment(
                 [egui::pos2(screen.left(), top_edge), egui::pos2(screen.right(), top_edge)],
-                egui::Stroke::new(0.9, egui::Color32::from_rgba_unmultiplied(220, 235, 255, alpha(0.7))),
+                egui::Stroke::new(0.9_f32, egui::Color32::from_rgba_unmultiplied(220, 235, 255, alpha(0.7_f32))),
             );
             painter.line_segment(
                 [egui::pos2(screen.left(), bottom_edge), egui::pos2(screen.right(), bottom_edge)],
-                egui::Stroke::new(0.9, egui::Color32::from_rgba_unmultiplied(220, 235, 255, alpha(0.7))),
+                egui::Stroke::new(0.9_f32, egui::Color32::from_rgba_unmultiplied(220, 235, 255, alpha(0.7_f32))),
             );
 
             // Fast data-like glints travel across the aperture only during its

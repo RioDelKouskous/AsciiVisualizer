@@ -446,7 +446,7 @@ fn ton618_color(
     x: u32,
     y: u32,
 ) -> vec4<f32> {
-    // A compact, edge-on Kerr-quasar composition: a dark shadow, a thin
+    // A stylized, edge-on relativistic-quasar composition: a dark shadow, a thin
     // equatorial disk, and the far side of the disk bent into two bright arcs.
     let p = vec2<f32>(
         screen_x * clamp(aspect, 0.70, 2.20) * 0.66,

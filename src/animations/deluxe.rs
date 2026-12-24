@@ -345,7 +345,7 @@ impl DeluxeScene {
                 let star_roll = hash % 1000;
                 let star_chance = 7.0 + arm * 76.0 + halo * 5.0;
                 let mut character = ' ';
-                if star_roll as f32 < star_chance {
+                if (star_roll as f32) < star_chance {
                     let phase = ((hash >> 9) & 1023) as f32 / 1023.0;
                     let twinkle = 0.94 + 0.06 * (self.time * (1.0 + phase * 1.8) + phase * 27.0).sin();
                     let temperature = ((hash >> 21) & 255) as f32 / 255.0;

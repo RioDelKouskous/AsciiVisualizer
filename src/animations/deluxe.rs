@@ -11,8 +11,8 @@ const LEVEL_ZERO_MAP: [u32; 24] = [
     9_503_777, 9_503_777, 12_450_797, 9_438_241,
     8_455_169, 9_503_777, 9_503_777, 12_316_605,
     9_502_753, 9_438_241, 8_455_169, 12_549_613,
-    9_503_777, 9_502_753, 9_438_209, 12_311_549,
-    8_454_177, 8_388_609, 8_388_609, 16_777_215,
+    9_503_777, 9_502_753, 9_306_561, 8_511_609,
+    8_388_609, 8_388_609, 8_388_609, 16_777_215,
 ];
 
 const CAMERA_X: f32 = 12.5;
@@ -406,6 +406,34 @@ impl DeluxeScene {
                 color[1] -= dust * 0.17;
                 color[2] -= dust * 0.10;
 
+                // Small star-forming knots sit along each arm. Their uneven
+                // placement breaks the arms into real-looking regions rather
+                // than four perfectly smooth neon ribbons.
+                for knot_index in 0..16_usize {
+                    let arm_index = knot_index % 4;
+                    let ring_index = knot_index / 4;
+                    let seed = Self::hash(knot_index * 53 + 11, knot_index * 19 + 71);
+                    let jitter = ((seed & 65_535) as f32 / 65_535.0 - 0.5) * 0.26;
+                    let knot_radius = 0.25 + ring_index as f32 * 0.16;
+                    let theta = (knot_radius / 0.20).ln()
+                        + arm_index as f32 * (TAU * 0.25) + jitter;
+                    let radial = [theta.cos(), theta.sin()];
+                    let tangent = [-radial[1], radial[0]];
+                    let center = [radial[0] * knot_radius, radial[1] * knot_radius];
+                    let dx = px - center[0];
+                    let dy = py - center[1];
+                    let along = dx * tangent[0] + dy * tangent[1];
+                    let across = dx * radial[0] + dy * radial[1];
+                    let width = 0.012 + ring_index as f32 * 0.002;
+                    let knot = (-(along / (0.045 + knot_radius * 0.01)).powi(2)
+                        - (across / width).powi(2)).exp();
+                    let texture = 0.72 + 0.28 * Self::fbm(px * 48.0 + knot_index as f32,
+                        py * 48.0 - knot_index as f32 * 0.7);
+                    color[0] += knot * texture * 0.18;
+                    color[1] += knot * texture * 0.055;
+                    color[2] += knot * texture * 0.24;
+                }
+
                 // A faint halo of compact globular clusters, kept separate
                 // from the four bright spiral arms.
                 for cluster_index in 0..10_usize {
@@ -424,7 +452,7 @@ impl DeluxeScene {
 
                 let hash = Self::hash(x * 13 + 19, y * 17 + 41);
                 let phase = ((hash >> 9) & 1023) as f32 / 1023.0;
-                let star_chance = 3.0 + arms * 90.0 + dense_arm * 120.0 + bulge * 220.0 + halo * 2.0;
+                let star_chance = 8.0 + arms * 90.0 + dense_arm * 120.0 + bulge * 220.0 + halo * 2.0;
                 let mut character = ' ';
                 if ((hash % 2048) as f32) < star_chance {
                     let twinkle = 0.965 + 0.035 * (self.time * (0.8 + phase * 1.8) + phase * 21.0).sin();

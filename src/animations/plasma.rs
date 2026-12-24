@@ -57,17 +57,15 @@ impl Plasma {
 
         let t = self.time;
         for y in 0..height {
-            let yf = y as f32 * 0.135;
-            let vertical = (yf * 1.35 - t * 0.46).cos();
+            let yf = y as f32 * 0.16;
+            let vertical = (yf * 1.5 - t * 0.42).cos();
             for x in 0..width {
-                let xf = x as f32 * 0.105;
-                // Keep the original flowing plasma structure, but make its
+                let xf = x as f32 * 0.12;
+                // Keep the original three-wave plasma structure, but make its
                 // palette deliberately violet-on-black instead of rainbow.
-                let a = (xf + t * 0.52).sin();
-                let b = vertical;
-                let c = ((xf + yf) * 0.68 + t * 0.31).sin();
-                let d = (xf * 0.47 - yf * 0.83 + t * 0.19).cos();
-                let value = (a * 0.34 + b * 0.32 + c * 0.24 + d * 0.10) * 0.5 + 0.5;
+                let a = (xf + t * 0.48).sin();
+                let c = ((xf + yf) * 0.70 + t * 0.30).sin();
+                let value = (a + vertical + c) / 3.0 * 0.5 + 0.5;
                 let value = value.clamp(0.0, 1.0);
 
                 let contour = (value * 10.0).fract();

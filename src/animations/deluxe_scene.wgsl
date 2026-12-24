@@ -29,7 +29,7 @@ const LEVEL_ZERO_MAP: array<u32, 24> = array<u32, 24>(
 const CAMERA_POSITION: vec2<f32> = vec2<f32>(12.5, 21.5);
 const LEVEL_ZERO_HORIZON: f32 = 0.475;
 const LEVEL_ZERO_FOV: f32 = 0.76;
-const LEVEL_ZERO_YAW: f32 = 0.13;
+const LEVEL_ZERO_YAW: f32 = 0.0;
 
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var<storage, read_write> output_buffer: OutputBuffer;

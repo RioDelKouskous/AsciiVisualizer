@@ -21,10 +21,15 @@ struct OutputBuffer {
     cells: array<u32>,
 };
 
+struct GasTexture {
+    values: array<f32>,
+};
+
 @group(0) @binding(0) var<uniform> params: SceneParams;
 @group(0) @binding(1) var<storage, read> ray_buffer: RayBuffer;
 @group(0) @binding(2) var<storage, read> glyph_patterns: GlyphPatterns;
 @group(0) @binding(3) var<storage, read_write> output_buffer: OutputBuffer;
+@group(0) @binding(4) var<storage, read> gas_texture: GasTexture;
 
 const GLYPH_COUNT: u32 = 95u;
 const TAU: f32 = 6.28318530718;
@@ -43,33 +48,32 @@ fn random01(value: u32) -> f32 {
     return f32(hash_u32(value) & 0x00FFFFFFu) / 16777215.0;
 }
 
-fn gas_line(row: f32, angle: f32) -> f32 {
-    let radius = 2.6 + clamp(row, 0.0, 1.0) * (9.0 - 2.6);
-    let ring = 0.85 + 0.15 * sin(radius * 9.0);
-    var waves = 0.0;
-    var norm_squared = 0.0;
+fn sample_gas_field(row: f32, angle: f32) -> f32 {
+    // The 48x512 gas texture is built once on the CPU and reused every frame.
+    // Bilinear sampling preserves radial and angular continuity.
+    let radial = clamp(row, 0.0, 1.0) * 47.0;
+    let row0 = u32(floor(radial));
+    let row1 = min(row0 + 1u, 47u);
+    let row_blend = fract(radial);
 
-    // Sixteen seamless orbital harmonics produce the clumpy gas filaments.
-    for (var index = 0u; index < 16u; index += 1u) {
-        let seed = index + 29u;
-        let arm_count = 1.0 + f32(hash_u32(seed) % 14u);
-        let radial_twist = random01(seed + 101u) * 5.0 - 2.5;
-        let phase = random01(seed + 211u) * TAU;
-        let amplitude = 0.4 + random01(seed + 307u) * 0.6;
-        waves += amplitude * sin(arm_count * angle + radial_twist * radius + phase);
-        norm_squared += amplitude * amplitude;
-    }
+    let angular = fract(angle / TAU) * 512.0;
+    let column0 = u32(floor(angular)) & 511u;
+    let column1 = (column0 + 1u) & 511u;
+    let column_blend = fract(angular);
 
-    let normalized_waves = waves / sqrt(max(norm_squared * 0.5, 0.0001));
-    return ring * clamp(1.0 + 0.38 * normalized_waves, 0.2, 1.7);
+    let a = gas_texture.values[row0 * 512u + column0];
+    let b = gas_texture.values[row0 * 512u + column1];
+    let c = gas_texture.values[row1 * 512u + column0];
+    let d = gas_texture.values[row1 * 512u + column1];
+    return mix(mix(a, b, column_blend), mix(c, d, column_blend), row_blend);
 }
 
-fn gas_texture(hit: vec4<f32>, time: f32) -> f32 {
+fn sample_rotating_gas(hit: vec4<f32>, time: f32) -> f32 {
     let first_time = fract(time / GAS_CYCLE) * GAS_CYCLE;
     let second_time = fract((first_time + GAS_CYCLE * 0.5) / GAS_CYCLE) * GAS_CYCLE;
     let blend = 1.0 - abs(2.0 * first_time / GAS_CYCLE - 1.0);
-    let first = gas_line(hit.y, hit.z + hit.w * first_time);
-    let second = gas_line(hit.y, hit.z + hit.w * second_time);
+    let first = sample_gas_field(hit.y, hit.z + hit.w * first_time);
+    let second = sample_gas_field(hit.y, hit.z + hit.w * second_time);
     return mix(second, first, blend);
 }
 
@@ -127,10 +131,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         var energy = 0.0;
 
         if ray.meta.x > 0u {
-            energy += ray.hit0.x * gas_texture(ray.hit0, params.motion.x);
+            energy += ray.hit0.x * sample_rotating_gas(ray.hit0, params.motion.x);
         }
         if ray.meta.x > 1u {
-            energy += ray.hit1.x * gas_texture(ray.hit1, params.motion.x);
+            energy += ray.hit1.x * sample_rotating_gas(ray.hit1, params.motion.x);
         }
 
         let intensity = 1.0 - exp(-1.25 * energy);

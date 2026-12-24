@@ -482,7 +482,10 @@ fn fairy_fountain_color(
             vec3<f32>(0.58, 0.79, 0.91),
             sky_t,
         );
-        let cloud_noise = fbm2(vec2<f32>(u * 5.4 + time * 0.012, v * 9.0 + 3.7));
+        let cloud_noise = fbm2(vec2<f32>(
+            u * 5.4 + time * 0.055 + sin(v * 15.0 + time * 0.22) * 0.015,
+            v * 9.0 + 3.7,
+        ));
         let cloud_shape = soft_edge(0.60, 0.79, cloud_noise)
             * (1.0 - soft_edge(0.22, 0.53, v)) * 0.72;
         color = mix(color, vec3<f32>(0.96, 0.98, 1.0), cloud_shape);
@@ -523,7 +526,8 @@ fn fairy_fountain_color(
     if v >= 0.535 {
         let ground_noise = fbm2(vec2<f32>(u * 10.0, v * 15.0 + time * 0.012));
         let distance = clamp((v - 0.535) / 0.465, 0.0, 1.0);
-        let grass_light = (ground_noise - 0.5) * 0.13;
+        let meadow_breeze = sin(time * 1.15 + u * 13.0 + v * 3.8);
+        let grass_light = (ground_noise - 0.5) * 0.13 + meadow_breeze * 0.012;
         color = vec3<f32>(0.19, 0.50, 0.20)
             + vec3<f32>(0.09, 0.16, 0.05) * distance
             + vec3<f32>(grass_light, grass_light, grass_light * 0.42);
@@ -547,6 +551,17 @@ fn fairy_fountain_color(
             } else {
                 color = vec3<f32>(0.48, 0.75, 0.36);
                 glyph = 5u;
+            }
+            let blade_wind = sin(time * 1.35 + u * 13.0 + v * 4.5);
+            color = clamp(color + vec3<f32>(0.004, blade_wind * 0.025, 0.002), vec3<f32>(0.0), vec3<f32>(1.0));
+            if blade == 0u {
+                glyph = select(8u, select(6u, 7u, blade_wind > 0.18), blade_wind < -0.18);
+            } else if blade == 1u {
+                glyph = select(6u, 7u, blade_wind > 0.0);
+            } else if blade == 2u {
+                glyph = select(6u, 8u, blade_wind < 0.0);
+            } else {
+                glyph = select(5u, select(8u, 7u, blade_wind > 0.0), abs(blade_wind) > 0.55);
             }
         }
 
@@ -612,15 +627,16 @@ fn fairy_fountain_color(
         }
     }
 
-    // Five broad blossom lobes give the shrine its unmistakable fairy-flower silhouette.
-    let petal_0 = length(vec2<f32>(fountain_x / 0.060, (fountain_y + 0.075) / 0.108));
-    let petal_1 = length(vec2<f32>((fountain_x + 0.083) / 0.080, (fountain_y + 0.043) / 0.080));
-    let petal_2 = length(vec2<f32>((fountain_x - 0.083) / 0.080, (fountain_y + 0.043) / 0.080));
-    let petal_3 = length(vec2<f32>((fountain_x + 0.151) / 0.074, (fountain_y - 0.012) / 0.068));
-    let petal_4 = length(vec2<f32>((fountain_x - 0.151) / 0.074, (fountain_y - 0.012) / 0.068));
+    // Five broad blossom lobes sway almost imperceptibly with the breeze.
+    let petal_wind_x = fountain_x - sin(time * 0.82 + fountain_y * 7.0) * 0.004;
+    let petal_0 = length(vec2<f32>(petal_wind_x / 0.060, (fountain_y + 0.075) / 0.108));
+    let petal_1 = length(vec2<f32>((petal_wind_x + 0.083) / 0.080, (fountain_y + 0.043) / 0.080));
+    let petal_2 = length(vec2<f32>((petal_wind_x - 0.083) / 0.080, (fountain_y + 0.043) / 0.080));
+    let petal_3 = length(vec2<f32>((petal_wind_x + 0.151) / 0.074, (fountain_y - 0.012) / 0.068));
+    let petal_4 = length(vec2<f32>((petal_wind_x - 0.151) / 0.074, (fountain_y - 0.012) / 0.068));
     let petal_distance = min(min(petal_0, petal_1), min(min(petal_2, petal_3), petal_4));
     if petal_distance < 1.0 {
-        let petal_noise = fbm2(vec2<f32>(fountain_x * 22.0, fountain_y * 28.0));
+        let petal_noise = fbm2(vec2<f32>(petal_wind_x * 22.0, fountain_y * 28.0));
         let edge = soft_edge(0.72, 1.0, petal_distance);
         let highlight = clamp(petal_noise * 0.55 + (1.0 - edge) * 0.24, 0.0, 1.0);
         color = vec3<f32>(0.52, 0.18, 0.34)
@@ -688,8 +704,10 @@ fn fairy_fountain_color(
         }
     }
 
-    // Sparse flower-specks across the meadow keep the open plains alive.
-    let field_hash = hash2(u32(uv.x * f32(params.size.x) * 0.9 + 7.0), u32(uv.y * f32(params.size.y) * 0.9 + 53.0));
+    // Tiny wildflowers drift sideways with the breeze, with a little individual sway.
+    let flower_wind = sin(time * 0.92 + u * 11.0 + v * 3.0);
+    let flower_u = fract(u - time * 0.003 - flower_wind * 0.0015);
+    let field_hash = hash2(u32(flower_u * f32(params.size.x) * 0.9 + 7.0), u32(v * f32(params.size.y) * 0.9 + 53.0));
     if v > 0.60 && glyph == 0u && field_hash % 83u == 0u {
         let flower = field_hash % 5u;
         color = select(
@@ -740,12 +758,27 @@ fn fairy_fountain_color(
             ),
         ),
     );
+    let sigil_pulse = pow(max(sin(time * 0.58 - 1.05), 0.0), 10.0);
+    let sigil_halo = exp(-emblem_edge * 42.0) * sigil_pulse;
     if top_inside || left_inside || right_inside {
-        color = vec3<f32>(0.90, 0.68, 0.30);
+        color = mix(
+            vec3<f32>(0.90, 0.68, 0.30),
+            vec3<f32>(1.0, 0.89, 0.55),
+            sigil_pulse * 0.72,
+        );
         glyph = select(18u, 19u, emblem_edge < 0.008);
     } else if emblem_edge < 0.0045 {
         color = vec3<f32>(0.97, 0.79, 0.43);
         glyph = 12u;
+    } else if sigil_halo > 0.025 {
+        color = min(color + vec3<f32>(0.24, 0.15, 0.045) * sigil_halo, vec3<f32>(1.0));
+        if sigil_halo > 0.22 {
+            glyph = 13u;
+        } else if sigil_halo > 0.08 {
+            glyph = 3u;
+        } else {
+            glyph = 1u;
+        }
     }
 
     // Use real ASCII marks for the open scenery. Empty cells retain a subtle

@@ -119,7 +119,10 @@ impl egui_wgpu::CallbackTrait for Ton618Callback {
         }
         queue.write_buffer(&resources.draw_params, 0, &draw);
 
-        if !resources.rays_valid {
+        let aspect_changed = resources.trace_aspect.is_none_or(|aspect| {
+            (aspect - self.frame.cell_aspect).abs() > 0.0001
+        });
+        if !resources.rays_valid || aspect_changed {
             let mut trace = Vec::with_capacity(48);
             for value in [
                 self.frame.width as u32,
@@ -155,6 +158,7 @@ impl egui_wgpu::CallbackTrait for Ton618Callback {
             );
             drop(pass);
             resources.rays_valid = true;
+            resources.trace_aspect = Some(self.frame.cell_aspect);
         }
 
         if resources.last_sequence != Some(self.frame.sequence) {
@@ -229,6 +233,7 @@ struct Ton618Resources {
     width: usize,
     height: usize,
     rays_valid: bool,
+    trace_aspect: Option<f32>,
     last_sequence: Option<u64>,
 }
 
@@ -465,6 +470,7 @@ impl Ton618Resources {
             width: 0,
             height: 0,
             rays_valid: false,
+            trace_aspect: None,
             last_sequence: None,
         }
     }
@@ -497,6 +503,7 @@ impl Ton618Resources {
         self.width = width;
         self.height = height;
         self.rays_valid = false;
+        self.trace_aspect = None;
         self.last_sequence = None;
         self.rebuild_bind_groups(device);
     }

@@ -5,7 +5,6 @@ use std::{
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, Receiver, SyncSender, TrySendError},
     },
     thread,
     time::{Duration, Instant},
@@ -15,7 +14,6 @@ use trend_video::{DecodeLimits, VideoDecoder};
 const VIDEO_PATH: &str =
     r"D:\AiFolder\AsciiVisualizer\assets\pictures\PowerOfAHaircut.mp4";
 const PLAYBACK_RATE: f64 = 1.3;
-const FRAME_QUEUE_DEPTH: usize = 2;
 const AMBIENT_MAX_EDGE: usize = 96;
 
 struct DecodedFrame {
@@ -26,7 +24,7 @@ struct DecodedFrame {
 
 pub struct HaircutVideo {
     path: PathBuf,
-    receiver: Option<Receiver<DecodedFrame>>,
+    latest_frame: Arc<Mutex<Option<DecodedFrame>>>,
     cancel: Option<Arc<AtomicBool>>,
     finished: Arc<AtomicBool>,
     error: Arc<Mutex<Option<String>>>,
@@ -49,7 +47,7 @@ impl HaircutVideo {
 
         Some(Self {
             path,
-            receiver: None,
+            latest_frame: Arc::new(Mutex::new(None)),
             cancel: None,
             finished: Arc::new(AtomicBool::new(false)),
             error: Arc::new(Mutex::new(None)),
@@ -67,20 +65,19 @@ impl HaircutVideo {
         }
         self.started = true;
 
-        let (sender, receiver) = mpsc::sync_channel(FRAME_QUEUE_DEPTH);
+        let latest_frame = Arc::clone(&self.latest_frame);
         let cancel = Arc::new(AtomicBool::new(false));
         let finished = Arc::clone(&self.finished);
         let error = Arc::clone(&self.error);
         let worker_cancel = Arc::clone(&cancel);
         let path = self.path.clone();
 
-        self.receiver = Some(receiver);
         self.cancel = Some(cancel);
 
         let spawn_result = thread::Builder::new()
             .name("NEXUS haircut easter egg".to_owned())
             .spawn(move || {
-                let result = decode_video(&path, sender, &worker_cancel);
+                let result = decode_video(&path, &latest_frame, &worker_cancel);
                 if let Err(message) = result {
                     if !worker_cancel.load(Ordering::Acquire) {
                         if let Ok(mut slot) = error.lock() {
@@ -104,12 +101,12 @@ impl HaircutVideo {
     pub fn show(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) -> bool {
         self.start_worker();
 
-        let mut newest_frame = None;
-        if let Some(receiver) = &self.receiver {
-            while let Ok(frame) = receiver.try_recv() {
-                newest_frame = Some(frame);
-            }
-        }
+        // Keep only the freshest decoded frame instead of displaying a backlog.
+        // If decoding briefly outruns the UI, stale pending frames are overwritten.
+        let newest_frame = self.latest_frame
+            .lock()
+            .ok()
+            .and_then(|mut pending| pending.take());
         if let Some(frame) = newest_frame {
             self.upload_frame(ctx, frame);
         }
@@ -255,7 +252,7 @@ fn resolve_video_path() -> Option<PathBuf> {
 
 fn decode_video(
     path: &Path,
-    sender: SyncSender<DecodedFrame>,
+    latest_frame: &Mutex<Option<DecodedFrame>>,
     cancel: &AtomicBool,
 ) -> Result<(), String> {
     let mut decoder = VideoDecoder::open(path, DecodeLimits::default())
@@ -317,13 +314,14 @@ fn decode_video(
                 }
 
                 last_timestamp = Some(timestamp);
-                match sender.try_send(DecodedFrame {
+                let decoded = DecodedFrame {
                     width,
                     height,
                     rgba,
-                }) {
-                    Ok(()) | Err(TrySendError::Full(_)) => {}
-                    Err(TrySendError::Disconnected(_)) => break,
+                };
+                match latest_frame.lock() {
+                    Ok(mut pending) => *pending = Some(decoded),
+                    Err(_) => return Err("The video frame hand-off lock was poisoned.".to_owned()),
                 }
             }
             None => thread::sleep(Duration::from_millis(2)),

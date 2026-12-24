@@ -50,15 +50,14 @@ fn vs_main(
         1.0 - (local_px.y / max(draw.screen_metrics.y, 1.0)) * 2.0
     );
 
-    // Ten columns of 8x12 tiles. The 8x8 public-domain bitmap glyph is
-    // vertically centred inside each tile, keeping NEXUS's tall cell ratio.
+    // Ten columns of 16x32 antialiased Hack monospace glyph tiles.
     let atlas_column = glyph_index % 10u;
     let atlas_row = glyph_index / 10u;
     let atlas_pixel = vec2<f32>(
-        f32(atlas_column * 8u) + 0.5 + corner.x * 7.0,
-        f32(atlas_row * 12u) + 2.5 + corner.y * 7.0
+        f32(atlas_column * 16u) + 0.5 + corner.x * 15.0,
+        f32(atlas_row * 32u) + 0.5 + corner.y * 31.0
     );
-    let atlas_uv = atlas_pixel / vec2<f32>(80.0, 120.0);
+    let atlas_uv = atlas_pixel / vec2<f32>(160.0, 320.0);
 
     var output: VertexOutput;
     output.position = vec4<f32>(ndc, 0.0, 1.0);

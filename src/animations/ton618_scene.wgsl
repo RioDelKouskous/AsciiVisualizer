@@ -65,8 +65,8 @@ fn gas_line(row: f32, angle: f32) -> f32 {
 }
 
 fn gas_texture(hit: vec4<f32>, time: f32) -> f32 {
-    let first_time = time % GAS_CYCLE;
-    let second_time = (first_time + GAS_CYCLE * 0.5) % GAS_CYCLE;
+    let first_time = fract(time / GAS_CYCLE) * GAS_CYCLE;
+    let second_time = fract((first_time + GAS_CYCLE * 0.5) / GAS_CYCLE) * GAS_CYCLE;
     let blend = 1.0 - abs(2.0 * first_time / GAS_CYCLE - 1.0);
     let first = gas_line(hit.y, hit.z + hit.w * first_time);
     let second = gas_line(hit.y, hit.z + hit.w * second_time);

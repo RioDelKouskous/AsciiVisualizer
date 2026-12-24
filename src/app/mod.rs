@@ -943,18 +943,19 @@ impl eframe::App for Visualizer {
                         }
                     }
                     Screen::Player => {
-                        let high_detail = self.selected == Some(AnimationKind::CarmineEye);
+                        let eye_detail = self.selected == Some(AnimationKind::CarmineEye);
+                        let fine_ascii_grid = eye_detail || self.selected == Some(AnimationKind::MilkyWay);
                         #[cfg(not(target_os = "android"))]
                         player::show(
                             ui,
                             &mut self.animation,
                             &mut self.frame,
                             &mut self.accumulator,
-                            if high_detail { 120 } else { PLAYER_FPS_LIMIT },
+                            if eye_detail { 120 } else { PLAYER_FPS_LIMIT },
                             PLAYER_ANIMATION_QUALITY,
-                            if high_detail { 9.5 } else { PLAYER_CELL_SIZE },
+                            if fine_ascii_grid { 9.5 } else { PLAYER_CELL_SIZE },
                             PLAYER_GLOW_LAYERS,
-                            if high_detail { 1.22 } else { PLAYER_GLOW_SCALE },
+                            if eye_detail { 1.22 } else { PLAYER_GLOW_SCALE },
                             PLAYER_COLOR_SCALE,
                             self.carmine_eye_gpu_enabled,
                             _frame.wgpu_render_state(),
@@ -965,11 +966,11 @@ impl eframe::App for Visualizer {
                             &mut self.animation,
                             &mut self.frame,
                             &mut self.accumulator,
-                            if high_detail { 72 } else { PLAYER_FPS_LIMIT },
+                            if eye_detail { 72 } else { PLAYER_FPS_LIMIT },
                             PLAYER_ANIMATION_QUALITY,
-                            if high_detail { 9.5 } else { PLAYER_CELL_SIZE },
+                            if fine_ascii_grid { 9.5 } else { PLAYER_CELL_SIZE },
                             PLAYER_GLOW_LAYERS,
-                            if high_detail { 1.22 } else { PLAYER_GLOW_SCALE },
+                            if eye_detail { 1.22 } else { PLAYER_GLOW_SCALE },
                             PLAYER_COLOR_SCALE,
                             self.carmine_eye_gpu_enabled,
                         );

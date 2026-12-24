@@ -2711,7 +2711,7 @@ fn deluxe_environment_card(
         AnimationKind::CarmineEye => "POINTER GAZE  ·  MORPHING IRIS  ·  CRIMSON GLOW",
         AnimationKind::LiminalArchive => "HOLD LEFT CLICK  ·  MOVE CURSOR TO AIM FLASHLIGHT",
         AnimationKind::MilkyWay => "LEFT CLICK  ·  PAUSE / RESUME SLOW ROTATION",
-        AnimationKind::Ton618 => "PHOTON RING  ·  GRAVITATIONAL LENSING  ·  RELATIVISTIC DISK",
+        AnimationKind::Ton618 => "LENSING  ·  PHOTON RING  ·  HOT DISK",
         _ => "",
     };
     painter.text(

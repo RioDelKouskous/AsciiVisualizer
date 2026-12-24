@@ -342,160 +342,166 @@ impl DeluxeScene {
         let height = frame.len();
         let width = frame.first().map_or(0, Vec::len);
         let aspect = (width as f32 * self.cell_aspect) / height.max(1) as f32;
-        let rotation = self.time * 0.004;
+        let rotation = self.time * 0.003;
         let (sn, cs) = rotation.sin_cos();
-        const TAU: f32 = std::f32::consts::TAU;
 
         for y in 0..height {
             let screen_y = ((y as f32 + 0.5) / height.max(1) as f32 - 0.5) * 2.0;
             for x in 0..width {
                 let screen_x = ((x as f32 + 0.5) / width.max(1) as f32 - 0.5) * 2.0;
-                let plane_x = screen_x * aspect / 1.48;
-                let plane_y = screen_y / 0.88;
+                let plane_x = screen_x * aspect / 1.58;
+                let plane_y = screen_y / 1.08;
                 let px = plane_x * cs - plane_y * sn;
                 let py = plane_x * sn + plane_y * cs;
                 let radius = (px * px + py * py).sqrt();
+                let safe_radius = radius.max(0.016);
                 let angle = py.atan2(px);
-                let safe_radius = radius.max(0.018);
-                let spiral_phase = 4.0 * angle - (safe_radius / 0.20).ln() * 4.0;
+
+                // Four tighter logarithmic arms, with the same geometry as the
+                // desktop compute shader so CPU fallback keeps the same scene.
+                let spiral_phase = 4.0 * angle - (safe_radius / 0.18).ln() * 13.2;
                 let wrapped_phase = spiral_phase.sin().atan2(spiral_phase.cos());
-                let arm_wave = (0.5 + 0.5 * spiral_phase.cos()).max(0.0);
-                let arm_broad = arm_wave.powf(1.55);
-                let arm_spine = arm_wave.powf(6.0);
                 let arm_distance = wrapped_phase.abs() * radius * 0.25;
-                let arm_width = 0.034 + radius * 0.060;
-                let arm_ridge = (-(arm_distance / arm_width).powi(2)).exp();
-                let disk_edge = 1.0 - Self::smooth(0.97, 1.30, radius);
-                let disk = (-(radius * 1.28)).exp() * disk_edge;
-                let inner_arm = Self::smooth(0.04, 0.16, radius);
-                let arms = arm_broad * disk * inner_arm;
-                let dense_arm = arm_spine.max(arm_ridge * 0.62) * disk * inner_arm;
+                let arm_width = 0.022 + radius * 0.030;
+                let arm_body = (-(arm_distance / (arm_width * 2.35)).powi(2)).exp();
+                let arm_filament = (-(arm_distance / (arm_width * 0.62)).powi(2)).exp();
+                let disk_edge = 1.0 - Self::smooth(1.02, 1.36, radius);
+                let disk_profile = (-radius * 1.08).exp() * disk_edge;
+                let inner_fade = Self::smooth(0.045, 0.15, radius);
+                let arm_mass = arm_body * disk_profile * inner_fade;
+                let arm_spine = arm_filament * disk_profile * inner_fade;
+
+                let broad_noise = Self::fbm(px * 3.8 + 4.2, py * 3.8 - 1.8);
+                let cloud_noise = Self::fbm(px * 11.0 - 7.3, py * 11.0 + 9.1);
+                let fine_noise = Self::fbm(px * 28.0 + 13.6, py * 28.0 + 2.7);
+                let grain = Self::value_noise(px * 86.0 - 21.0, py * 86.0 + 15.0);
+                let branch_phase = spiral_phase
+                    + 0.92
+                    + (broad_noise - 0.5) * 0.82
+                    + (fine_noise - 0.5) * 0.32;
+                let branch_distance = branch_phase.sin().atan2(branch_phase.cos()).abs() * radius * 0.25;
+                let branches = (-(branch_distance / (arm_width * 1.05)).powi(2)).exp()
+                    * disk_profile * inner_fade * 0.34;
+                let cloud_modulation = 0.48 + broad_noise * 0.78 + fine_noise * 0.28;
+                let star_forming = Self::smooth(0.53, 0.78, cloud_noise) * arm_mass;
+                let bright_filaments = Self::smooth(0.58, 0.84, fine_noise) * arm_spine;
+                let clustered_gas = Self::smooth(0.74, 0.94, cloud_noise)
+                    * arm_mass
+                    * (0.35 + grain * 0.65);
+
+                let dust_phase = spiral_phase
+                    + 0.34
+                    + (broad_noise - 0.5) * 0.20;
+                let dust_wrapped = dust_phase.sin().atan2(dust_phase.cos());
+                let dust_distance = dust_wrapped.abs() * radius * 0.25;
+                let dust = (-(dust_distance / (arm_width * 0.38)).powi(2)).exp()
+                    * disk_profile
+                    * Self::smooth(0.11, 0.27, radius)
+                    * (0.58 + fine_noise * 0.55);
 
                 let bar_x = px * 0.94 + py * 0.34;
                 let bar_y = -px * 0.34 + py * 0.94;
-                let bar = (-(bar_y / 0.060).powi(2)).exp()
-                    * (-(bar_x.abs() / 0.42).powi(4)).exp()
-                    * Self::smooth(0.025, 0.10, radius);
-                let bulge = (-(radius / 0.29).powi(2)).exp();
-                let nucleus = (-radius * 24.0).exp();
-                let halo = (-radius * 1.6).exp() * (1.0 - Self::smooth(0.94, 1.50, radius));
-
-                let turbulent = Self::fbm(px * 18.0 + 2.1, py * 18.0 - 7.4);
-                let fine_turbulence = Self::fbm(px * 42.0 - 8.8, py * 42.0 + 13.2);
-                let gas_ridge = (fine_turbulence - 0.40).max(0.0).powi(2) * dense_arm;
-                let star_forming = Self::smooth(0.52, 0.77, turbulent) * arms;
-                let secondary_spurs = Self::smooth(0.54, 0.80, fine_turbulence) * arms * 0.30;
-                let dust_phase = (spiral_phase + 0.78).sin().atan2((spiral_phase + 0.78).cos());
-                let dust_distance = dust_phase.abs() * radius * 0.25;
-                let dust = (-(dust_distance / (arm_width * 0.36)).powi(2)).exp()
-                    * disk
-                    * Self::smooth(0.10, 0.25, radius);
+                let bar = (-(bar_y / 0.070).powi(2)).exp()
+                    * (-(bar_x.abs() / 0.48).powi(4)).exp()
+                    * Self::smooth(0.02, 0.10, radius);
+                let bulge = (-(radius / 0.32).powi(2)).exp();
+                let nucleus = (-radius * 25.0).exp();
+                let halo = (-radius * 1.42).exp()
+                    * (1.0 - Self::smooth(0.96, 1.40, radius));
 
                 let mut color = [
-                    0.001 + halo * 0.030 + arms * 0.14 + dense_arm * 0.10 + gas_ridge * 0.20
-                        + bar * 0.38 + bulge * 0.55 + nucleus * 0.90,
-                    0.003 + halo * 0.040 + arms * 0.11 + dense_arm * 0.13 + gas_ridge * 0.16
-                        + bar * 0.19 + bulge * 0.34 + nucleus * 0.74,
-                    0.014 + halo * 0.120 + arms * 0.34 + dense_arm * 0.26 + gas_ridge * 0.36
-                        + secondary_spurs * 0.20 + bar * 0.12 + bulge * 0.20 + nucleus * 0.52,
+                    0.0008 + halo * 0.020
+                        + arm_mass * cloud_modulation * 0.105
+                        + arm_spine * 0.185
+                        + branches * 0.070
+                        + star_forming * 0.235
+                        + bright_filaments * 0.185
+                        + clustered_gas * 0.155
+                        + bar * 0.390
+                        + bulge * 0.780
+                        + nucleus * 1.32
+                        - dust * 0.145,
+                    0.0012 + halo * 0.030
+                        + arm_mass * cloud_modulation * 0.165
+                        + arm_spine * 0.285
+                        + branches * 0.115
+                        + star_forming * 0.075
+                        + bright_filaments * 0.105
+                        + clustered_gas * 0.060
+                        + bar * 0.235
+                        + bulge * 0.600
+                        + nucleus * 1.12
+                        - dust * 0.092,
+                    0.0040 + halo * 0.082
+                        + arm_mass * cloud_modulation * 0.355
+                        + arm_spine * 0.525
+                        + branches * 0.270
+                        + star_forming * 0.205
+                        + bright_filaments * 0.315
+                        + clustered_gas * 0.205
+                        + bar * 0.115
+                        + bulge * 0.365
+                        + nucleus * 0.86
+                        - dust * 0.058,
                 ];
-                color[0] += star_forming * 0.20 + secondary_spurs * 0.10;
-                color[1] += star_forming * 0.08 + secondary_spurs * 0.13;
-                color[2] += star_forming * 0.27 + secondary_spurs * 0.20;
-                color[0] -= dust * 0.22;
-                color[1] -= dust * 0.17;
-                color[2] -= dust * 0.10;
-
-                // Small star-forming knots sit along each arm. Their uneven
-                // placement breaks the arms into real-looking regions rather
-                // than four perfectly smooth neon ribbons.
-                for knot_index in 0..16_usize {
-                    let arm_index = knot_index % 4;
-                    let ring_index = knot_index / 4;
-                    let seed = Self::hash(knot_index * 53 + 11, knot_index * 19 + 71);
-                    let jitter = ((seed & 65_535) as f32 / 65_535.0 - 0.5) * 0.26;
-                    let knot_radius = 0.25 + ring_index as f32 * 0.16;
-                    let theta = (knot_radius / 0.20).ln()
-                        + arm_index as f32 * (TAU * 0.25) + jitter;
-                    let radial = [theta.cos(), theta.sin()];
-                    let tangent = [-radial[1], radial[0]];
-                    let center = [radial[0] * knot_radius, radial[1] * knot_radius];
-                    let dx = px - center[0];
-                    let dy = py - center[1];
-                    let along = dx * tangent[0] + dy * tangent[1];
-                    let across = dx * radial[0] + dy * radial[1];
-                    let width = 0.012 + ring_index as f32 * 0.002;
-                    let knot = (-(along / (0.045 + knot_radius * 0.01)).powi(2)
-                        - (across / width).powi(2)).exp();
-                    let knot_noise = 0.72 + 0.28 * fine_turbulence;
-                    color[0] += knot * knot_noise * 0.18;
-                    color[1] += knot * knot_noise * 0.055;
-                    color[2] += knot * knot_noise * 0.24;
-                }
-
-                // A faint halo of compact globular clusters, kept separate
-                // from the four bright spiral arms.
-                for cluster_index in 0..10_usize {
-                    let seed = Self::hash(cluster_index * 31 + 7, cluster_index * 97 + 13);
-                    let phase = ((seed >> 8) & 65_535) as f32 / 65_535.0 * TAU;
-                    let radius_seed = ((seed >> 20) & 1023) as f32 / 1023.0;
-                    let cluster_radius = 0.80 + radius_seed * 0.38;
-                    let cx = phase.cos() * cluster_radius;
-                    let cy = phase.sin() * cluster_radius * 0.72;
-                    let distance2 = (px - cx).powi(2) + (py - cy).powi(2);
-                    let cluster_glow = (-distance2 * 180.0).exp() * (0.018 + radius_seed * 0.018);
-                    color[0] += cluster_glow * 1.05;
-                    color[1] += cluster_glow * 0.84;
-                    color[2] += cluster_glow * 0.58;
-                }
 
                 let hash = Self::hash(x * 13 + 19, y * 17 + 41);
-                let phase = ((hash >> 9) & 1023) as f32 / 1023.0;
-                let star_chance = 8.0 + arms * 90.0 + dense_arm * 120.0 + bulge * 220.0 + halo * 2.0;
+                let star_roll = hash as f32 / u32::MAX as f32;
+                let star_phase = ((hash >> 9) & 1023) as f32 / 1023.0;
+                let star_density = 0.0018
+                    + arm_mass * 0.018
+                    + arm_spine * 0.014
+                    + bulge * 0.018
+                    + halo * 0.0012;
                 let mut character = ' ';
-                if ((hash % 2048) as f32) < star_chance {
-                    let twinkle = 0.965 + 0.035 * (self.time * (0.8 + phase * 1.8) + phase * 21.0).sin();
+                if star_roll < star_density {
+                    let twinkle = 0.94
+                        + 0.06 * (self.time * (0.7 + star_phase * 1.7) + star_phase * 23.0).sin();
                     let temperature = ((hash >> 21) & 255) as f32 / 255.0;
-                    let star_brightness = (0.22 + phase * 0.76) * twinkle;
-                    color[0] += (0.60 + temperature * 0.40) * star_brightness;
-                    color[1] += (0.69 + (1.0 - temperature) * 0.20) * star_brightness;
-                    color[2] += (0.86 + temperature * 0.14) * star_brightness;
-                    character = if star_brightness > 0.82 {
+                    let star_brightness = (0.34 + star_phase * 0.66) * twinkle;
+                    color[0] += (0.64 + temperature * 0.36) * star_brightness * 0.82;
+                    color[1] += (0.76 + (1.0 - temperature) * 0.08) * star_brightness * 0.82;
+                    color[2] += (1.0 - temperature * 0.34) * star_brightness * 0.82;
+                    character = if star_brightness > 0.94 {
                         '*'
-                    } else if star_brightness > 0.56 {
+                    } else if star_brightness > 0.72 {
                         '+'
                     } else {
                         '.'
                     };
                 }
 
+                for component in &mut color {
+                    let lifted = component.max(0.0).powf(0.84);
+                    *component = lifted / (1.0 + lifted * 0.22);
+                }
                 let brightness = color[0].max(color[1]).max(color[2]);
                 if character == ' ' {
-                    character = if brightness > 0.86 {
+                    character = if brightness > 0.90 {
                         '@'
-                    } else if brightness > 0.60 {
+                    } else if brightness > 0.70 {
                         '#'
-                    } else if brightness > 0.33 {
+                    } else if brightness > 0.49 {
+                        '*'
+                    } else if brightness > 0.31 {
                         '+'
-                    } else if brightness > 0.14 {
+                    } else if brightness > 0.16 {
                         ':'
-                    } else if arms > 0.12 {
-                        '.'
-                    } else if halo > 0.12 && hash % 13 == 0 {
+                    } else if arm_mass > 0.055 || halo > 0.18 {
                         '.'
                     } else {
                         ' '
                     };
                 }
 
-                let vignette = (1.0 - (screen_x * screen_x + screen_y * screen_y) * 0.055)
-                    .clamp(0.80, 1.0);
+                let vignette = (1.0 - (screen_x * screen_x + screen_y * screen_y) * 0.035)
+                    .clamp(0.88, 1.0);
                 frame[y][x] = Some(Cell {
                     character,
                     color: [
-                        (color[0].clamp(0.0, 1.0) * vignette * 255.0) as u8,
-                        (color[1].clamp(0.0, 1.0) * vignette * 255.0) as u8,
-                        (color[2].clamp(0.0, 1.0) * vignette * 255.0) as u8,
+                        (color[0] * vignette * 255.0).clamp(0.0, 255.0) as u8,
+                        (color[1] * vignette * 255.0).clamp(0.0, 255.0) as u8,
+                        (color[2] * vignette * 255.0).clamp(0.0, 255.0) as u8,
                     ],
                 });
             }

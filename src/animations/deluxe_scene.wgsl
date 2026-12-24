@@ -440,6 +440,299 @@ fn galaxy_color(screen_x: f32, screen_y: f32, aspect: f32, time: f32, x: u32, y:
 }
 
 
+
+fn cross2(a: vec2<f32>, b: vec2<f32>) -> f32 {
+    return a.x * b.y - a.y * b.x;
+}
+
+fn point_in_triangle(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, c: vec2<f32>) -> bool {
+    let d1 = cross2(b - a, p - a);
+    let d2 = cross2(c - b, p - b);
+    let d3 = cross2(a - c, p - c);
+    let has_negative = d1 < 0.0 || d2 < 0.0 || d3 < 0.0;
+    let has_positive = d1 > 0.0 || d2 > 0.0 || d3 > 0.0;
+    return !(has_negative && has_positive);
+}
+
+fn segment_distance(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
+    let ab = b - a;
+    let t = clamp(dot(p - a, ab) / max(dot(ab, ab), 0.00001), 0.0, 1.0);
+    return length(p - (a + ab * t));
+}
+
+fn fairy_fountain_color(
+    uv: vec2<f32>,
+    screen_x: f32,
+    screen_y: f32,
+    aspect: f32,
+    time: f32,
+    pixel_hash: u32,
+) -> vec4<f32> {
+    let u = uv.x;
+    let v = uv.y;
+    let physical_x = screen_x * aspect;
+    var color = vec3<f32>(0.20, 0.49, 0.77);
+    var glyph = 0u;
+
+    // A broad, clear sky with a few soft clouds and a warm sun.
+    if v < 0.55 {
+        let sky_t = soft_edge(0.0, 0.58, v);
+        color = mix(
+            vec3<f32>(0.18, 0.45, 0.76),
+            vec3<f32>(0.58, 0.79, 0.91),
+            sky_t,
+        );
+        let cloud_noise = fbm2(vec2<f32>(u * 5.4 + time * 0.012, v * 9.0 + 3.7));
+        let cloud_shape = soft_edge(0.60, 0.79, cloud_noise)
+            * (1.0 - soft_edge(0.22, 0.53, v)) * 0.72;
+        color = mix(color, vec3<f32>(0.96, 0.98, 1.0), cloud_shape);
+
+        let sun_distance = length(vec2<f32>((u - 0.235) * aspect, v - 0.155));
+        let sun_halo = exp(-sun_distance * 6.0) * 0.16;
+        color += vec3<f32>(0.28, 0.22, 0.10) * sun_halo;
+        if sun_distance < 0.053 {
+            let edge = soft_edge(0.039, 0.053, sun_distance);
+            color = vec3<f32>(1.0, 0.86 + edge * 0.11, 0.53 + edge * 0.26);
+            glyph = select(19u, 18u, sun_distance >= 0.025);
+        } else if cloud_shape > 0.52 && cloud_noise > 0.75 {
+            glyph = select(3u, 18u, cloud_noise > 0.82);
+        }
+    }
+
+    // Three overlapping mountain ridges create an open, distant horizon.
+    let peak_left = 0.075 * exp(-pow((u - 0.17) / 0.11, 2.0));
+    let peak_center = 0.125 * exp(-pow((u - 0.445) / 0.10, 2.0));
+    let peak_right = 0.085 * exp(-pow((u - 0.82) / 0.13, 2.0));
+    let ridge = 0.475 - max(max(peak_left, peak_center), peak_right)
+        + sin(u * 30.0) * 0.007;
+    if v >= ridge && v < 0.565 {
+        let depth = clamp((v - ridge) / max(0.565 - ridge, 0.001), 0.0, 1.0);
+        let rock_noise = fbm2(vec2<f32>(u * 18.0, v * 25.0));
+        color = vec3<f32>(0.33, 0.49, 0.62)
+            + vec3<f32>(0.08, 0.02, 0.01) * depth
+            + vec3<f32>(rock_noise - 0.5) * 0.06;
+        if v < ridge + 0.012 && rock_noise > 0.47 {
+            color = vec3<f32>(0.76, 0.84, 0.86);
+            glyph = select(10u, 12u, rock_noise > 0.67);
+        } else {
+            glyph = select(0u, 3u, rock_noise > 0.73);
+        }
+    }
+
+    // Sunlit grassland, gently rolling toward the mountain line.
+    if v >= 0.535 {
+        let ground_noise = fbm2(vec2<f32>(u * 10.0, v * 15.0 + time * 0.012));
+        let distance = clamp((v - 0.535) / 0.465, 0.0, 1.0);
+        let grass_light = (ground_noise - 0.5) * 0.13;
+        color = vec3<f32>(0.24, 0.48, 0.25)
+            + vec3<f32>(0.09, 0.14, 0.04) * distance
+            + vec3<f32>(grass_light, grass_light, grass_light * 0.52);
+        let hill_line = 0.545 + sin(u * 9.0) * 0.012 + cos(u * 19.0 + 1.0) * 0.005;
+        if v < hill_line + 0.045 {
+            color += vec3<f32>(0.025, 0.055, 0.020);
+        }
+        if pixel_hash % 47u == 0u && v > 0.62 {
+            color = vec3<f32>(0.44, 0.64, 0.34);
+            glyph = select(1u, 6u, pixel_hash % 3u == 0u);
+        }
+    }
+
+    // A winding pale-stone trail points directly toward the shrine.
+    if v > 0.685 {
+        let depth = clamp((v - 0.685) / 0.315, 0.0, 1.0);
+        let path_center = 0.525 + sin(depth * 4.0 + 0.55) * 0.035 - depth * 0.022;
+        let path_half = 0.018 + depth * 0.145;
+        if abs(u - path_center) < path_half {
+            let tile_id = hash2(u32(u * 60.0), u32(depth * 22.0));
+            let seam = fract(u * 42.0 + depth * 18.0);
+            color = select(
+                vec3<f32>(0.67, 0.62, 0.48),
+                vec3<f32>(0.39, 0.40, 0.34),
+                seam < 0.035 || tile_id % 11u == 0u,
+            );
+            glyph = select(0u, 10u, seam < 0.035);
+            if tile_id % 9u == 0u { glyph = 2u; }
+        }
+    }
+
+    let fountain_x = (u - 0.525) * aspect;
+    let fountain_y = v - 0.59;
+
+    // Wide stone dais, partly hidden by the bloom and the water.
+    let dais = length(vec2<f32>(fountain_x / 0.225, (fountain_y - 0.082) / 0.062));
+    if dais < 1.0 {
+        let ring = abs(dais - 0.83);
+        color = select(vec3<f32>(0.48, 0.46, 0.36), vec3<f32>(0.72, 0.65, 0.48), ring < 0.045);
+        let stone_hash = hash2(u32(uv.x * 240.0) / 4u + 31u, u32(uv.y * 180.0) / 3u + 17u);
+        glyph = select(0u, 2u, stone_hash % 13u == 0u);
+        if ring < 0.045 { glyph = 10u; }
+    }
+
+    // Gilded arch, paired columns and circular ornament medallions.
+    let arch_radius = length(vec2<f32>(fountain_x / 0.118, (fountain_y + 0.018) / 0.155));
+    if fountain_y < 0.018 && abs(arch_radius - 1.0) < 0.052 {
+        color = vec3<f32>(0.86, 0.62, 0.24);
+        glyph = select(10u, 12u, arch_radius > 0.98);
+    }
+    if fountain_y > -0.015 && fountain_y < 0.085
+        && abs(abs(fountain_x) - 0.112) < 0.010
+    {
+        color = vec3<f32>(0.82, 0.59, 0.25);
+        glyph = select(6u, 12u, (u32(uv.x * 100.0) + u32(uv.y * 100.0)) % 4u == 0u);
+    }
+    for (var side = 0u; side < 2u; side += 1u) {
+        let sign = select(-1.0, 1.0, side == 1u);
+        let medallion = pow((fountain_x - sign * 0.092) / 0.027, 2.0)
+            + pow((fountain_y + 0.061) / 0.027, 2.0);
+        if abs(medallion - 1.0) < 0.16 {
+            color = vec3<f32>(0.92, 0.72, 0.36);
+            glyph = 15u;
+        } else if medallion < 0.42 {
+            color = vec3<f32>(0.62, 0.43, 0.22);
+            glyph = 12u;
+        }
+    }
+
+    // Five broad blossom lobes give the shrine its unmistakable fairy-flower silhouette.
+    let petal_0 = length(vec2<f32>(fountain_x / 0.060, (fountain_y + 0.075) / 0.108));
+    let petal_1 = length(vec2<f32>((fountain_x + 0.083) / 0.080, (fountain_y + 0.043) / 0.080));
+    let petal_2 = length(vec2<f32>((fountain_x - 0.083) / 0.080, (fountain_y + 0.043) / 0.080));
+    let petal_3 = length(vec2<f32>((fountain_x + 0.151) / 0.074, (fountain_y - 0.012) / 0.068));
+    let petal_4 = length(vec2<f32>((fountain_x - 0.151) / 0.074, (fountain_y - 0.012) / 0.068));
+    let petal_distance = min(min(petal_0, petal_1), min(min(petal_2, petal_3), petal_4));
+    if petal_distance < 1.0 {
+        let petal_noise = fbm2(vec2<f32>(fountain_x * 22.0, fountain_y * 28.0));
+        let edge = soft_edge(0.72, 1.0, petal_distance);
+        let highlight = clamp(petal_noise * 0.55 + (1.0 - edge) * 0.24, 0.0, 1.0);
+        color = vec3<f32>(0.52, 0.18, 0.34)
+            + vec3<f32>(0.37, 0.40, 0.42) * highlight;
+        glyph = select(14u, 18u, petal_distance > 0.88);
+        if petal_noise > 0.57 && petal_distance <= 0.88 { glyph = 17u; }
+    }
+
+    // Turquoise reflecting pool and a few slow, concentric ripples.
+    let pool_distance = length(vec2<f32>(fountain_x / 0.118, (fountain_y - 0.082) / 0.032));
+    if pool_distance < 1.0 {
+        let ripple = sin(fountain_x * 45.0 + fountain_y * 31.0 - time * 0.55);
+        if pool_distance > 0.86 {
+            color = vec3<f32>(0.78, 0.70, 0.50);
+            glyph = 10u;
+        } else {
+            let wave = ripple * 0.5 + 0.5;
+            color = vec3<f32>(
+                0.08 + wave * 0.08,
+                0.44 + wave * 0.26,
+                0.55 + wave * 0.22,
+            );
+            glyph = select(0u, select(9u, 11u, ripple > 0.76), ripple < -0.74 || ripple > 0.76);
+        }
+    }
+
+    // Small pastel mushrooms and twin warm lanterns at the fountain's base.
+    for (var side = 0u; side < 2u; side += 1u) {
+        let sign = select(-1.0, 1.0, side == 1u);
+        let mushroom_x = 0.525 + sign * 0.155 / aspect;
+        let mushroom_y = 0.665;
+        let stem = abs((u - mushroom_x) * aspect) < 0.004
+            && v > mushroom_y - 0.018 && v < mushroom_y + 0.006;
+        let cap = pow(((u - mushroom_x) * aspect) / 0.018, 2.0)
+            + pow((v - (mushroom_y - 0.020)) / 0.010, 2.0);
+        if stem {
+            color = vec3<f32>(0.82, 0.79, 0.64);
+            glyph = 6u;
+        } else if cap < 1.0 {
+            color = select(vec3<f32>(0.83, 0.80, 0.67), vec3<f32>(0.93, 0.64, 0.70), side == 0u);
+            glyph = select(12u, 15u, cap < 0.4);
+        }
+        let torch_x = 0.525 + sign * 0.215 / aspect;
+        if abs(u - torch_x) * aspect < 0.007 && v > 0.55 && v < 0.64 {
+            color = vec3<f32>(0.57, 0.44, 0.25);
+            glyph = 6u;
+        }
+        let torch_light = length(vec2<f32>((u - torch_x) * aspect, v - 0.555));
+        if torch_light < 0.014 {
+            color = vec3<f32>(1.0, 0.83, 0.42);
+            glyph = 13u;
+        }
+    }
+
+    // Slow golden fairy-lights orbit the basin rather than flashing randomly.
+    for (var fairy = 0u; fairy < 6u; fairy += 1u) {
+        let angle = time * 0.22 + f32(fairy) * 1.04719755;
+        let fairy_x = 0.525 + cos(angle) * 0.115 / aspect;
+        let fairy_y = 0.535 + sin(angle) * 0.075;
+        let distance = length(vec2<f32>((u - fairy_x) * aspect, v - fairy_y));
+        let glow = exp(-distance * 125.0);
+        if glow > 0.08 {
+            color = min(color + vec3<f32>(0.58, 0.49, 0.28) * glow, vec3<f32>(1.0));
+            glyph = select(1u, select(12u, 13u, distance < 0.006), distance < 0.012);
+        }
+    }
+
+    // Sparse flower-specks across the meadow keep the open plains alive.
+    let field_hash = hash2(u32(uv.x * f32(params.size.x) * 0.9 + 7.0), u32(uv.y * f32(params.size.y) * 0.9 + 53.0));
+    if v > 0.60 && glyph == 0u && field_hash % 83u == 0u {
+        let flower = field_hash % 5u;
+        color = select(
+            vec3<f32>(0.98, 0.88, 0.66),
+            select(
+                vec3<f32>(0.88, 0.68, 0.82),
+                select(
+                    vec3<f32>(0.70, 0.82, 0.91),
+                    select(vec3<f32>(0.96, 0.93, 0.82), vec3<f32>(0.89, 0.72, 0.53), flower == 4u),
+                    flower == 3u,
+                ),
+                flower == 2u,
+            ),
+            flower == 0u,
+        );
+        glyph = select(12u, 13u, field_hash % 2u == 0u);
+    }
+
+    // A restrained golden three-triangle sigil rests in the upper-right corner.
+    let emblem_center = vec2<f32>(aspect * 0.80, -0.79);
+    let size = 0.043;
+    let p = vec2<f32>(physical_x, screen_y);
+    let top_a = vec2<f32>(emblem_center.x, emblem_center.y - size);
+    let top_b = vec2<f32>(emblem_center.x - size, emblem_center.y + size);
+    let top_c = vec2<f32>(emblem_center.x + size, emblem_center.y + size);
+    let left_a = top_b;
+    let left_b = vec2<f32>(emblem_center.x - size * 2.0, emblem_center.y + size * 3.0);
+    let left_c = vec2<f32>(emblem_center.x, emblem_center.y + size * 3.0);
+    let right_a = top_c;
+    let right_b = vec2<f32>(emblem_center.x, emblem_center.y + size * 3.0);
+    let right_c = vec2<f32>(emblem_center.x + size * 2.0, emblem_center.y + size * 3.0);
+    let top_inside = point_in_triangle(p, top_a, top_b, top_c);
+    let left_inside = point_in_triangle(p, left_a, left_b, left_c);
+    let right_inside = point_in_triangle(p, right_a, right_b, right_c);
+    let emblem_edge = min(
+        min(
+            min(segment_distance(p, top_a, top_b), segment_distance(p, top_b, top_c)),
+            segment_distance(p, top_c, top_a),
+        ),
+        min(
+            min(segment_distance(p, left_a, left_b), segment_distance(p, left_b, left_c)),
+            min(
+                segment_distance(p, left_c, left_a),
+                min(
+                    segment_distance(p, right_a, right_b),
+                    min(segment_distance(p, right_b, right_c), segment_distance(p, right_c, right_a)),
+                ),
+            ),
+        ),
+    );
+    if top_inside || left_inside || right_inside {
+        color = vec3<f32>(0.90, 0.68, 0.30);
+        glyph = select(18u, 19u, emblem_edge < 0.008);
+    } else if emblem_edge < 0.0045 {
+        color = vec3<f32>(0.97, 0.79, 0.43);
+        glyph = 12u;
+    }
+
+    let vignette = clamp(1.0 - dot(vec2<f32>(screen_x, screen_y), vec2<f32>(screen_x, screen_y)) * 0.025, 0.88, 1.0);
+    return vec4<f32>(color * vignette, f32(glyph));
+}
+
 @compute @workgroup_size(8, 8, 1)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let width = params.size.x;
@@ -486,7 +779,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             1.0,
         );
         result = vec4<f32>(result.rgb * vignette, result.a);
-    } else {
+    } else if params.size.z == 1u {
         result = galaxy_color(
             screen_x,
             screen_y,
@@ -501,6 +794,15 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             1.0,
         );
         result = vec4<f32>(result.rgb * vignette, result.a);
+    } else {
+        result = fairy_fountain_color(
+            uv,
+            screen_x,
+            screen_y,
+            max(params.motion.y, 0.35),
+            params.motion.x,
+            hash,
+        );
     }
 
     output_buffer.cells[id.y * width + id.x] = pack_cell(u32(result.a), result.rgb);

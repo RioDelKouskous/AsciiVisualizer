@@ -39,14 +39,14 @@ pub struct DeluxeScene {
 }
 
 impl DeluxeScene {
-    /// Scene 0 is Level 0; scene 1 is the Milky Way.
+    /// Scene 0 is Level 0; scene 1 is the Milky Way; scene 2 is Fairy Fountain.
     pub fn new(scene: u32) -> Self {
         Self {
             width: 80,
             height: 40,
             cell_aspect: 0.66,
             time: 0.0,
-            scene: scene.min(1),
+            scene: scene.min(2),
             flashlight_on: false,
             flashlight_aim: [0.0, 0.0],
             galaxy_paused: false,
@@ -65,10 +65,10 @@ impl DeluxeScene {
 
     fn fallback_frame(&self) -> Frame {
         let mut frame = vec![vec![None; self.width.max(1)]; self.height.max(1)];
-        if self.scene == 0 {
-            self.fallback_level_zero(&mut frame);
-        } else {
-            self.fallback_galaxy(&mut frame);
+        match self.scene {
+            0 => self.fallback_level_zero(&mut frame),
+            1 => self.fallback_galaxy(&mut frame),
+            _ => self.fallback_fairy_fountain(&mut frame),
         }
         frame
     }
@@ -384,6 +384,335 @@ impl DeluxeScene {
                     .clamp(0.72, 1.0);
                 frame[y][x] = Some(Cell {
                     character,
+                    color: [
+                        (color[0] * vignette * 255.0).clamp(0.0, 255.0) as u8,
+                        (color[1] * vignette * 255.0).clamp(0.0, 255.0) as u8,
+                        (color[2] * vignette * 255.0).clamp(0.0, 255.0) as u8,
+                    ],
+                });
+            }
+        }
+    }
+
+
+    fn fallback_fairy_fountain(&self, frame: &mut Frame) {
+        let height = frame.len();
+        let width = frame.first().map_or(0, Vec::len);
+        let aspect = (width as f32 * self.cell_aspect) / height.max(1) as f32;
+
+        for y in 0..height {
+            let v = (y as f32 + 0.5) / height.max(1) as f32;
+            let screen_y = (v - 0.5) * 2.0;
+            for x in 0..width {
+                let u = (x as f32 + 0.5) / width.max(1) as f32;
+                let screen_x = (u - 0.5) * 2.0;
+                let physical_x = screen_x * aspect;
+                let mut color = [0.20_f32, 0.49, 0.77];
+                let mut glyph = 0_usize;
+
+                // Clear blue sky, a handful of soft clouds and a warm sun.
+                if v < 0.55 {
+                    let sky_t = Self::smooth(0.0, 0.58, v);
+                    color = [
+                        0.18 + (0.58 - 0.18) * sky_t,
+                        0.45 + (0.79 - 0.45) * sky_t,
+                        0.76 + (0.91 - 0.76) * sky_t,
+                    ];
+                    let cloud_noise = Self::fbm(
+                        u * 5.4 + self.time * 0.012,
+                        v * 9.0 + 3.7,
+                    );
+                    let cloud_shape = Self::smooth(0.60, 0.79, cloud_noise)
+                        * (1.0 - Self::smooth(0.22, 0.53, v))
+                        * 0.72;
+                    for channel in 0..3 {
+                        color[channel] += ([0.96, 0.98, 1.0][channel] - color[channel])
+                            * cloud_shape;
+                    }
+                    let sun_dist = ((u - 0.235) * aspect).hypot(v - 0.155);
+                    let sun_halo = (-sun_dist * 6.0).exp() * 0.16;
+                    for channel in 0..3 {
+                        color[channel] += [0.28, 0.22, 0.10][channel] * sun_halo;
+                    }
+                    if sun_dist < 0.053 {
+                        let edge = Self::smooth(0.039, 0.053, sun_dist);
+                        color = [
+                            1.0,
+                            0.86 + edge * 0.11,
+                            0.53 + edge * 0.26,
+                        ];
+                        glyph = if sun_dist < 0.025 { 19 } else { 18 };
+                    } else if cloud_shape > 0.52 && cloud_noise > 0.75 {
+                        glyph = if cloud_noise > 0.82 { 18 } else { 3 };
+                    }
+                }
+
+                // Layered Hyrule-like mountain silhouettes and a distant green ridge.
+                let peak_left = 0.075 * (-(u - 0.17).powi(2) / 0.012).exp();
+                let peak_center = 0.125 * (-(u - 0.445).powi(2) / 0.010).exp();
+                let peak_right = 0.085 * (-(u - 0.82).powi(2) / 0.016).exp();
+                let ridge = 0.475 - peak_left.max(peak_center).max(peak_right)
+                    + (u * 30.0).sin() * 0.007;
+                if v >= ridge && v < 0.565 {
+                    let depth = ((v - ridge) / (0.565 - ridge).max(0.001)).clamp(0.0, 1.0);
+                    let rock_noise = Self::fbm(u * 18.0, v * 25.0);
+                    color = [
+                        0.33 + depth * 0.08 + (rock_noise - 0.5) * 0.07,
+                        0.49 + depth * 0.02 + (rock_noise - 0.5) * 0.06,
+                        0.62 + depth * 0.01 + (rock_noise - 0.5) * 0.05,
+                    ];
+                    if v < ridge + 0.012 && rock_noise > 0.47 {
+                        color = [0.76, 0.84, 0.86];
+                        glyph = if rock_noise > 0.67 { 12 } else { 10 };
+                    } else {
+                        glyph = if rock_noise > 0.73 { 3 } else { 0 };
+                    }
+                }
+
+                // Open meadow with soft rolling hills and a sunlit foreground.
+                if v >= 0.535 {
+                    let ground_noise = Self::fbm(u * 10.0, v * 15.0 + self.time * 0.012);
+                    let distance = ((v - 0.535) / 0.465).clamp(0.0, 1.0);
+                    let grass_light = (ground_noise - 0.5) * 0.13;
+                    color = [
+                        0.24 + distance * 0.09 + grass_light,
+                        0.48 + distance * 0.14 + grass_light,
+                        0.25 + distance * 0.04 + grass_light * 0.52,
+                    ];
+                    let hill_line = 0.545
+                        + (u * 9.0).sin() * 0.012
+                        + (u * 19.0 + 1.0).cos() * 0.005;
+                    if v < hill_line + 0.045 {
+                        color[0] += 0.025;
+                        color[1] += 0.055;
+                        color[2] += 0.020;
+                    }
+                    let ground_hash = Self::hash(x * 13 + 19, y * 17 + 41);
+                    if ground_hash % 47 == 0 && v > 0.62 {
+                        color = [0.44, 0.64, 0.34];
+                        glyph = if ground_hash % 3 == 0 { 6 } else { 1 };
+                    }
+                }
+
+                // A winding pale-stone path leads toward the fountain.
+                if v > 0.685 {
+                    let depth = ((v - 0.685) / 0.315).clamp(0.0, 1.0);
+                    let path_center = 0.525
+                        + (depth * 4.0 + 0.55).sin() * 0.035
+                        - depth * 0.022;
+                    let path_half = 0.018 + depth * 0.145;
+                    if (u - path_center).abs() < path_half {
+                        let tile = Self::hash((u * 60.0) as usize, (depth * 22.0) as usize);
+                        let seam = (u * 42.0 + depth * 18.0).fract();
+                        color = if seam < 0.035 || tile % 11 == 0 {
+                            [0.39, 0.40, 0.34]
+                        } else {
+                            [0.67, 0.62, 0.48]
+                        };
+                        glyph = if seam < 0.035 { 10 } else if tile % 9 == 0 { 2 } else { 0 };
+                    }
+                }
+
+                // Broad circular stone dais beneath the flower and pool.
+                let fountain_x = (u - 0.525) * aspect;
+                let fountain_y = v - 0.59;
+                let dais = ((fountain_x / 0.225).powi(2)
+                    + ((fountain_y - 0.082) / 0.062).powi(2)).sqrt();
+                if dais < 1.0 {
+                    let ring = (dais - 0.83).abs();
+                    color = if ring < 0.045 {
+                        [0.72, 0.65, 0.48]
+                    } else {
+                        [0.48, 0.46, 0.36]
+                    };
+                    let stone_hash = Self::hash(x / 4 + 31, y / 3 + 17);
+                    glyph = if ring < 0.045 { 10 } else if stone_hash % 13 == 0 { 2 } else { 0 };
+                }
+
+                // Ornate golden rear arch, its paired columns and round medallions.
+                let arch_r = ((fountain_x / 0.118).powi(2)
+                    + ((fountain_y + 0.018) / 0.155).powi(2)).sqrt();
+                if fountain_y < 0.018 && (arch_r - 1.0).abs() < 0.052 {
+                    color = [0.86, 0.62, 0.24];
+                    glyph = if arch_r > 0.98 { 12 } else { 10 };
+                }
+                if fountain_y > -0.015 && fountain_y < 0.085
+                    && (fountain_x.abs() - 0.112).abs() < 0.010
+                {
+                    color = [0.82, 0.59, 0.25];
+                    glyph = if (y + x) % 4 == 0 { 12 } else { 6 };
+                }
+                for side in [-1.0_f32, 1.0] {
+                    let medallion = ((fountain_x - side * 0.092) / 0.027).powi(2)
+                        + ((fountain_y + 0.061) / 0.027).powi(2);
+                    if (medallion - 1.0).abs() < 0.16 {
+                        color = [0.92, 0.72, 0.36];
+                        glyph = 15;
+                    } else if medallion < 0.42 {
+                        color = [0.62, 0.43, 0.22];
+                        glyph = 12;
+                    }
+                }
+
+                // Oversized pink flower petals surrounding the sacred basin.
+                let petals = [
+                    (0.0_f32, -0.075_f32, 0.060_f32, 0.108_f32),
+                    (-0.083, -0.043, 0.080, 0.080),
+                    (0.083, -0.043, 0.080, 0.080),
+                    (-0.151, 0.012, 0.074, 0.068),
+                    (0.151, 0.012, 0.074, 0.068),
+                ];
+                let mut petal_distance = 99.0_f32;
+                for (px, py, rx, ry) in petals {
+                    let distance = (((fountain_x - px) / rx).powi(2)
+                        + ((fountain_y - py) / ry).powi(2)).sqrt();
+                    petal_distance = petal_distance.min(distance);
+                }
+                if petal_distance < 1.0 {
+                    let petal_noise = Self::fbm(fountain_x * 22.0, fountain_y * 28.0);
+                    let edge = Self::smooth(0.72, 1.0, petal_distance);
+                    let highlight = (petal_noise * 0.55 + (1.0 - edge) * 0.24).clamp(0.0, 1.0);
+                    color = [
+                        0.52 + highlight * 0.37,
+                        0.18 + highlight * 0.40,
+                        0.34 + highlight * 0.42,
+                    ];
+                    glyph = if petal_distance > 0.88 { 18 } else if petal_noise > 0.57 { 17 } else { 14 };
+                }
+
+                // A luminous turquoise pool with concentric ripples.
+                let pool_d = ((fountain_x / 0.118).powi(2)
+                    + ((fountain_y - 0.082) / 0.032).powi(2)).sqrt();
+                if pool_d < 1.0 {
+                    let ripple = (fountain_x * 45.0 + fountain_y * 31.0 - self.time * 0.55).sin();
+                    if pool_d > 0.86 {
+                        color = [0.78, 0.70, 0.50];
+                        glyph = 10;
+                    } else {
+                        color = [
+                            0.08 + (ripple * 0.5 + 0.5) * 0.08,
+                            0.44 + (ripple * 0.5 + 0.5) * 0.26,
+                            0.55 + (ripple * 0.5 + 0.5) * 0.22,
+                        ];
+                        glyph = if ripple > 0.76 { 11 } else if ripple < -0.74 { 9 } else { 0 };
+                    }
+                }
+
+                // Tiny pastel mushrooms, wildflowers and two warm lanterns.
+                for side in [-1.0_f32, 1.0] {
+                    let mushroom_x = 0.525 + side * 0.155 / aspect;
+                    let mushroom_y = 0.665;
+                    let stem = ((u - mushroom_x) * aspect).abs() < 0.004
+                        && v > mushroom_y - 0.018 && v < mushroom_y + 0.006;
+                    let cap = (((u - mushroom_x) * aspect) / 0.018).powi(2)
+                        + ((v - (mushroom_y - 0.020)) / 0.010).powi(2);
+                    if stem {
+                        color = [0.82, 0.79, 0.64];
+                        glyph = 6;
+                    } else if cap < 1.0 {
+                        color = if side < 0.0 { [0.93, 0.64, 0.70] } else { [0.83, 0.80, 0.67] };
+                        glyph = cap < 0.4 { 15 } else { 12 };
+                    }
+                    let torch_x = 0.525 + side * 0.215 / aspect;
+                    if (u - torch_x).abs() * aspect < 0.007 && v > 0.55 && v < 0.64 {
+                        color = [0.57, 0.44, 0.25];
+                        glyph = 6;
+                    }
+                    let torch_light = ((u - torch_x) * aspect).hypot(v - 0.555);
+                    if torch_light < 0.014 {
+                        color = [1.0, 0.83, 0.42];
+                        glyph = 13;
+                    }
+                }
+
+                // Fairies and motes drift slowly around the fountain.
+                for fairy in 0..6 {
+                    let angle = self.time * 0.22 + fairy as f32 * std::f32::consts::TAU / 6.0;
+                    let fx = 0.525 + angle.cos() * 0.115 / aspect;
+                    let fy = 0.535 + angle.sin() * 0.075;
+                    let d = ((u - fx) * aspect).hypot(v - fy);
+                    let glow = (-d * 125.0).exp();
+                    if glow > 0.08 {
+                        color[0] = (color[0] + glow * 0.58).min(1.0);
+                        color[1] = (color[1] + glow * 0.49).min(1.0);
+                        color[2] = (color[2] + glow * 0.28).min(1.0);
+                        glyph = if d < 0.006 { 13 } else if d < 0.012 { 12 } else { 1 };
+                    }
+                }
+
+                // Fine meadow flowers and shimmering particles, kept sparse.
+                let field_hash = Self::hash(x * 19 + 7, y * 11 + 53);
+                if v > 0.60 && glyph == 0 && field_hash % 83 == 0 {
+                    let flower = field_hash % 5;
+                    color = match flower {
+                        0 => [0.98, 0.88, 0.66],
+                        1 => [0.88, 0.68, 0.82],
+                        2 => [0.70, 0.82, 0.91],
+                        3 => [0.96, 0.93, 0.82],
+                        _ => [0.89, 0.72, 0.53],
+                    };
+                    glyph = if field_hash % 2 == 0 { 13 } else { 12 };
+                }
+
+                // A restrained golden Triforce-like three-triangle emblem in the sky corner.
+                let emblem_center = [aspect * 0.80, -0.79];
+                let size = 0.043_f32;
+                let p = [physical_x, screen_y];
+                let top_a = [emblem_center[0], emblem_center[1] - size];
+                let top_b = [emblem_center[0] - size, emblem_center[1] + size];
+                let top_c = [emblem_center[0] + size, emblem_center[1] + size];
+                let left_a = top_b;
+                let left_b = [emblem_center[0] - size * 2.0, emblem_center[1] + size * 3.0];
+                let left_c = [emblem_center[0], emblem_center[1] + size * 3.0];
+                let right_a = top_c;
+                let right_b = [emblem_center[0], emblem_center[1] + size * 3.0];
+                let right_c = [emblem_center[0] + size * 2.0, emblem_center[1] + size * 3.0];
+                let triangles = [
+                    (top_a, top_b, top_c),
+                    (left_a, left_b, left_c),
+                    (right_a, right_b, right_c),
+                ];
+                let mut emblem_inside = false;
+                let mut emblem_edge = 1.0_f32;
+                for (a, b, c) in triangles {
+                    let cross = |p1: [f32; 2], p2: [f32; 2], p3: [f32; 2]| {
+                        (p2[0] - p1[0]) * (p3[1] - p1[1])
+                            - (p2[1] - p1[1]) * (p3[0] - p1[0])
+                    };
+                    let d1 = cross(a, b, p);
+                    let d2 = cross(b, c, p);
+                    let d3 = cross(c, a, p);
+                    let has_neg = d1 < 0.0 || d2 < 0.0 || d3 < 0.0;
+                    let has_pos = d1 > 0.0 || d2 > 0.0 || d3 > 0.0;
+                    emblem_inside |= !(has_neg && has_pos);
+                    let segment_distance = |start: [f32; 2], end: [f32; 2]| {
+                        let dx = end[0] - start[0];
+                        let dy = end[1] - start[1];
+                        let length_sq = dx * dx + dy * dy;
+                        let t = (((p[0] - start[0]) * dx + (p[1] - start[1]) * dy)
+                            / length_sq.max(0.00001)).clamp(0.0, 1.0);
+                        let qx = start[0] + dx * t;
+                        let qy = start[1] + dy * t;
+                        (p[0] - qx).hypot(p[1] - qy)
+                    };
+                    emblem_edge = emblem_edge
+                        .min(segment_distance(a, b))
+                        .min(segment_distance(b, c))
+                        .min(segment_distance(c, a));
+                }
+                if emblem_inside {
+                    color = [0.90, 0.68, 0.30];
+                    glyph = if emblem_edge < 0.008 { 19 } else { 18 };
+                } else if emblem_edge < 0.0045 {
+                    color = [0.97, 0.79, 0.43];
+                    glyph = 12;
+                }
+
+                let vignette = (1.0
+                    - (screen_x * screen_x + screen_y * screen_y) * 0.025)
+                    .clamp(0.88, 1.0);
+                frame[y][x] = Some(Cell {
+                    character: ASCII_SURFACE_RAMP[glyph.min(19)],
                     color: [
                         (color[0] * vignette * 255.0).clamp(0.0, 255.0) as u8,
                         (color[1] * vignette * 255.0).clamp(0.0, 255.0) as u8,

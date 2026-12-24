@@ -74,6 +74,7 @@ pub enum AnimationKind {
     LiminalArchive,
     MilkyWay,
     Ton618,
+    FairyFountain,
 }
 
 impl AnimationKind {
@@ -116,6 +117,7 @@ impl AnimationKind {
             Self::LiminalArchive => "Liminal Archive",
             Self::MilkyWay => "The Milky Way",
             Self::Ton618 => "TON 618",
+            Self::FairyFountain => "Fairy Fountain",
         }
     }
 
@@ -158,6 +160,7 @@ impl AnimationKind {
             Self::LiminalArchive => "An endless yellow-lit corridor beyond the familiar internet",
             Self::MilkyWay => "A vast, tilted spiral galaxy with glowing arms and a living core",
             Self::Ton618 => "An ultramassive quasar with a gravitationally lensed accretion disk",
+            Self::FairyFountain => "A sunlit meadow hides an ancient fountain blooming with fairy light",
         }
     }
 
@@ -200,6 +203,7 @@ impl AnimationKind {
             Self::LiminalArchive => Box::new(deluxe::DeluxeScene::new(0)),
             Self::MilkyWay => Box::new(deluxe::DeluxeScene::new(1)),
             Self::Ton618 => Box::new(ton618::Ton618::new()),
+            Self::FairyFountain => Box::new(deluxe::DeluxeScene::new(2)),
         }
     }
 }

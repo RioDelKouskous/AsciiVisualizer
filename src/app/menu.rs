@@ -2559,7 +2559,7 @@ fn show_environment_plus_page(ui: &mut egui::Ui, time: f32) -> (bool, Option<Ani
     );
     ui.add_space(5.0);
     ui.label(
-        egui::RichText::new("FOUR SIGNATURE EXPERIENCES  ·  GPU-ACCELERATED DETAIL  ·  NO PAYWALL")
+        egui::RichText::new("FIVE SIGNATURE EXPERIENCES  ·  GPU-ACCELERATED DETAIL  ·  NO PAYWALL")
             .size(8.0)
             .color(egui::Color32::from_rgb(171, 137, 91)),
     );
@@ -2572,6 +2572,7 @@ fn show_environment_plus_page(ui: &mut egui::Ui, time: f32) -> (bool, Option<Ani
         AnimationKind::LiminalArchive,
         AnimationKind::MilkyWay,
         AnimationKind::Ton618,
+        AnimationKind::FairyFountain,
     ];
     let available = ui.available_width();
     let columns = if available >= 900.0 {
@@ -2687,6 +2688,7 @@ fn deluxe_environment_card(
         AnimationKind::LiminalArchive => paint_liminal_preview(painter, preview_rect, time),
         AnimationKind::MilkyWay => paint_milky_way_preview(painter, preview_rect, time),
         AnimationKind::Ton618 => paint_ton618_preview(painter, preview_rect, time),
+        AnimationKind::FairyFountain => paint_fairy_fountain_preview(painter, preview_rect, time),
         _ => {}
     }
 
@@ -2698,13 +2700,15 @@ fn deluxe_environment_card(
         0 => "01 / SIGNATURE",
         1 => "02 / LIMINAL HORROR",
         2 => "03 / DEEP SPACE",
-        _ => "04 / QUASAR",
+        3 => "04 / QUASAR",
+        _ => "05 / FAIRY FOUNTAIN",
     };
     let description = match kind {
         AnimationKind::CarmineEye => "A LIVING EYE THAT TRACKS YOUR GAZE.",
         AnimationKind::LiminalArchive => "LEVEL 0: AN EMPTY, ENDLESS MAZE OF YELLOW OFFICE ROOMS.",
         AnimationKind::MilkyWay => "A DETAILED BARRED SPIRAL WITH DUST LANES AND STAR-FORMING ARMS.",
         AnimationKind::Ton618 => "AN ULTRAMASSIVE QUASAR WITH A WARPED, LUMINOUS ACCRETION DISK.",
+        AnimationKind::FairyFountain => "A SUNLIT MEADOW LEADS TO AN ANCIENT, GILDED FAIRY SHRINE.",
         _ => "",
     };
     let feature = match kind {
@@ -2712,6 +2716,7 @@ fn deluxe_environment_card(
         AnimationKind::LiminalArchive => "HOLD LEFT CLICK  ·  MOVE CURSOR TO AIM FLASHLIGHT",
         AnimationKind::MilkyWay => "LEFT CLICK  ·  PAUSE / RESUME SLOW ROTATION",
         AnimationKind::Ton618 => "LENSING  ·  PHOTON RING  ·  HOT DISK",
+        AnimationKind::FairyFountain => "FLOWER SHRINE  ·  FAIRY LIGHTS  ·  GOLDEN TRIAD",
         _ => "",
     };
     painter.text(
@@ -2847,6 +2852,164 @@ fn paint_ton618_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
         hole * 1.15,
         egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(225, 160, 114, 75)),
     );
+}
+
+fn paint_fairy_fountain_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
+    let sky = egui::Color32::from_rgb(70, 145, 207);
+    let horizon = egui::Color32::from_rgb(159, 202, 202);
+    let grass = egui::Color32::from_rgb(83, 143, 79);
+    painter.rect_filled(rect, 9.0, sky);
+    painter.rect_filled(
+        egui::Rect::from_min_max(
+            egui::pos2(rect.left(), rect.top() + rect.height() * 0.52),
+            rect.max,
+        ),
+        0.0,
+        grass,
+    );
+    painter.circle_filled(
+        egui::pos2(rect.left() + rect.width() * 0.22, rect.top() + rect.height() * 0.18),
+        rect.width() * 0.055,
+        egui::Color32::from_rgb(255, 226, 151),
+    );
+    painter.circle_stroke(
+        egui::pos2(rect.left() + rect.width() * 0.22, rect.top() + rect.height() * 0.18),
+        rect.width() * 0.082,
+        egui::Stroke::new(1.2_f32, egui::Color32::from_rgba_unmultiplied(255, 228, 163, 90)),
+    );
+    let mountain = [
+        egui::pos2(rect.left(), rect.top() + rect.height() * 0.50),
+        egui::pos2(rect.left() + rect.width() * 0.13, rect.top() + rect.height() * 0.34),
+        egui::pos2(rect.left() + rect.width() * 0.27, rect.top() + rect.height() * 0.43),
+        egui::pos2(rect.left() + rect.width() * 0.45, rect.top() + rect.height() * 0.29),
+        egui::pos2(rect.left() + rect.width() * 0.62, rect.top() + rect.height() * 0.43),
+        egui::pos2(rect.left() + rect.width() * 0.80, rect.top() + rect.height() * 0.33),
+        egui::pos2(rect.right(), rect.top() + rect.height() * 0.48),
+        egui::pos2(rect.right(), rect.top() + rect.height() * 0.56),
+        egui::pos2(rect.left(), rect.top() + rect.height() * 0.56),
+    ];
+    painter.add(egui::Shape::convex_polygon(
+        mountain.to_vec(),
+        egui::Color32::from_rgb(84, 126, 158),
+        egui::Stroke::new(0.0_f32, egui::Color32::TRANSPARENT),
+    ));
+    let hill = [
+        rect.left_bottom(),
+        egui::pos2(rect.left(), rect.top() + rect.height() * 0.61),
+        egui::pos2(rect.left() + rect.width() * 0.25, rect.top() + rect.height() * 0.55),
+        egui::pos2(rect.left() + rect.width() * 0.48, rect.top() + rect.height() * 0.62),
+        egui::pos2(rect.left() + rect.width() * 0.72, rect.top() + rect.height() * 0.56),
+        egui::pos2(rect.right(), rect.top() + rect.height() * 0.61),
+        rect.right_bottom(),
+    ];
+    painter.add(egui::Shape::convex_polygon(
+        hill.to_vec(),
+        egui::Color32::from_rgb(102, 166, 87),
+        egui::Stroke::new(0.0_f32, egui::Color32::TRANSPARENT),
+    ));
+
+    let cx = rect.left() + rect.width() * 0.55;
+    let base_y = rect.top() + rect.height() * 0.77;
+    let gold = egui::Color32::from_rgb(238, 189, 92);
+    let pink = egui::Color32::from_rgb(220, 121, 152);
+    // A few oversized petals around the pool.
+    for (dx, dy, rx, ry) in [
+        (0.0_f32, -0.16_f32, 0.075_f32, 0.23_f32),
+        (-0.12, -0.10, 0.11, 0.17),
+        (0.12, -0.10, 0.11, 0.17),
+        (-0.20, -0.02, 0.10, 0.12),
+        (0.20, -0.02, 0.10, 0.12),
+    ] {
+        let center = egui::pos2(cx + dx * rect.width(), base_y + dy * rect.height());
+        painter.add(egui::Shape::ellipse_filled(
+            center,
+            egui::vec2(rx * rect.width(), ry * rect.height()),
+            pink,
+        ));
+        painter.add(egui::Shape::ellipse_stroke(
+            center,
+            egui::vec2(rx * rect.width(), ry * rect.height()),
+            egui::Stroke::new(0.8_f32, egui::Color32::from_rgb(247, 185, 194)),
+        ));
+    }
+    painter.circle_stroke(
+        egui::pos2(cx, base_y - rect.height() * 0.18),
+        rect.width() * 0.19,
+        egui::Stroke::new(2.0_f32, gold),
+    );
+    painter.circle_stroke(
+        egui::pos2(cx, base_y - rect.height() * 0.18),
+        rect.width() * 0.15,
+        egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(255, 224, 155)),
+    );
+    painter.rect_filled(
+        egui::Rect::from_center_size(
+            egui::pos2(cx, base_y - rect.height() * 0.07),
+            egui::vec2(rect.width() * 0.34, rect.height() * 0.08),
+        ),
+        5.0,
+        egui::Color32::from_rgb(72, 153, 170),
+    );
+    painter.rect_stroke(
+        egui::Rect::from_center_size(
+            egui::pos2(cx, base_y - rect.height() * 0.07),
+            egui::vec2(rect.width() * 0.34, rect.height() * 0.08),
+        ),
+        5.0,
+        egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(223, 201, 145)),
+        egui::StrokeKind::Outside,
+    );
+    // A winding stone path and a few moving fairy glints.
+    painter.line_segment(
+        [
+            egui::pos2(rect.left() + rect.width() * 0.48, rect.bottom()),
+            egui::pos2(cx - rect.width() * 0.10, base_y),
+        ],
+        egui::Stroke::new(5.0_f32, egui::Color32::from_rgb(190, 177, 139)),
+    );
+    painter.line_segment(
+        [
+            egui::pos2(rect.left() + rect.width() * 0.52, rect.bottom()),
+            egui::pos2(cx + rect.width() * 0.10, base_y),
+        ],
+        egui::Stroke::new(5.0_f32, egui::Color32::from_rgb(190, 177, 139)),
+    );
+    for index in 0..5 {
+        let angle = time * 0.35 + index as f32 * std::f32::consts::TAU / 5.0;
+        let point = egui::pos2(
+            cx + angle.cos() * rect.width() * 0.20,
+            base_y - rect.height() * 0.18 + angle.sin() * rect.height() * 0.20,
+        );
+        painter.circle_filled(point, 1.5 + (angle.sin() * 0.5 + 0.5), egui::Color32::from_rgb(255, 239, 177));
+    }
+
+    // Three small golden triangles sit quietly in the top-right sky.
+    let emblem = egui::pos2(rect.right() - rect.width() * 0.12, rect.top() + rect.height() * 0.14);
+    let scale = rect.width() * 0.012;
+    for points in [
+        [
+            egui::pos2(emblem.x, emblem.y - scale),
+            egui::pos2(emblem.x - scale, emblem.y + scale),
+            egui::pos2(emblem.x + scale, emblem.y + scale),
+        ],
+        [
+            egui::pos2(emblem.x - scale, emblem.y + scale),
+            egui::pos2(emblem.x - scale * 2.0, emblem.y + scale * 3.0),
+            egui::pos2(emblem.x, emblem.y + scale * 3.0),
+        ],
+        [
+            egui::pos2(emblem.x + scale, emblem.y + scale),
+            egui::pos2(emblem.x, emblem.y + scale * 3.0),
+            egui::pos2(emblem.x + scale * 2.0, emblem.y + scale * 3.0),
+        ],
+    ] {
+        painter.add(egui::Shape::convex_polygon(
+            points.to_vec(),
+            egui::Color32::from_rgba_unmultiplied(255, 215, 144, 190),
+            egui::Stroke::new(0.8_f32, egui::Color32::from_rgb(255, 233, 178)),
+        ));
+    }
+    let _ = horizon;
 }
 
 fn paint_liminal_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
@@ -3599,6 +3762,7 @@ fn environment_key(kind: AnimationKind) -> &'static str {
         AnimationKind::LiminalArchive => "liminal_archive",
         AnimationKind::MilkyWay => "milky_way",
         AnimationKind::Ton618 => "ton618",
+        AnimationKind::FairyFountain => "fairy_fountain",
     }
 }
 
@@ -3641,6 +3805,7 @@ fn palette_for(kind: AnimationKind) -> CardPalette {
         AnimationKind::LiminalArchive => CardPalette { start: [36, 32, 18], middle: [132, 108, 57], end: [255, 224, 142] },
         AnimationKind::MilkyWay => CardPalette { start: [13, 18, 60], middle: [103, 76, 182], end: [170, 223, 255] },
         AnimationKind::Ton618 => CardPalette { start: [8, 10, 23], middle: [156, 80, 46], end: [255, 224, 172] },
+        AnimationKind::FairyFountain => CardPalette { start: [27, 73, 132], middle: [83, 151, 115], end: [255, 215, 144] },
     }
 }
 
@@ -4273,6 +4438,22 @@ fn paint_environment_icon(
                 let a = time * 0.1 + i as f32 * std::f32::consts::TAU / 5.0;
                 icon_dot(painter, center, a.cos() * 12.0, a.sin() * 5.0, 0.8, scale, accent);
             }
+        }
+        AnimationKind::FairyFountain => {
+            // A blossom shrine, reflecting pool and the small three-triangle mark.
+            icon_circle(painter, center, 0.0, 5.0, 11.0, scale, thin);
+            icon_polyline(painter, center, &[(-13.0, 11.0), (-9.0, 8.0), (0.0, 10.0), (9.0, 8.0), (13.0, 11.0)], scale, stroke);
+            icon_polyline(painter, center, &[(-9.0, -1.0), (-8.0, -8.0), (0.0, -13.0), (8.0, -8.0), (9.0, -1.0)], scale, bold);
+            icon_polyline(painter, center, &[(-7.0, -5.0), (-12.0, -9.0), (-11.0, -2.0)], scale, stroke);
+            icon_polyline(painter, center, &[(7.0, -5.0), (12.0, -9.0), (11.0, -2.0)], scale, stroke);
+            icon_circle(painter, center, 0.0, 5.0, 6.5, scale, thin);
+            icon_polyline(painter, center, &[(-2.0, -14.0), (0.0, -18.0), (2.0, -14.0)], scale, accent);
+            for (x, y) in [(-8.0_f32, -13.0_f32), (8.0, -12.0), (0.0, -18.0)] {
+                icon_dot(painter, center, x, y + pulse, 1.0, scale, accent);
+            }
+            icon_polyline(painter, center, &[(-13.0, -16.0), (-11.0, -12.0), (-9.0, -16.0)], scale, bold);
+            icon_polyline(painter, center, &[(-11.0, -12.0), (-13.0, -8.0), (-9.0, -8.0), (-11.0, -12.0)], scale, bold);
+            icon_polyline(painter, center, &[(-9.0, -8.0), (-7.0, -4.0), (-5.0, -8.0)], scale, bold);
         }
         AnimationKind::Ton618 => {
             // Event horizon, photon ring and an edge-on quasar disk.

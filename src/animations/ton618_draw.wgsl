@@ -73,7 +73,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         discard;
     }
     let coverage = textureSample(glyph_atlas, glyph_sampler, input.uv).r;
-    if coverage < 0.5 {
+    if coverage < 0.015 {
         discard;
     }
 

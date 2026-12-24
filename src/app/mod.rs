@@ -569,7 +569,7 @@ fn show_interruption_screen(
                     let py = focus_rect.top() + y as f32;
                     focus_painter.line_segment(
                         [egui::pos2(focus_rect.left(), py), egui::pos2(focus_rect.right(), py)],
-                        egui::Stroke::new(1.0, egui::Color32::from_black_alpha(76)),
+                        egui::Stroke::new(1.0_f32, egui::Color32::from_black_alpha(76)),
                     );
                 }
                 focus_painter.rect_stroke(

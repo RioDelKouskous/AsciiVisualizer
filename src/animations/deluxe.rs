@@ -419,7 +419,8 @@ impl DeluxeScene {
                         0.76 + (0.91 - 0.76) * sky_t,
                     ];
                     let cloud_noise = Self::fbm(
-                        u * 5.4 + self.time * 0.012,
+                        u * 5.4 + self.time * 0.055
+                            + (v * 15.0 + self.time * 0.22).sin() * 0.015,
                         v * 9.0 + 3.7,
                     );
                     let cloud_shape = Self::smooth(0.60, 0.79, cloud_noise)
@@ -473,7 +474,8 @@ impl DeluxeScene {
                 if v >= 0.535 {
                     let ground_noise = Self::fbm(u * 10.0, v * 15.0 + self.time * 0.012);
                     let distance = ((v - 0.535) / 0.465).clamp(0.0, 1.0);
-                    let grass_light = (ground_noise - 0.5) * 0.13;
+                    let meadow_breeze = (self.time * 1.15 + u * 13.0 + v * 3.8).sin();
+                    let grass_light = (ground_noise - 0.5) * 0.13 + meadow_breeze * 0.012;
                     color = [
                         0.24 + distance * 0.09 + grass_light,
                         0.48 + distance * 0.14 + grass_light,
@@ -498,11 +500,13 @@ impl DeluxeScene {
                             2 => [0.29, 0.61, 0.27],
                             _ => [0.48, 0.75, 0.36],
                         };
+                        let blade_wind = (self.time * 1.35 + u * 13.0 + v * 4.5).sin();
+                        color[1] = (color[1] + blade_wind * 0.025).clamp(0.0, 1.0);
                         glyph = match blade {
-                            0 => 6,
-                            1 => 7,
-                            2 => 8,
-                            _ => 5,
+                            0 => if blade_wind > 0.18 { 7 } else if blade_wind < -0.18 { 8 } else { 6 },
+                            1 => if blade_wind > 0.0 { 7 } else { 6 },
+                            2 => if blade_wind < 0.0 { 8 } else { 6 },
+                            _ => if blade_wind > 0.55 { 7 } else if blade_wind < -0.55 { 8 } else { 5 },
                         };
                     }
                 }
@@ -575,14 +579,15 @@ impl DeluxeScene {
                     (-0.151, 0.012, 0.074, 0.068),
                     (0.151, 0.012, 0.074, 0.068),
                 ];
+                let petal_wind_x = fountain_x - (self.time * 0.82 + fountain_y * 7.0).sin() * 0.004;
                 let mut petal_distance = 99.0_f32;
                 for (px, py, rx, ry) in petals {
-                    let distance = (((fountain_x - px) / rx).powi(2)
+                    let distance = (((petal_wind_x - px) / rx).powi(2)
                         + ((fountain_y - py) / ry).powi(2)).sqrt();
                     petal_distance = petal_distance.min(distance);
                 }
                 if petal_distance < 1.0 {
-                    let petal_noise = Self::fbm(fountain_x * 22.0, fountain_y * 28.0);
+                    let petal_noise = Self::fbm(petal_wind_x * 22.0, fountain_y * 28.0);
                     let edge = Self::smooth(0.72, 1.0, petal_distance);
                     let highlight = (petal_noise * 0.55 + (1.0 - edge) * 0.24).clamp(0.0, 1.0);
                     color = [
@@ -654,7 +659,12 @@ impl DeluxeScene {
                 }
 
                 // Fine meadow flowers and shimmering particles, kept sparse.
-                let field_hash = Self::hash(x * 19 + 7, y * 11 + 53);
+                let flower_wind = (self.time * 0.92 + u * 11.0 + v * 3.0).sin();
+                let flower_u = (u - self.time * 0.003 - flower_wind * 0.0015).rem_euclid(1.0);
+                let field_hash = Self::hash(
+                    (flower_u * width as f32) as usize * 19 + 7,
+                    y * 11 + 53,
+                );
                 if v > 0.60 && glyph == 0 && field_hash % 83 == 0 {
                     let flower = field_hash % 5;
                     color = match flower {
@@ -713,12 +723,23 @@ impl DeluxeScene {
                         .min(segment_distance(b, c))
                         .min(segment_distance(c, a));
                 }
+                let sigil_pulse = (self.time * 0.58 - 1.05).sin().max(0.0).powi(10);
+                let sigil_halo = (-emblem_edge * 42.0).exp() * sigil_pulse;
                 if emblem_inside {
-                    color = [0.90, 0.68, 0.30];
+                    color = [
+                        0.90 + sigil_pulse * 0.10,
+                        0.68 + sigil_pulse * 0.21,
+                        0.30 + sigil_pulse * 0.25,
+                    ];
                     glyph = if emblem_edge < 0.008 { 19 } else { 18 };
                 } else if emblem_edge < 0.0045 {
                     color = [0.97, 0.79, 0.43];
                     glyph = 12;
+                } else if sigil_halo > 0.025 {
+                    color[0] = (color[0] + 0.24 * sigil_halo).min(1.0);
+                    color[1] = (color[1] + 0.15 * sigil_halo).min(1.0);
+                    color[2] = (color[2] + 0.045 * sigil_halo).min(1.0);
+                    glyph = if sigil_halo > 0.22 { 13 } else if sigil_halo > 0.08 { 3 } else { 1 };
                 }
 
                 // Keep the landscape visibly ASCII: sky stipple, rock marks, grass blades,

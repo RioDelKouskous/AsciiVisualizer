@@ -31,6 +31,7 @@ pub mod flood;
 pub mod carmine_eye;
 pub mod new_worlds;
 pub mod deluxe;
+pub mod ton618;
 
 use crate::engine::Animation;
 
@@ -202,7 +203,7 @@ impl AnimationKind {
             Self::BiolumeGrove => Box::new(new_worlds::BiolumeGrove::new(80, 40)),
             Self::LiminalArchive => Box::new(deluxe::DeluxeScene::new(0)),
             Self::MilkyWay => Box::new(deluxe::DeluxeScene::new(1)),
-            Self::Ton618 => Box::new(deluxe::DeluxeScene::new(2)),
+            Self::Ton618 => Box::new(ton618::Ton618::new()),
         }
     }
 }

@@ -149,8 +149,8 @@ fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, aspect: f32, ti
         let wall_v = clamp((screen_y - wall_top) / max(wall_bottom - wall_top, 0.0001), 0.0, 1.0);
         // Warm, repeating Level 0 damask wallpaper.
         // This is a material fill, not sparse line art: every wall cell is visible.
-        let wallpaper_u = hit.wall_u * 9.0;
-        let wallpaper_v = wall_v * 8.0;
+        let wallpaper_u = hit.wall_u * 3.6;
+        let wallpaper_v = wall_v * 4.2;
         let cell_u = fract(wallpaper_u) - 0.5;
         let cell_v = fract(wallpaper_v) - 0.5;
         let motif_radius = length(vec2<f32>(cell_u * 0.92, cell_v));
@@ -214,8 +214,8 @@ fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, aspect: f32, ti
             glyph = 20u;
         }
 
-        let fog = soft_edge(9.0, 19.0, perpendicular) * 0.40;
-        color = mix(color, vec3<f32>(0.41, 0.36, 0.23), fog);
+        let fog = soft_edge(11.0, 23.0, perpendicular) * 0.24;
+        color = mix(color, vec3<f32>(0.78, 0.70, 0.52), fog);
     } else {
         let plane_distance = min(0.94 / max(abs(screen_y), 0.015), 28.0);
         let world = CAMERA_POSITION + ray * plane_distance;

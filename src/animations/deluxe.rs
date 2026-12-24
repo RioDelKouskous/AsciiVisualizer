@@ -6,59 +6,56 @@ mod gpu;
 #[cfg(not(target_os = "android"))]
 use self::gpu::DeluxeGpu;
 
+const LEVEL_ZERO_MAP: [u32; 16] = [
+    65_535, 32_769, 42_777, 33_033,
+    36_905, 38_497, 37_927, 33_057,
+    40_065, 33_817, 33_177, 35_969,
+    32_785, 33_681, 32_769, 65_535,
+];
+
+const CAMERA_X: f32 = 6.5;
+const CAMERA_Y: f32 = 14.5;
+const LEVEL_ZERO_HORIZON: f32 = 0.475;
+const LEVEL_ZERO_FOV: f32 = 0.56;
+
 pub struct DeluxeScene {
     width: usize,
     height: usize,
     time: f32,
     scene: u32,
-    pointer: [f32; 2],
-    pointer_active: bool,
-    primary_down: bool,
     flashlight_on: bool,
-    click_position: [f32; 2],
-    supernova: f32,
-    flashlight_pulse: f32,
-    warp_pulse: f32,
+    galaxy_paused: bool,
     #[cfg(not(target_os = "android"))]
     gpu: Option<DeluxeGpu>,
 }
 
 impl DeluxeScene {
-    /// Scene 0 is the Liminal Archive; scene 1 is the Milky Way.
+    /// Scene 0 is Level 0; scene 1 is the Milky Way.
     pub fn new(scene: u32) -> Self {
         Self {
             width: 80,
             height: 40,
             time: 0.0,
             scene: scene.min(1),
-            pointer: [0.0, 0.0],
-            pointer_active: false,
-            primary_down: false,
             flashlight_on: false,
-            click_position: [0.0, 0.0],
-            supernova: 0.0,
-            flashlight_pulse: 0.0,
-            warp_pulse: 0.0,
+            galaxy_paused: false,
             #[cfg(not(target_os = "android"))]
             gpu: None,
         }
     }
 
     fn advance(&mut self, delta: f32) {
-        let dt = delta.clamp(0.0, 0.05);
-        self.time += dt;
-        self.supernova = (self.supernova - dt).max(0.0);
-        self.flashlight_pulse = (self.flashlight_pulse - dt).max(0.0);
-        self.warp_pulse = (self.warp_pulse - dt).max(0.0);
+        // The galaxy is deliberately slow. A click freezes its entire motion
+        // without changing the camera, projection, or geometry.
+        if self.scene != 1 || !self.galaxy_paused {
+            self.time += delta.clamp(0.0, 0.05);
+        }
     }
 
     fn fallback_frame(&self) -> Frame {
-        let width = self.width.max(1);
-        let height = self.height.max(1);
-        let mut frame = vec![vec![None; width]; height];
-
+        let mut frame = vec![vec![None; self.width.max(1)]; self.height.max(1)];
         if self.scene == 0 {
-            self.fallback_liminal(&mut frame);
+            self.fallback_level_zero(&mut frame);
         } else {
             self.fallback_galaxy(&mut frame);
         }
@@ -75,209 +72,323 @@ impl DeluxeScene {
         h ^ (h >> 15)
     }
 
-    fn fallback_liminal(&self, frame: &mut Frame) {
+    #[inline]
+    fn smooth(a: f32, b: f32, value: f32) -> f32 {
+        let t = ((value - a) / (b - a).max(0.00001)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+
+    #[inline]
+    fn map_wall(x: i32, y: i32) -> bool {
+        if !(0..16).contains(&x) || !(0..16).contains(&y) {
+            return true;
+        }
+        LEVEL_ZERO_MAP[y as usize] & (1_u32 << x as u32) != 0
+    }
+
+    /// A small grid ray-caster makes the room partitions read as actual
+    /// connected office spaces instead of a single endless hallway.
+    fn trace_level_zero(ray_x: f32, ray_y: f32) -> (f32, f32, bool) {
+        let mut map_x = CAMERA_X.floor() as i32;
+        let mut map_y = CAMERA_Y.floor() as i32;
+        let delta_x = 1.0 / ray_x.abs().max(0.0001);
+        let delta_y = 1.0 / ray_y.abs().max(0.0001);
+        let step_x = if ray_x < 0.0 { -1 } else { 1 };
+        let step_y = if ray_y < 0.0 { -1 } else { 1 };
+        let mut side_x = if ray_x < 0.0 {
+            (CAMERA_X - map_x as f32) * delta_x
+        } else {
+            (map_x as f32 + 1.0 - CAMERA_X) * delta_x
+        };
+        let mut side_y = if ray_y < 0.0 {
+            (CAMERA_Y - map_y as f32) * delta_y
+        } else {
+            (map_y as f32 + 1.0 - CAMERA_Y) * delta_y
+        };
+        let mut side = false;
+
+        for _ in 0..32 {
+            if side_x < side_y {
+                side_x += delta_x;
+                map_x += step_x;
+                side = false;
+            } else {
+                side_y += delta_y;
+                map_y += step_y;
+                side = true;
+            }
+            if Self::map_wall(map_x, map_y) {
+                break;
+            }
+        }
+
+        let distance = if side { side_y - delta_y } else { side_x - delta_x };
+        let hit_x = CAMERA_X + ray_x * distance;
+        let hit_y = CAMERA_Y + ray_y * distance;
+        let mut u = if side {
+            hit_x.rem_euclid(1.0)
+        } else {
+            hit_y.rem_euclid(1.0)
+        };
+        if (!side && ray_x > 0.0) || (side && ray_y < 0.0) {
+            u = 1.0 - u;
+        }
+        (distance.max(0.05), u, side)
+    }
+
+    fn fallback_level_zero(&self, frame: &mut Frame) {
         let height = frame.len();
         let width = frame.first().map_or(0, Vec::len);
-        let horizon = 0.455 + self.pointer[1] * 0.018 + (self.time * 0.13).sin() * 0.002;
-        let camera_x = -self.pointer[0] * 0.035 + (self.time * 0.19).sin() * 0.012;
-        let flashlight = if self.flashlight_on { 0.82 } else { 0.0 }
-            + self.flashlight_pulse.clamp(0.0, 1.0) * 0.64;
+        let horizon = LEVEL_ZERO_HORIZON;
 
         for y in 0..height {
-            let ny = y as f32 / height.max(1) as f32;
-            let depth = if ny < horizon {
-                (horizon - ny) / horizon.max(0.01)
-            } else {
-                (ny - horizon) / (1.0 - horizon).max(0.01)
-            };
-            let half_width = 0.10 + depth * 0.68;
+            let v = (y as f32 + 0.5) / height.max(1) as f32;
+            let screen_y = (v - horizon) * 2.0;
+
             for x in 0..width {
-                let nx = (x as f32 / width.max(1) as f32 - 0.5) * 2.0;
-                let screen_x = nx + camera_x;
-                let inside = screen_x.abs() < half_width;
+                let screen_x = ((x as f32 + 0.5) / width.max(1) as f32 - 0.5) * 2.0;
+                let ray_angle = screen_x * LEVEL_ZERO_FOV;
+                let ray_x = ray_angle.sin();
+                let ray_y = -ray_angle.cos();
+                let (distance, wall_u, side) = Self::trace_level_zero(ray_x, ray_y);
+                let perpendicular = (distance * ray_angle.cos()).max(0.05);
+                let wall_half = 0.52 / perpendicular;
+                let wall_top = -wall_half;
+                let wall_bottom = wall_half;
+
                 let hash = Self::hash(x, y);
-                let grain = (hash & 255) as f32 / 255.0;
-
-                let mut color;
+                let noise = (hash & 1023) as f32 / 1023.0;
+                let mut color: [f32; 3];
                 let mut character;
-                if !inside {
-                    let wall_u = ((screen_x.abs() - half_width) / (1.0 - half_width).max(0.08)).clamp(0.0, 1.0);
-                    let segment = (depth * 4.1 + if screen_x > 0.0 { 0.21 } else { 0.0 }).fract();
-                    let door = segment > 0.16 && segment < 0.88 && wall_u < 0.76;
-                    let door_v = ((segment - 0.16) / 0.72).clamp(0.0, 1.0);
-                    let frame_edge = wall_u < 0.075 || wall_u > 0.70 || door_v < 0.055 || door_v > 0.945;
-                    let handle = door && wall_u > 0.57 && wall_u < 0.62 && (door_v - 0.51).abs() < 0.045;
-                    let wallpaper = (wall_u * 31.0 + depth * 6.0).sin()
-                        * (depth * 39.0 + wall_u * 3.0).cos();
+
+                if screen_y >= wall_top && screen_y <= wall_bottom {
+                    let wall_v = ((screen_y - wall_top) / (wall_bottom - wall_top).max(0.0001))
+                        .clamp(0.0, 1.0);
+
+                    let diagonal_a = (wall_u * 7.0 + wall_v * 1.8).rem_euclid(1.0);
+                    let diagonal_b = (wall_u * 7.0 - wall_v * 1.8).rem_euclid(1.0);
+                    let motif = if (diagonal_a - 0.5).abs() < 0.075
+                        || (diagonal_b - 0.5).abs() < 0.075
+                    {
+                        1.0
+                    } else {
+                        0.0
+                    };
+                    let tiny_print = ((wall_u * 61.0 + wall_v * 19.0).sin()
+                        * (wall_v * 37.0).cos())
+                        * 0.018;
+                    let grime = (noise - 0.5) * 0.025;
+                    let wallpaper = 0.48 + motif * 0.10 + tiny_print + grime;
                     color = [
-                        0.37 + wallpaper * 0.018 + grain * 0.018,
-                        0.29 + wallpaper * 0.014 + grain * 0.013,
-                        0.15 + wallpaper * 0.009,
+                        wallpaper * 1.02,
+                        wallpaper * 0.88,
+                        wallpaper * 0.57,
                     ];
-                    character = if wallpaper > 0.62 { ':' } else { '.' };
-                    if door {
-                        color = if frame_edge { [0.60, 0.45, 0.24] } else { [0.29, 0.21, 0.11] };
-                        character = if frame_edge { '#' } else { '|' };
+                    character = if motif > 0.5 {
+                        ':'
+                    } else if noise > 0.76 {
+                        '.'
+                    } else {
+                        ' '
+                    };
+
+                    if wall_v > 0.92 {
+                        color = [0.30, 0.24, 0.13];
+                        character = '-';
                     }
-                    if handle {
-                        color = [0.94, 0.73, 0.35];
-                        character = '+';
+                    if side {
+                        color[0] *= 0.91;
+                        color[1] *= 0.91;
+                        color[2] *= 0.88;
                     }
-                } else if ny > horizon {
-                    let local_x = screen_x / half_width.max(0.08);
-                    let world_x = local_x / (depth + 0.12);
-                    let world_z = 1.0 / (depth + 0.08);
-                    let gx = (world_x * 0.55).fract().abs();
-                    let gz = (world_z * 0.13).fract().abs();
-                    let grid = (gx.min(1.0 - gx) < 0.035) || (gz.min(1.0 - gz) < 0.035);
-                    let carpet = (world_x * 3.0 + self.time * 0.12).sin() * 0.5 + 0.5;
+
+                    let fog = Self::smooth(7.5, 15.0, perpendicular) * 0.44;
+                    color[0] = color[0] * (1.0 - fog) + 0.39 * fog;
+                    color[1] = color[1] * (1.0 - fog) + 0.34 * fog;
+                    color[2] = color[2] * (1.0 - fog) + 0.20 * fog;
+                } else if v > horizon {
+                    let plane_distance = (0.48 / screen_y.abs().max(0.015)).min(24.0);
+                    let world_x = CAMERA_X + ray_x * plane_distance;
+                    let world_y = CAMERA_Y + ray_y * plane_distance;
+                    let fibers = (world_x * 13.0 + (world_y * 7.0).sin() * 1.7).sin() * 0.5 + 0.5;
+                    let mottling = (world_x * 1.3).sin() * (world_y * 1.7).cos();
+                    let stain = mottling.max(0.0).powi(5) * 0.11;
+                    let grain = (noise - 0.5) * 0.045;
                     color = [
-                        0.22 + carpet * 0.055 + grain * 0.025,
-                        0.15 + carpet * 0.038 + grain * 0.018,
-                        0.07 + carpet * 0.018,
+                        0.34 + fibers * 0.045 + grain - stain,
+                        0.275 + fibers * 0.035 + grain * 0.72 - stain * 0.82,
+                        0.16 + fibers * 0.020 + grain * 0.35 - stain * 0.48,
                     ];
-                    character = if grain > 0.74 { ':' } else { '.' };
-                    if grid {
-                        color = [0.48, 0.36, 0.19];
-                        character = if gx < gz { '/' } else { '=' };
-                    }
+                    character = if stain > 0.045 {
+                        ':'
+                    } else if fibers > 0.72 || noise > 0.82 {
+                        '.'
+                    } else {
+                        ' '
+                    };
+                    let fog = Self::smooth(8.0, 22.0, plane_distance) * 0.43;
+                    color[0] = color[0] * (1.0 - fog) + 0.39 * fog;
+                    color[1] = color[1] * (1.0 - fog) + 0.34 * fog;
+                    color[2] = color[2] * (1.0 - fog) + 0.21 * fog;
                 } else {
-                    let local_x = screen_x / half_width.max(0.08);
-                    let world_x = local_x / (depth + 0.10);
-                    let tile_x = (world_x * 0.52).fract().abs();
-                    let tile_z = ((1.0 / (depth + 0.08)) * 0.11).fract().abs();
-                    let seam = tile_x.min(1.0 - tile_x) < 0.045 || tile_z.min(1.0 - tile_z) < 0.04;
-                    let lane = ((world_x * 0.24 + 0.5).fract() - 0.5).abs();
-                    let flicker = 0.88 + 0.12 * (self.time * 15.0 + (world_x * 0.7).floor()).sin();
-                    color = [0.35, 0.32, 0.22];
+                    let plane_distance = (0.48 / screen_y.abs().max(0.015)).min(24.0);
+                    let world_x = CAMERA_X + ray_x * plane_distance;
+                    let world_y = CAMERA_Y + ray_y * plane_distance;
+                    let tile_x = world_x.rem_euclid(1.0);
+                    let tile_y = world_y.rem_euclid(1.0);
+                    let seam = (tile_x.min(1.0 - tile_x) < 0.025)
+                        || (tile_y.min(1.0 - tile_y) < 0.025);
+                    let fixture = (tile_x - 0.5).abs() < 0.18
+                        && (tile_y - 0.5).abs() < 0.30;
+                    let lamp_id = (world_x.floor() as i32 + world_y.floor() as i32).abs();
+                    let flicker = 0.94 + 0.035 * (self.time * 12.0 + lamp_id as f32 * 0.71).sin();
+                    color = [0.39, 0.36, 0.25];
                     character = if seam { '-' } else { '.' };
-                    if lane < 0.12 && depth < 0.90 {
-                        color = [0.78 * flicker, 0.72 * flicker, 0.51 * flicker];
-                        character = if lane < 0.055 { '#' } else { '+' };
+                    if fixture {
+                        let lamp = flicker.clamp(0.82, 1.0);
+                        color = [0.78 * lamp, 0.75 * lamp, 0.59 * lamp];
+                        character = if lamp > 0.94 { '#' } else { '+' };
+                    }
+                    let fog = Self::smooth(8.0, 22.0, plane_distance) * 0.40;
+                    color[0] = color[0] * (1.0 - fog) + 0.39 * fog;
+                    color[1] = color[1] * (1.0 - fog) + 0.34 * fog;
+                    color[2] = color[2] * (1.0 - fog) + 0.21 * fog;
+                }
+
+                // Fixed forward-facing cone: moving the mouse never steers the
+                // camera or the light. The left mouse button only toggles it.
+                if self.flashlight_on && v > horizon {
+                    let cone_width = 0.045 + (v - horizon) * 0.48;
+                    let edge = ((screen_x.abs() - cone_width * 0.68) / (cone_width * 0.42))
+                        .clamp(0.0, 1.0);
+                    let beam = 1.0 - edge * edge * (3.0 - 2.0 * edge);
+                    color[0] = (color[0] + beam * 0.31).min(1.0);
+                    color[1] = (color[1] + beam * 0.27).min(1.0);
+                    color[2] = (color[2] + beam * 0.17).min(1.0);
+                    if beam > 0.54 {
+                        character = if beam > 0.83 { '@' } else { '+' };
                     }
                 }
 
-                let pointer_distance = {
-                    let dx = nx - self.pointer[0];
-                    let dy = (ny - 0.5) * 2.0 - self.pointer[1];
-                    (dx * dx + dy * dy).sqrt()
-                };
-                let beam = (-pointer_distance * pointer_distance * 3.8).exp() * flashlight;
-                for component in 0..3 {
-                    let light = [0.72, 0.57, 0.34][component] * beam;
-                    color[component] = (color[component] + light).clamp(0.0, 1.0);
-                }
-                if beam > 0.25 {
-                    character = if beam > 0.68 { '@' } else { '+' };
-                }
-
-                let vignette = (1.0 - (nx * nx + (ny - 0.5).powi(2)) * 0.22).clamp(0.68, 1.0);
+                let vignette = (1.0 - (screen_x * screen_x + screen_y * screen_y) * 0.085)
+                    .clamp(0.75, 1.0);
                 frame[y][x] = Some(Cell {
                     character,
                     color: [
-                        (color[0] * vignette * 255.0) as u8,
-                        (color[1] * vignette * 255.0) as u8,
-                        (color[2] * vignette * 255.0) as u8,
+                        (color[0] * vignette * 255.0).clamp(0.0, 255.0) as u8,
+                        (color[1] * vignette * 255.0).clamp(0.0, 255.0) as u8,
+                        (color[2] * vignette * 255.0).clamp(0.0, 255.0) as u8,
                     ],
                 });
             }
-        }
-        let sx = width / 2;
-        let sy = (horizon * height as f32) as usize;
-        if let Some(cell) = frame.get_mut(sy.min(height.saturating_sub(1)))
-            .and_then(|row| row.get_mut(sx))
-        {
-            *cell = Some(Cell { character: '+', color: [255, 91, 48] });
         }
     }
 
     fn fallback_galaxy(&self, frame: &mut Frame) {
         let height = frame.len();
         let width = frame.first().map_or(0, Vec::len);
-        let aspect = width as f32 / height.max(1) as f32;
-        let rotation = self.time * (0.055 + self.warp_pulse * 0.24);
-        let cs = rotation.cos();
-        let sn = rotation.sin();
-        let supernova_progress = (1.0 - self.supernova / 2.4).clamp(0.0, 1.0);
-        let burst_x = self.click_position[0] * 0.5;
-        let burst_y = self.click_position[1] * 0.5;
+        let rotation = self.time * 0.018;
+        let (sin_rotation, cos_rotation) = rotation.sin_cos();
 
         for y in 0..height {
+            let screen_y = ((y as f32 + 0.5) / height.max(1) as f32 - 0.5) * 2.0;
             for x in 0..width {
-                let px = (x as f32 / width.max(1) as f32 - 0.5) * aspect;
-                let py = (y as f32 / height.max(1) as f32 - 0.5) * 1.72;
-                let tilt_x = self.pointer[0] * 0.12;
-                let tilt_y = self.pointer[1] * 0.09;
-                let rx = (px - tilt_x) * cs - (py - tilt_y) * sn;
-                let ry0 = (px - tilt_x) * sn + (py - tilt_y) * cs;
-                let ry = ry0 * 1.58 + rx * 0.24;
-                let radius = (rx * rx + ry * ry).sqrt();
-                let angle = ry.atan2(rx);
-                let safe_radius = radius.max(0.025);
-                let spiral = angle * 3.0 - safe_radius.ln() * 3.45 + self.time * 0.065;
-                let arm = ((spiral.cos() * 0.5 + 0.5).max(0.0)).powf(6.0);
-                let arm_fine = ((spiral * 2.0 + 1.3).cos() * 0.5 + 0.5).powf(11.0);
-                let disk = (-((radius - 0.40) / 0.34).powi(2)).exp();
-                let thin = (-ry.abs() * 7.5).exp();
+                let screen_x = ((x as f32 + 0.5) / width.max(1) as f32 - 0.5) * 2.0;
+
+                // Inverse projection of a fixed, inclined disk. Only the disk
+                // rotates around its own normal; there is no cursor camera.
+                let base_x = screen_x;
+                let base_y = screen_y * 2.72;
+                let px = base_x * cos_rotation - base_y * sin_rotation;
+                let py = base_x * sin_rotation + base_y * cos_rotation;
+                let radius = (px * px + py * py).sqrt();
+                let angle = py.atan2(px);
+                let safe_radius = radius.max(0.018);
+                let spiral_phase = angle * 4.0 - safe_radius.ln() * 3.35;
+
+                let arm_broad = (spiral_phase.cos() * 0.5 + 0.5).max(0.0).powf(2.5);
+                let arm_fine = ((spiral_phase * 1.75 + 0.85).cos() * 0.5 + 0.5)
+                    .max(0.0)
+                    .powf(8.0);
+                let disk_edge = 1.0 - Self::smooth(0.76, 1.02, radius);
+                let disk = (-(radius / 0.66).powi(2)).exp() * disk_edge;
+                let inner = Self::smooth(0.035, 0.16, radius);
+                let arm = arm_broad * disk * inner;
+                let filaments = arm_fine * disk * inner;
+                let dust_lane = (0.5 + 0.5 * (spiral_phase + 1.08).cos())
+                    .max(0.0)
+                    .powf(10.0)
+                    * disk;
+
+                let gas_noise = (px * 19.0 + (py * 15.0).sin() * 1.9).sin()
+                    * (py * 23.0 - px * 4.5).cos();
+                let gas_clouds = (0.5 + 0.5 * gas_noise) * arm_broad * disk;
+                let halo = (-radius * 2.35).exp() * (1.0 - Self::smooth(0.86, 1.35, radius));
                 let bulge = (-(radius / 0.19).powi(2)).exp();
-                let core = (-radius * 10.0).exp();
-                let gas = (rx * 16.0 + (ry * 13.0 + self.time * 0.08).sin() * 1.8).sin()
-                    * (ry * 22.0 - rx * 4.0 - self.time * 0.05).cos();
-                let mut rgb = [
-                    0.008 + disk * arm * thin * (0.20 + gas.max(0.0) * 0.22)
-                        + bulge * 0.44 + core * 0.66,
-                    0.006 + disk * arm * thin * (0.08 + gas.max(0.0) * 0.10)
-                        + bulge * 0.15 + core * 0.42,
-                    0.035 + disk * arm * thin * (0.38 + gas.max(0.0) * 0.35)
-                        + bulge * 0.50 + core * 0.90,
+                let bar = (-(py.abs() * 18.0).powi(2)).exp()
+                    * (-(px / 0.37).powi(6)).exp();
+                let core = (-radius * 25.0).exp();
+
+                let mut color = [
+                    0.002 + halo * 0.025 + arm * 0.15 + filaments * 0.13
+                        + gas_clouds * 0.035 + bulge * 0.47 + bar * 0.16 + core * 0.94,
+                    0.003 + halo * 0.035 + arm * 0.075 + filaments * 0.045
+                        + gas_clouds * 0.11 + bulge * 0.19 + bar * 0.075 + core * 0.77,
+                    0.012 + halo * 0.14 + arm * 0.36 + filaments * 0.33
+                        + gas_clouds * 0.34 + bulge * 0.16 + bar * 0.11 + core * 0.55,
                 ];
+                color[0] = (color[0] - dust_lane * 0.11).max(0.0);
+                color[1] = (color[1] - dust_lane * 0.075).max(0.0);
+                color[2] = (color[2] - dust_lane * 0.045).max(0.0);
+
                 let hash = Self::hash(x, y);
-                let star_roll = hash % 1800;
-                let star = star_roll < 12 + (arm * disk * 260.0) as u32;
+                let star_roll = hash % 1000;
+                let star_chance = 7.0 + arm * 76.0 + halo * 5.0;
                 let mut character = ' ';
-                let brightness = rgb[0].max(rgb[1]).max(rgb[2]);
-                if star {
-                    let glow = ((hash >> 11) & 255) as f32 / 255.0;
-                    let level = 0.32 + glow * 0.68;
-                    rgb[0] += 0.54 * level;
-                    rgb[1] += 0.52 * level;
-                    rgb[2] += 0.82 * level;
-                    character = if level > 0.86 { '@' } else if level > 0.59 { '*' } else { '.' };
-                } else if brightness > 0.30 {
-                    character = if brightness > 0.76 { '@' } else if brightness > 0.48 { '#' } else { '+' };
-                } else if disk * arm > 0.08 {
-                    character = if arm_fine > 0.56 { '*' } else { '~' };
+                if star_roll as f32 < star_chance {
+                    let phase = ((hash >> 9) & 1023) as f32 / 1023.0;
+                    let twinkle = 0.94 + 0.06 * (self.time * (1.0 + phase * 1.8) + phase * 27.0).sin();
+                    let temperature = ((hash >> 21) & 255) as f32 / 255.0;
+                    let brightness = (0.25 + phase * 0.75) * twinkle;
+                    color[0] += (0.58 + temperature * 0.42) * brightness;
+                    color[1] += (0.69 + (1.0 - temperature) * 0.21) * brightness;
+                    color[2] += (0.88 + temperature * 0.12) * brightness;
+                    character = if brightness > 0.83 {
+                        '*'
+                    } else if brightness > 0.56 {
+                        '+'
+                    } else {
+                        '.'
+                    };
                 }
 
-                let bx = px - burst_x * aspect;
-                let by = py - burst_y * 1.72;
-                let burst_dist = (bx * bx + by * by).sqrt();
-                if self.supernova > 0.0 {
-                    let ring_radius = supernova_progress * 1.05;
-                    let ring = (-((burst_dist - ring_radius) / 0.035).powi(2)).exp()
-                        * (1.0 - supernova_progress * 0.52);
-                    rgb[0] += ring * 0.9;
-                    rgb[1] += ring * 0.7;
-                    rgb[2] += ring;
-                    if ring > 0.42 {
-                        character = '*';
-                    }
-                }
-                if self.warp_pulse > 0.0 {
-                    let pulse = (burst_dist * 27.0 - self.time * 7.0).sin().abs()
-                        * (-burst_dist * 2.2).exp()
-                        * (self.warp_pulse / 1.4);
-                    rgb[0] += pulse * 0.16;
-                    rgb[1] += pulse * 0.10;
-                    rgb[2] += pulse * 0.44;
+                let brightness = color[0].max(color[1]).max(color[2]);
+                if character == ' ' {
+                    character = if brightness > 0.63 {
+                        '@'
+                    } else if brightness > 0.38 {
+                        '#'
+                    } else if brightness > 0.18 {
+                        '+'
+                    } else if brightness > 0.065 {
+                        '.'
+                    } else if arm > 0.09 {
+                        '~'
+                    } else if halo > 0.11 && hash % 11 == 0 {
+                        '.'
+                    } else {
+                        ' '
+                    };
                 }
 
+                let vignette = (1.0 - (screen_x * screen_x + screen_y * screen_y) * 0.07)
+                    .clamp(0.78, 1.0);
                 frame[y][x] = Some(Cell {
                     character,
                     color: [
-                        (rgb[0].clamp(0.0, 1.0) * 255.0) as u8,
-                        (rgb[1].clamp(0.0, 1.0) * 255.0) as u8,
-                        (rgb[2].clamp(0.0, 1.0) * 255.0) as u8,
+                        (color[0].clamp(0.0, 1.0) * vignette * 255.0) as u8,
+                        (color[1].clamp(0.0, 1.0) * vignette * 255.0) as u8,
+                        (color[2].clamp(0.0, 1.0) * vignette * 255.0) as u8,
                     ],
                 });
             }
@@ -322,20 +433,23 @@ impl Animation for DeluxeScene {
         if gpu_is_new {
             self.gpu = Some(DeluxeGpu::new());
         }
-        self.gpu.as_mut().expect("Deluxe GPU renderer was initialized").update_frame(
-            self.width,
-            self.height,
-            self.time,
-            self.scene,
-            self.pointer,
-            self.pointer_active,
-            self.primary_down,
-            self.flashlight_on,
-            self.click_position,
-            self.supernova,
-            self.flashlight_pulse,
-            self.warp_pulse,
-        );
+        self.gpu
+            .as_mut()
+            .expect("Deluxe GPU renderer was initialized")
+            .update_frame(
+                self.width,
+                self.height,
+                self.time,
+                self.scene,
+                [0.0, 0.0],
+                false,
+                self.galaxy_paused,
+                self.flashlight_on,
+                [0.0, 0.0],
+                0.0,
+                0.0,
+                0.0,
+            );
         true
     }
 
@@ -360,33 +474,16 @@ impl Animation for DeluxeScene {
     }
 
     fn handle_interaction(&mut self, input: Interaction) {
-        if let Some(cursor) = input.cursor {
-            self.pointer = [
-                ((cursor[0] / self.width.max(1) as f32) * 2.0 - 1.0).clamp(-1.0, 1.0),
-                ((cursor[1] / self.height.max(1) as f32) * 2.0 - 1.0).clamp(-1.0, 1.0),
-            ];
-            self.pointer_active = true;
-        } else {
-            self.pointer_active = false;
+        // Deliberately ignore cursor position and secondary clicks. Level 0
+        // has one flashlight toggle; the Milky Way has one pause toggle.
+        if !input.primary_pressed {
+            return;
         }
-        self.primary_down = input.primary_down;
 
         if self.scene == 0 {
-            if input.primary_pressed {
-                self.flashlight_pulse = 0.95;
-            }
-            if input.secondary_pressed {
-                self.flashlight_on = !self.flashlight_on;
-            }
+            self.flashlight_on = !self.flashlight_on;
         } else {
-            if input.primary_pressed {
-                self.click_position = self.pointer;
-                self.supernova = 2.4;
-            }
-            if input.secondary_pressed {
-                self.click_position = self.pointer;
-                self.warp_pulse = 1.4;
-            }
+            self.galaxy_paused = !self.galaxy_paused;
         }
     }
 }

@@ -3,7 +3,7 @@ use eframe::egui_wgpu::{self, wgpu};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const ATLAS_COLUMNS: u32 = 5;
-const ATLAS_ROWS: u32 = 4;
+const ATLAS_ROWS: u32 = 5;
 const TILE_WIDTH: u32 = 8;
 const TILE_HEIGHT: u32 = 12;
 static NEXT_DELUXE_SEQUENCE: AtomicU64 = AtomicU64::new(1);
@@ -411,7 +411,7 @@ impl DeluxeResources {
 }
 
 fn build_atlas() -> Vec<u8> {
-    const GLYPHS: [[u8; 7]; 20] = [
+    const GLYPHS: [[u8; 7]; 21] = [
         [0b00000; 7],
         [0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00100, 0b00100],
         [0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00110, 0b00100],
@@ -432,6 +432,7 @@ fn build_atlas() -> Vec<u8> {
         [0b11001, 0b11010, 0b00100, 0b01000, 0b10110, 0b00110, 0b00000],
         [0b01010, 0b11111, 0b01010, 0b01010, 0b11111, 0b01010, 0b01010],
         [0b01110, 0b10001, 0b10111, 0b10101, 0b10111, 0b10000, 0b01110],
+        [0b11111; 7],
     ];
     let width = (ATLAS_COLUMNS * TILE_WIDTH) as usize;
     let height = (ATLAS_ROWS * TILE_HEIGHT) as usize;

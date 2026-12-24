@@ -116,7 +116,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
     let cell_index = id.y * width + id.x;
     let previous_glyph = output_buffer.cells[cell_index] & 127u;
-    var intensities: array<f32, 6>;
+    var intensities: array<f32, 24>;
     var total_tone = 0.0;
     var max_tone = 0.0;
     var any_hit = false;
@@ -161,56 +161,52 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     let maximum = max(max_tone, 0.0001);
-    let target0 = vec4<f32>(
-        shape_luminance(intensities[0] / maximum) * maximum,
-        shape_luminance(intensities[1] / maximum) * maximum,
-        shape_luminance(intensities[2] / maximum) * maximum,
-        shape_luminance(intensities[3] / maximum) * maximum,
-    );
-    let target1 = vec2<f32>(
-        shape_luminance(intensities[4] / maximum) * maximum,
-        shape_luminance(intensities[5] / maximum) * maximum,
-    );
+    var target_patterns: array<vec4<f32>, 6>;
 
-    // A tiny stable dither avoids glyph-grid banding without temporal shimmer.
-    let dither0 = (random01(star_hash + 13u) - 0.5) * 0.018;
-    let dither1 = (random01(star_hash + 37u) - 0.5) * 0.018;
-    let dither2 = (random01(star_hash + 61u) - 0.5) * 0.018;
-    let dither3 = (random01(star_hash + 89u) - 0.5) * 0.018;
-    let dither4 = (random01(star_hash + 113u) - 0.5) * 0.018;
-    let dither5 = (random01(star_hash + 149u) - 0.5) * 0.018;
-    let shaped0 = max(
-        target0 + vec4<f32>(dither0, dither1, dither2, dither3),
-        vec4<f32>(0.0),
-    );
-    let shaped1 = max(target1 + vec2<f32>(dither4, dither5), vec2<f32>(0.0));
+    // Each group contains four consecutive rays from one row of the 4x6 cell.
+    for (var group = 0u; group < 6u; group += 1u) {
+        let base = group * 4u;
+        let values = vec4<f32>(
+            shape_luminance(intensities[base] / maximum) * maximum,
+            shape_luminance(intensities[base + 1u] / maximum) * maximum,
+            shape_luminance(intensities[base + 2u] / maximum) * maximum,
+            shape_luminance(intensities[base + 3u] / maximum) * maximum,
+        );
+        let dither = vec4<f32>(
+            (random01(star_hash + group * 181u + 13u) - 0.5) * 0.018,
+            (random01(star_hash + group * 181u + 37u) - 0.5) * 0.018,
+            (random01(star_hash + group * 181u + 61u) - 0.5) * 0.018,
+            (random01(star_hash + group * 181u + 89u) - 0.5) * 0.018,
+        );
+        target_patterns[group] = max(values + dither, vec4<f32>(0.0));
+    }
 
     var best_error = 1.0e9;
     var best_glyph = 0u;
     for (var glyph = 0u; glyph < GLYPH_COUNT; glyph += 1u) {
-        let base = glyph * 2u;
-        let pattern0 = glyph_patterns.values[base];
-        let pattern1 = glyph_patterns.values[base + 1u];
-        let delta0 = pattern0 - shaped0;
-        let delta1 = pattern1.xy - shaped1;
-        let error = dot(delta0, delta0) + dot(delta1, delta1);
+        let base = glyph * 6u;
+        var error = 0.0;
+        for (var group = 0u; group < 6u; group += 1u) {
+            let pattern = glyph_patterns.values[base + group];
+            let delta = pattern - target_patterns[group];
+            error += dot(delta, delta);
+        }
         if error < best_error {
             best_error = error;
             best_glyph = glyph;
         }
     }
 
-    // Keep a previous glyph when its shape still fits almost as well. This
-    // temporal hysteresis prevents small plasma fluctuations from making
-    // neighbouring characters jitter between similar symbols every frame.
+    // Keep a previous glyph when its 24-point ink shape still fits almost as
+    // well. This prevents plasma fluctuations from making the glyph grid jitter.
     if previous_glyph > 0u && previous_glyph < GLYPH_COUNT {
-        let previous_base = previous_glyph * 2u;
-        let previous0 = glyph_patterns.values[previous_base];
-        let previous1 = glyph_patterns.values[previous_base + 1u];
-        let previous_delta0 = previous0 - shaped0;
-        let previous_delta1 = previous1.xy - shaped1;
-        let previous_error = dot(previous_delta0, previous_delta0)
-            + dot(previous_delta1, previous_delta1);
+        let previous_base = previous_glyph * 6u;
+        var previous_error = 0.0;
+        for (var group = 0u; group < 6u; group += 1u) {
+            let previous_pattern = glyph_patterns.values[previous_base + group];
+            let delta = previous_pattern - target_patterns[group];
+            previous_error += dot(delta, delta);
+        }
         if previous_error < best_error * 1.12 + 0.05 {
             best_glyph = previous_glyph;
         }

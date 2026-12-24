@@ -2,7 +2,7 @@ use eframe::egui;
 use eframe::egui_wgpu::{self, wgpu};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-const SAMPLE_COUNT: u32 = 6;
+const SAMPLE_COUNT: u32 = 24;
 const MAX_TRACE_STEPS: u32 = 600;
 const ATLAS_COLUMNS: u32 = 10;
 const ATLAS_ROWS: u32 = 10;
@@ -576,16 +576,10 @@ impl Ton618Resources {
 fn build_glyph_assets() -> (Vec<u8>, Vec<f32>) {
     use ab_glyph::{Font, FontArc, PxScale, ScaleFont, point};
 
-    const SAMPLE_POINTS: [(f32, f32); 6] = [
-        (0.28, 0.20),
-        (0.72, 0.20),
-        (0.28, 0.50),
-        (0.72, 0.50),
-        (0.28, 0.80),
-        (0.72, 0.80),
-    ];
+    const SAMPLE_COLUMNS: u32 = 4;
+    const SAMPLE_ROWS: u32 = 6;
+    const SAMPLE_COUNT: usize = (SAMPLE_COLUMNS * SAMPLE_ROWS) as usize;
     const FONT_SIZE: f32 = 26.0;
-    const SAMPLE_RADIUS: f32 = TILE_WIDTH as f32 * 0.21;
 
     let font = FontArc::try_from_slice(epaint_default_fonts::HACK_REGULAR)
         .expect("egui's bundled Hack monospace font must be valid");
@@ -595,8 +589,8 @@ fn build_glyph_assets() -> (Vec<u8>, Vec<f32>) {
         + scaled.ascent();
 
     let mut atlas = vec![0_u8; (ATLAS_WIDTH * ATLAS_HEIGHT) as usize];
-    let mut raw = [[0.0_f32; 6]; GLYPH_COUNT];
-    let mut maxima = [0.001_f32; 6];
+    let mut raw = [[0.0_f32; SAMPLE_COUNT]; GLYPH_COUNT];
+    let mut maxima = [0.001_f32; SAMPLE_COUNT];
 
     for glyph_index in 0..GLYPH_COUNT {
         let character = char::from_u32(32 + glyph_index as u32)
@@ -631,51 +625,41 @@ fn build_glyph_assets() -> (Vec<u8>, Vec<f32>) {
             });
         }
 
-        for (sample_index, (fx, fy)) in SAMPLE_POINTS.iter().copied().enumerate() {
-            let center_x = fx * TILE_WIDTH as f32;
-            let center_y = fy * TILE_HEIGHT as f32;
-            let min_x = (center_x - SAMPLE_RADIUS).floor().max(0.0) as u32;
-            let max_x = (center_x + SAMPLE_RADIUS).floor().min(TILE_WIDTH as f32 - 1.0) as u32;
-            let min_y = (center_y - SAMPLE_RADIUS).floor().max(0.0) as u32;
-            let max_y = (center_y + SAMPLE_RADIUS).floor().min(TILE_HEIGHT as f32 - 1.0) as u32;
+        // FpvPrince's cinematic renderer samples a 4x6 grid inside each cell.
+        // Match each glyph against average ink coverage in those same 24 regions.
+        for sample_index in 0..SAMPLE_COUNT {
+            let column = (sample_index as u32) % SAMPLE_COLUMNS;
+            let row = (sample_index as u32) / SAMPLE_COLUMNS;
+            let min_x = column * TILE_WIDTH / SAMPLE_COLUMNS;
+            let max_x = (column + 1) * TILE_WIDTH / SAMPLE_COLUMNS;
+            let min_y = row * TILE_HEIGHT / SAMPLE_ROWS;
+            let max_y = (row + 1) * TILE_HEIGHT / SAMPLE_ROWS;
             let mut coverage_sum = 0.0_f32;
-            let mut sample_count = 0.0_f32;
+            let mut pixel_count = 0.0_f32;
 
-            for y in min_y..=max_y {
-                for x in min_x..=max_x {
-                    let dx = x as f32 + 0.5 - center_x;
-                    let dy = y as f32 + 0.5 - center_y;
-                    if dx * dx + dy * dy <= SAMPLE_RADIUS * SAMPLE_RADIUS {
-                        let atlas_x = tile_x + x;
-                        let atlas_y = tile_y + y;
-                        let pixel = atlas[(atlas_y * ATLAS_WIDTH + atlas_x) as usize];
-                        coverage_sum += pixel as f32 / 255.0;
-                        sample_count += 1.0;
-                    }
+            for y in min_y..max_y {
+                for x in min_x..max_x {
+                    let atlas_x = tile_x + x;
+                    let atlas_y = tile_y + y;
+                    let pixel = atlas[(atlas_y * ATLAS_WIDTH + atlas_x) as usize];
+                    coverage_sum += pixel as f32 / 255.0;
+                    pixel_count += 1.0;
                 }
             }
 
-            let value = coverage_sum / sample_count.max(1.0);
+            let value = coverage_sum / pixel_count.max(1.0);
             raw[glyph_index][sample_index] = value;
             maxima[sample_index] = maxima[sample_index].max(value);
         }
     }
 
-    let mut patterns = Vec::with_capacity(GLYPH_COUNT * 8);
+    // Pack each glyph's 24 shape samples as six vec4 values for WGSL.
+    let mut patterns = Vec::with_capacity(GLYPH_COUNT * SAMPLE_COUNT);
     for glyph in 0..GLYPH_COUNT {
-        for sample in 0..6 {
+        for sample in 0..SAMPLE_COUNT {
             raw[glyph][sample] /= maxima[sample];
         }
-        patterns.extend_from_slice(&[
-            raw[glyph][0],
-            raw[glyph][1],
-            raw[glyph][2],
-            raw[glyph][3],
-            raw[glyph][4],
-            raw[glyph][5],
-            0.0,
-            0.0,
-        ]);
+        patterns.extend_from_slice(&raw[glyph]);
     }
 
     (atlas, patterns)
@@ -689,7 +673,7 @@ mod tests {
     fn ton618_builds_full_printable_ascii_atlas_and_signatures() {
         let (atlas, patterns) = build_glyph_assets();
         assert_eq!(atlas.len(), (ATLAS_WIDTH * ATLAS_HEIGHT) as usize);
-        assert_eq!(patterns.len(), GLYPH_COUNT * 8);
+        assert_eq!(patterns.len(), GLYPH_COUNT * SAMPLE_COUNT as usize);
         assert!(atlas.iter().any(|pixel| *pixel > 0));
         assert!(patterns.iter().any(|value| *value > 0.0));
     }

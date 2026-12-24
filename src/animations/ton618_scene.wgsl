@@ -115,6 +115,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     let cell_index = id.y * width + id.x;
+    let previous_glyph = output_buffer.cells[cell_index] & 127u;
     var intensities: array<f32, 6>;
     var total_tone = 0.0;
     var max_tone = 0.0;
@@ -196,6 +197,22 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         if error < best_error {
             best_error = error;
             best_glyph = glyph;
+        }
+    }
+
+    // Keep a previous glyph when its shape still fits almost as well. This
+    // temporal hysteresis prevents small plasma fluctuations from making
+    // neighbouring characters jitter between similar symbols every frame.
+    if previous_glyph < GLYPH_COUNT {
+        let previous_base = previous_glyph * 2u;
+        let previous0 = glyph_patterns.values[previous_base];
+        let previous1 = glyph_patterns.values[previous_base + 1u];
+        let previous_delta0 = previous0 - shaped0;
+        let previous_delta1 = previous1.xy - shaped1;
+        let previous_error = dot(previous_delta0, previous_delta0)
+            + dot(previous_delta1, previous_delta1);
+        if previous_error < best_error * 1.12 + 0.05 {
+            best_glyph = previous_glyph;
         }
     }
 

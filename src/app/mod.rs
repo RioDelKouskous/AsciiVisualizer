@@ -944,7 +944,9 @@ impl eframe::App for Visualizer {
                     }
                     Screen::Player => {
                         let eye_detail = self.selected == Some(AnimationKind::CarmineEye);
-                        let fine_ascii_grid = eye_detail || self.selected == Some(AnimationKind::MilkyWay);
+                        let fine_ascii_grid = eye_detail
+                            || self.selected == Some(AnimationKind::MilkyWay)
+                            || self.selected == Some(AnimationKind::LiminalArchive);
                         #[cfg(not(target_os = "android"))]
                         player::show(
                             ui,

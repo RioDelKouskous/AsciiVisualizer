@@ -21,8 +21,9 @@ pub fn show(
         return;
     };
 
+    let cell_size = (cell_size * animation.cell_size_scale()).clamp(9.0, 24.0);
     let rect = ui.max_rect();
-    let font = egui::FontId::monospace(cell_size.clamp(9.0, 24.0));
+    let font = egui::FontId::monospace(cell_size);
     let (cw, ch) = ui.ctx().fonts_mut(|fonts| {
         (fonts.glyph_width(&font, 'W'), fonts.row_height(&font))
     });

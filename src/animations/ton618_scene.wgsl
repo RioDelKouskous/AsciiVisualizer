@@ -203,7 +203,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     // Keep a previous glyph when its shape still fits almost as well. This
     // temporal hysteresis prevents small plasma fluctuations from making
     // neighbouring characters jitter between similar symbols every frame.
-    if previous_glyph < GLYPH_COUNT {
+    if previous_glyph > 0u && previous_glyph < GLYPH_COUNT {
         let previous_base = previous_glyph * 2u;
         let previous0 = glyph_patterns.values[previous_base];
         let previous1 = glyph_patterns.values[previous_base + 1u];

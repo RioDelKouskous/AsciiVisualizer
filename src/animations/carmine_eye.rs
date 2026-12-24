@@ -954,8 +954,4 @@ impl Animation for CarmineEye {
     fn glows(&self) -> &[Glow] {
         &self.glows
     }
-
-    fn music_path_override(&self) -> Option<&'static str> {
-        Some("assets/music/pressure/pressure.ogg")
-    }
 }

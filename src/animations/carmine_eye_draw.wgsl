@@ -56,7 +56,7 @@ fn vs_main(
         f32(atlas_column * 8u) + 1.5,
         f32(atlas_row * 12u) + 2.5
     ) + corner * vec2<f32>(4.0, 6.0);
-    let atlas_uv = atlas_pixel / vec2<f32>(40.0, 60.0);
+    let atlas_uv = atlas_pixel / vec2<f32>(40.0, 48.0);
 
     var output: VertexOutput;
     output.position = vec4<f32>(ndc, 0.0, 1.0);

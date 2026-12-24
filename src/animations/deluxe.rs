@@ -20,6 +20,10 @@ const CAMERA_Y: f32 = 18.5;
 const LEVEL_ZERO_HORIZON: f32 = 0.475;
 const LEVEL_ZERO_FOV: f32 = 0.76;
 const LEVEL_ZERO_YAW: f32 = 0.0;
+const ASCII_SURFACE_RAMP: [char; 20] = [
+    ' ', '.', ',', ':', ';', '!', '|', '/', '\\', '~',
+    '-', '=', '+', '*', 'x', 'o', 'X', '%', '#', '@',
+];
 
 pub struct DeluxeScene {
     width: usize,
@@ -245,14 +249,15 @@ impl DeluxeScene {
                         base[2] + (ink[2] - base[2]) * ornament * 0.68
                             + (paper_variation - 0.5) * 0.009,
                     ];
-                    character = '█';
+                    let wall_glyph = (3.0 + ornament * 10.0).round().clamp(3.0, 13.0) as usize;
+                    character = ASCII_SURFACE_RAMP[wall_glyph];
 
                     if wall_v > 0.925 {
                         color = [0.70, 0.55, 0.31];
-                        character = '█';
+                        character = '-';
                     } else if wall_v < 0.055 {
                         color = [0.76, 0.64, 0.39];
-                        character = '█';
+                        character = '-';
                     }
                     if side {
                         color[0] *= 0.92;
@@ -266,7 +271,7 @@ impl DeluxeScene {
                         && (wall_v - 0.80).abs() < 0.045;
                     if outlet {
                         color = [0.97, 0.88, 0.66];
-                        character = '█';
+                        character = '+';
                     }
 
                     let fog = Self::smooth(11.0, 23.0, perpendicular) * 0.24;
@@ -294,7 +299,8 @@ impl DeluxeScene {
                             0.46 + variation * 0.78 - stain * 0.76,
                             0.28 + variation * 0.48 - stain * 0.48,
                         ];
-                        character = '█';
+                        let carpet_glyph = (8.0 + weave * 3.0).round().clamp(8.0, 11.0) as usize;
+                        character = ASCII_SURFACE_RAMP[carpet_glyph];
                     } else {
                         let tile_id = Self::hash(
                             (world_x / 2.4).floor().abs() as usize,
@@ -332,13 +338,19 @@ impl DeluxeScene {
                             0.78 + (panel_tone - 0.5) * 0.015 - seam * 0.11,
                             0.68 + (panel_tone - 0.5) * 0.012 - seam * 0.085,
                         ];
-                        character = '█';
+                        character = ASCII_SURFACE_RAMP[if seam > 0.78 {
+                            12
+                        } else if seam > 0.42 {
+                            11
+                        } else {
+                            10
+                        }];
                         if fixture > 0.1 {
                             if flicker > 0.5 {
                                 color[0] = color[0] + (1.0 - color[0]) * fixture * 0.98;
                                 color[1] = color[1] + (0.94 - color[1]) * fixture * 0.98;
                                 color[2] = color[2] + (0.78 - color[2]) * fixture * 0.98;
-                                character = if fixture > 0.68 { '#' } else { '+' };
+                                character = if fixture > 0.68 { '*' } else { '+' };
                             } else {
                                 character = ' ';
                             }

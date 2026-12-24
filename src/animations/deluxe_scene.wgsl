@@ -458,7 +458,6 @@ fn ton618_color(
     let impact = length(vec2<f32>(world_x, world_y));
     let impact_safe = max(impact, 0.0001);
 
-    let r_s = 1.0;
     let b_critical = 2.598076;
     let is_shadow = impact <= b_critical;
     let epsilon = max(impact / b_critical - 1.0, 0.0008);

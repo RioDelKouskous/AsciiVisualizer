@@ -261,10 +261,12 @@ checksum = "175571dd1d178ced59193a6fc02dde1b972eb0bc56c892cde9beeceac5bf0f6b"
 name = "ascii_visualizer"
 version = "1.2.0"
 dependencies = [
+ "ab_glyph",
  "android_logger",
  "crossterm",
  "discord-rich-presence",
  "eframe",
+ "epaint_default_fonts",
  "kira",
  "log",
  "naga",

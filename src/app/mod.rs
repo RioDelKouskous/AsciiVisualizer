@@ -970,31 +970,45 @@ impl eframe::App for Visualizer {
                         let fine_ascii_grid = eye_detail
                             || self.selected == Some(AnimationKind::MilkyWay)
                             || self.selected == Some(AnimationKind::LiminalArchive);
-                        #[cfg(not(target_os = "android"))]
-                        player::show(
-                            ui,
-                            &mut self.animation,
-                            &mut self.frame,
-                            &mut self.accumulator,
-                            if eye_detail { 120 } else { PLAYER_FPS_LIMIT },
-                            PLAYER_ANIMATION_QUALITY,
-                            if fine_ascii_grid { 9.5 } else { PLAYER_CELL_SIZE },
-                            PLAYER_GLOW_LAYERS,
-                            if eye_detail { 1.22 } else { PLAYER_GLOW_SCALE },
-                            PLAYER_COLOR_SCALE,
-                            self.carmine_eye_gpu_enabled,
-                            _frame.wgpu_render_state(),
-                        );
+                        // On Windows, the rare clip replaces Fairy Fountain as
+                        // the Player scene. Start it at the exact same hand-off
+                        // point as the normal environment, while the shutter is
+                        // opening, rather than waiting for the transition to end.
+                        #[cfg(target_os = "windows")]
+                        let haircut_video_active = self.haircut_video.is_some();
+                        #[cfg(not(target_os = "windows"))]
+                        let haircut_video_active = false;
+
                         #[cfg(target_os = "windows")]
                         {
-                            // Start the video only after the environment has
-                            // fully entered, and draw it above the live scene.
-                            let finished = !self.transition_active
-                                && self.haircut_video.as_mut()
-                                    .is_some_and(|video| video.show(ui, ctx));
+                            let finished = self.haircut_video.as_mut()
+                                .is_some_and(|video| video.show(ui, ctx));
                             if finished {
                                 self.haircut_video = None;
                             }
+                            // The hidden environment stays frozen and resumes
+                            // from its initial state when the clip has ended.
+                            if haircut_video_active {
+                                self.accumulator = 0.0;
+                            }
+                        }
+
+                        #[cfg(not(target_os = "android"))]
+                        if !haircut_video_active {
+                            player::show(
+                                ui,
+                                &mut self.animation,
+                                &mut self.frame,
+                                &mut self.accumulator,
+                                if eye_detail { 120 } else { PLAYER_FPS_LIMIT },
+                                PLAYER_ANIMATION_QUALITY,
+                                if fine_ascii_grid { 9.5 } else { PLAYER_CELL_SIZE },
+                                PLAYER_GLOW_LAYERS,
+                                if eye_detail { 1.22 } else { PLAYER_GLOW_SCALE },
+                                PLAYER_COLOR_SCALE,
+                                self.carmine_eye_gpu_enabled,
+                                _frame.wgpu_render_state(),
+                            );
                         }
                         #[cfg(target_os = "android")]
                         player::show(

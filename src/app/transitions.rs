@@ -93,7 +93,7 @@ pub fn paint_glyph_dissolution(
     painter.line_segment(
         [egui::pos2(scan_x, screen.top()), egui::pos2(scan_x, screen.bottom())],
         egui::Stroke::new(
-            14.0,
+            14.0_f32,
             egui::Color32::from_rgba_unmultiplied(
                 accent.r(), accent.g(), accent.b(), (13.0 * eased) as u8,
             ),
@@ -102,7 +102,7 @@ pub fn paint_glyph_dissolution(
     painter.line_segment(
         [egui::pos2(scan_x, screen.top()), egui::pos2(scan_x, screen.bottom())],
         egui::Stroke::new(
-            1.1,
+            1.1_f32,
             egui::Color32::from_rgba_unmultiplied(
                 222, 243, 255, (115.0 * eased) as u8,
             ),
@@ -117,7 +117,7 @@ pub fn paint_glyph_dissolution(
             egui::pos2(screen.right(), center_y),
         ],
         egui::Stroke::new(
-            22.0,
+            22.0_f32,
             egui::Color32::from_rgba_unmultiplied(
                 accent.r(), accent.g(), accent.b(), (32.0 * seam_strength) as u8,
             ),
@@ -129,7 +129,7 @@ pub fn paint_glyph_dissolution(
             egui::pos2(screen.right(), center_y),
         ],
         egui::Stroke::new(
-            1.4,
+            1.4_f32,
             egui::Color32::from_rgba_unmultiplied(
                 229, 246, 255, (220.0 * seam_strength) as u8,
             ),
@@ -190,7 +190,7 @@ pub fn paint_archive_transfer(
             center,
             r,
             egui::Stroke::new(
-                if ring == 4 { 1.8 } else { 0.8 },
+                if ring == 4 { 1.8_f32 } else { 0.8_f32 },
                 egui::Color32::from_rgba_unmultiplied(241, 53, 73, (cover * (65.0 + ring as f32 * 30.0)) as u8),
             ),
         );
@@ -205,7 +205,7 @@ pub fn paint_archive_transfer(
         let length = 22.0 + (index % 5) as f32 * 19.0;
         painter.line_segment(
             [egui::pos2(x, y), egui::pos2((x + length).min(screen.right()), y)],
-            egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(255, 70, 87, (cover * 165.0) as u8)),
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(255, 70, 87, (cover * 165.0) as u8)),
         );
     }
 
@@ -214,14 +214,14 @@ pub fn paint_archive_transfer(
     painter.circle_stroke(
         center + egui::vec2(0.0, -lock_size * 0.16),
         lock_size * 0.27,
-        egui::Stroke::new(2.0, lock_color),
+        egui::Stroke::new(2.0_f32, lock_color),
     );
     let body = egui::Rect::from_center_size(
         center + egui::vec2(0.0, lock_size * 0.20),
         egui::vec2(lock_size * 0.68, lock_size * 0.54),
     );
     painter.rect_filled(body, 3.0, egui::Color32::from_rgba_unmultiplied(28, 8, 16, (cover * 225.0) as u8));
-    painter.rect_stroke(body, 3.0, egui::Stroke::new(1.6, lock_color), egui::StrokeKind::Inside);
+    painter.rect_stroke(body, 3.0, egui::Stroke::new(1.6_f32, lock_color), egui::StrokeKind::Inside);
     painter.circle_filled(center + egui::vec2(0.0, lock_size * 0.16), 2.0, lock_color);
     painter.text(
         egui::pos2(center.x, screen.bottom() - 42.0),

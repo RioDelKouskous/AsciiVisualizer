@@ -55,7 +55,7 @@ impl DeluxeScene {
     pub fn new(scene: u32) -> Self {
         let scene = scene.min(2);
         let level_zero_event_delay = if scene == 0 {
-            rand::rng().random_range(10.0_f32..18.0_f32)
+            rand::rng().random_range(2.5_f32..3.5_f32)
         } else {
             0.0
         };
@@ -91,8 +91,8 @@ impl DeluxeScene {
             self.level_zero_event_elapsed += delta;
             let phase_duration = match self.level_zero_event_phase {
                 LevelZeroEventPhase::Waiting => self.level_zero_event_delay,
-                LevelZeroEventPhase::FirstBlackout | LevelZeroEventPhase::SecondBlackout => 0.5,
-                LevelZeroEventPhase::Corrupted => 3.6,
+                LevelZeroEventPhase::FirstBlackout | LevelZeroEventPhase::SecondBlackout => 0.7,
+                LevelZeroEventPhase::Corrupted => 5.2,
             };
 
             if self.level_zero_event_elapsed >= phase_duration {
@@ -103,7 +103,7 @@ impl DeluxeScene {
                     LevelZeroEventPhase::Corrupted => LevelZeroEventPhase::SecondBlackout,
                     LevelZeroEventPhase::SecondBlackout => {
                         self.level_zero_event_delay =
-                            rand::rng().random_range(25.0_f32..40.0_f32);
+                            rand::rng().random_range(9.0_f32..14.0_f32);
                         LevelZeroEventPhase::Waiting
                     }
                 };
@@ -458,15 +458,15 @@ impl DeluxeScene {
                         screen_x * 15.0 - self.time * 0.07,
                         screen_y * 17.0 + 4.7,
                     );
-                    let pooled = Self::smooth(0.48, 0.68, broad + (fine - 0.5) * 0.24);
+                    let pooled = Self::smooth(0.36, 0.60, broad + (fine - 0.5) * 0.30);
                     let tendril_wave = (screen_x * 17.0
                         + (screen_y * 11.0 + broad * 5.0).sin() * 2.7
                         + self.time * 0.09)
                         .sin()
                         .abs();
-                    let tendrils = (1.0 - Self::smooth(0.025, 0.12, tendril_wave))
-                        * Self::smooth(0.38, 0.60, broad);
-                    let corruption = (pooled * 0.90 + tendrils * 0.62).clamp(0.0, 0.98);
+                    let tendrils = (1.0 - Self::smooth(0.045, 0.20, tendril_wave))
+                        * Self::smooth(0.32, 0.52, broad);
+                    let corruption = (pooled * 1.12 + tendrils * 0.88).clamp(0.0, 0.99);
                     let edge = Self::smooth(0.22, 0.38, corruption)
                         * (1.0 - Self::smooth(0.62, 0.78, corruption));
                     let ink = [0.002_f32, 0.003, 0.004];

@@ -301,16 +301,16 @@ fn level_zero_corruption(
         screen_x * 15.0 - time * 0.07,
         level_y * 17.0 + 4.7,
     ));
-    let pooled = soft_edge(0.48, 0.68, broad + (fine - 0.5) * 0.24);
+    let pooled = soft_edge(0.36, 0.60, broad + (fine - 0.5) * 0.30);
     let tendril_wave = abs(sin(
         screen_x * 17.0
             + sin(level_y * 11.0 + broad * 5.0) * 2.7
             + time * 0.09,
     ));
-    let tendrils = (1.0 - soft_edge(0.025, 0.12, tendril_wave))
-        * soft_edge(0.38, 0.60, broad);
+    let tendrils = (1.0 - soft_edge(0.045, 0.20, tendril_wave))
+        * soft_edge(0.32, 0.52, broad);
     let small_tear = select(0.0, 0.22, pixel_hash % 137u == 0u && broad > 0.42);
-    let corruption = clamp(pooled * 0.90 + tendrils * 0.62 + small_tear, 0.0, 0.98);
+    let corruption = clamp(pooled * 1.12 + tendrils * 0.88 + small_tear * 1.5, 0.0, 0.99);
     let ragged_edge = soft_edge(0.22, 0.38, corruption)
         * (1.0 - soft_edge(0.62, 0.78, corruption));
 

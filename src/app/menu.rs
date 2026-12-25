@@ -5201,6 +5201,32 @@ fn animation_card(
         );
     }
 
+
+    // Bring up a floating neon dossier beside the active card. The tiny
+    // retained hover target lets the pointer move from the card into the panel.
+    let dossier_state_id = egui::Id::new(("nexus_dossier_active", index));
+    let dossier_was_active = ctx.data(|data| data.get_temp::<bool>(dossier_state_id).unwrap_or(false));
+    let dossier_target = hovered || dossier_was_active;
+    let dossier_opacity = ctx.animate_value_with_time(
+        egui::Id::new(("nexus_dossier_opacity", index)),
+        if dossier_target { 1.0 } else { 0.0 },
+        0.16,
+    );
+    if dossier_opacity > 0.015 {
+        let (dossier_rect, panel_hovered) = paint_environment_dossier(
+            &ctx, kind, index, visual_rect, time, dossier_opacity,
+        );
+        let pointer_in_bridge = ctx.input(|input| input.pointer.hover_pos())
+            .is_some_and(|pointer| {
+                visual_rect.expand(10.0).union(dossier_rect.expand(10.0)).contains(pointer)
+            });
+        let dossier_stays_active = hovered || panel_hovered || pointer_in_bridge;
+        ctx.data_mut(|data| data.insert_temp(dossier_state_id, dossier_stays_active));
+        ctx.request_repaint();
+    } else {
+        ctx.data_mut(|data| data.insert_temp(dossier_state_id, false));
+    }
+
     if hovered || (hover > 0.001 && hover < 0.999) || pressed > 0.001
         || (control_hover > 0.001 && control_hover < 0.999)
         || (end_button_hover > 0.001 && end_button_hover < 0.999)
@@ -5216,6 +5242,310 @@ fn animation_card(
     } else {
         None
     }
+}
+
+
+fn paint_environment_dossier(
+    ctx: &egui::Context,
+    kind: AnimationKind,
+    index: usize,
+    card_rect: egui::Rect,
+    time: f32,
+    opacity: f32,
+) -> (egui::Rect, bool) {
+    let bounds = ctx.content_rect().shrink(12.0);
+    let panel_width = if bounds.width() < 1250.0 { 232.0 } else { 286.0 };
+    let panel_height = 198.0;
+    let open_to_left = card_rect.center().x < bounds.center().x;
+    let desired_x = if open_to_left {
+        card_rect.left() - panel_width - 12.0
+    } else {
+        card_rect.right() + 12.0
+    };
+    let min_x = bounds.left() + 6.0;
+    let max_x = (bounds.right() - panel_width - 6.0).max(min_x);
+    let x = desired_x.clamp(min_x, max_x);
+    let y = (card_rect.center().y - panel_height * 0.5)
+        .clamp(bounds.top() + 8.0, (bounds.bottom() - panel_height - 8.0).max(bounds.top() + 8.0));
+    let position = egui::pos2(x, y);
+    let panel_rect = egui::Rect::from_min_size(position, egui::vec2(panel_width, panel_height));
+
+    let area = egui::Area::new(egui::Id::new(("nexus_environment_dossier_area", index)))
+        .order(egui::Order::Foreground)
+        .fixed_pos(position)
+        .movable(false)
+        .interactable(true)
+        .show(ctx, |ui| {
+            let (rect, response) = ui.allocate_exact_size(
+                egui::vec2(panel_width, panel_height),
+                egui::Sense::hover(),
+            );
+            let painter = ui.painter();
+            let palette = palette_for(kind);
+            let flicker = if opacity < 0.82
+                && (time * 47.0 + index as f32 * 2.73).sin() > 0.28
+            {
+                0.34
+            } else {
+                1.0
+            };
+            let visible = (opacity * flicker).clamp(0.0, 1.0);
+            let accent = egui::Color32::from_rgb(
+                palette.middle[0],
+                palette.middle[1],
+                palette.middle[2],
+            );
+            let bright = egui::Color32::from_rgb(
+                palette.end[0],
+                palette.end[1],
+                palette.end[2],
+            );
+
+            painter.rect_filled(
+                rect.expand(7.0),
+                12.0,
+                egui::Color32::from_rgba_unmultiplied(
+                    palette.middle[0],
+                    palette.middle[1],
+                    palette.middle[2],
+                    (17.0 * visible) as u8,
+                ),
+            );
+            painter.rect_filled(
+                rect,
+                9.0,
+                egui::Color32::from_rgba_unmultiplied(5, 10, 17, (242.0 * visible) as u8),
+            );
+            painter.rect_stroke(
+                rect,
+                9.0,
+                egui::Stroke::new(
+                    1.0 + visible * 0.45,
+                    egui::Color32::from_rgba_unmultiplied(
+                        palette.end[0],
+                        palette.end[1],
+                        palette.end[2],
+                        (150.0 * visible) as u8,
+                    ),
+                ),
+                egui::StrokeKind::Inside,
+            );
+
+            // Neon corner brackets and a moving scan beam make the dossier
+            // feel like a small system panel coming online.
+            let left = rect.left() + 9.0;
+            let right = rect.right() - 9.0;
+            let top = rect.top() + 8.0;
+            let bottom = rect.bottom() - 8.0;
+            let bracket = 12.0;
+            let bracket_stroke = egui::Stroke::new(
+                1.15,
+                egui::Color32::from_rgba_unmultiplied(
+                    bright.r(), bright.g(), bright.b(), (205.0 * visible) as u8,
+                ),
+            );
+            for (a, b) in [
+                (egui::pos2(left, top), egui::pos2(left + bracket, top)),
+                (egui::pos2(left, top), egui::pos2(left, top + bracket)),
+                (egui::pos2(right, top), egui::pos2(right - bracket, top)),
+                (egui::pos2(right, top), egui::pos2(right, top + bracket)),
+                (egui::pos2(left, bottom), egui::pos2(left + bracket, bottom)),
+                (egui::pos2(left, bottom), egui::pos2(left, bottom - bracket)),
+                (egui::pos2(right, bottom), egui::pos2(right - bracket, bottom)),
+                (egui::pos2(right, bottom), egui::pos2(right, bottom - bracket)),
+            ] {
+                painter.line_segment([a, b], bracket_stroke);
+            }
+            let scan_x = rect.left() + 12.0
+                + (time * 92.0 + index as f32 * 19.0).rem_euclid((rect.width() - 24.0).max(1.0));
+            painter.line_segment(
+                [
+                    egui::pos2(scan_x, rect.top() + 3.0),
+                    egui::pos2(scan_x, rect.bottom() - 3.0),
+                ],
+                egui::Stroke::new(
+                    1.0,
+                    egui::Color32::from_rgba_unmultiplied(
+                        bright.r(), bright.g(), bright.b(), (22.0 * visible) as u8,
+                    ),
+                ),
+            );
+
+            painter.text(
+                egui::pos2(rect.left() + 15.0, rect.top() + 18.0),
+                egui::Align2::LEFT_CENTER,
+                "NEXUS  /  ENVIRONMENT DOSSIER",
+                egui::FontId::monospace(6.7),
+                egui::Color32::from_rgba_unmultiplied(
+                    bright.r(), bright.g(), bright.b(), (220.0 * visible) as u8,
+                ),
+            );
+            painter.text(
+                egui::pos2(rect.right() - 15.0, rect.top() + 18.0),
+                egui::Align2::RIGHT_CENTER,
+                format!("MOD {:02}", index + 1),
+                egui::FontId::monospace(6.4),
+                egui::Color32::from_rgba_unmultiplied(148, 174, 193, (190.0 * visible) as u8),
+            );
+            painter.line_segment(
+                [
+                    egui::pos2(rect.left() + 14.0, rect.top() + 31.0),
+                    egui::pos2(rect.right() - 14.0, rect.top() + 31.0),
+                ],
+                egui::Stroke::new(
+                    1.1,
+                    egui::Color32::from_rgba_unmultiplied(
+                        accent.r(), accent.g(), accent.b(), (155.0 * visible) as u8,
+                    ),
+                ),
+            );
+
+            let title_pos = egui::pos2(rect.left() + 15.0, rect.top() + 49.0);
+            let title_jitter = if opacity < 0.8 {
+                ((time * 91.0 + index as f32).sin() * 1.1).round()
+            } else {
+                0.0
+            };
+            painter.text(
+                title_pos + egui::vec2(title_jitter + 1.0, 0.0),
+                egui::Align2::LEFT_CENTER,
+                kind.name(),
+                egui::FontId::proportional(15.5),
+                egui::Color32::from_rgba_unmultiplied(
+                    bright.r(), bright.g(), bright.b(), (95.0 * visible) as u8,
+                ),
+            );
+            painter.text(
+                title_pos,
+                egui::Align2::LEFT_CENTER,
+                kind.name(),
+                egui::FontId::proportional(15.5),
+                egui::Color32::from_rgba_unmultiplied(232, 243, 249, (245.0 * visible) as u8),
+            );
+
+            // Wrap the environment description to keep long names and lore
+            // text readable at both standard and compact window sizes.
+            let max_chars = ((panel_width - 32.0) / 4.25).floor().max(24.0) as usize;
+            let mut description_lines: Vec<String> = Vec::new();
+            let mut line = String::new();
+            for word in kind.description().split_whitespace() {
+                if !line.is_empty() && line.len() + word.len() + 1 > max_chars {
+                    description_lines.push(std::mem::take(&mut line));
+                }
+                if !line.is_empty() {
+                    line.push(' ');
+                }
+                line.push_str(word);
+            }
+            if !line.is_empty() {
+                description_lines.push(line);
+            }
+            for (line_index, description_line) in description_lines.iter().take(3).enumerate() {
+                painter.text(
+                    egui::pos2(
+                        rect.left() + 15.0,
+                        rect.top() + 68.0 + line_index as f32 * 10.5,
+                    ),
+                    egui::Align2::LEFT_CENTER,
+                    description_line,
+                    egui::FontId::proportional(8.0),
+                    egui::Color32::from_rgba_unmultiplied(157, 177, 191, (215.0 * visible) as u8),
+                );
+            }
+
+            painter.line_segment(
+                [
+                    egui::pos2(rect.left() + 14.0, rect.top() + 108.0),
+                    egui::pos2(rect.right() - 14.0, rect.top() + 108.0),
+                ],
+                egui::Stroke::new(
+                    0.65,
+                    egui::Color32::from_rgba_unmultiplied(98, 124, 145, (92.0 * visible) as u8),
+                ),
+            );
+            painter.text(
+                egui::pos2(rect.left() + 15.0, rect.top() + 121.0),
+                egui::Align2::LEFT_CENTER,
+                "ATMOSPHERIC SIGNATURE  /  TAG CLASSIFICATION",
+                egui::FontId::monospace(5.9),
+                egui::Color32::from_rgba_unmultiplied(126, 151, 171, (200.0 * visible) as u8),
+            );
+
+            let mut chip_x = rect.left() + 15.0;
+            let mut chip_y = rect.top() + 132.0;
+            let chip_right = rect.right() - 14.0;
+            for tag in tag::tags_for(kind) {
+                let label = tag.label();
+                let chip_width = 12.0 + label.chars().count() as f32 * 4.15;
+                if chip_x + chip_width > chip_right {
+                    chip_x = rect.left() + 15.0;
+                    chip_y += 16.0;
+                }
+                if chip_y > rect.top() + 164.0 {
+                    break;
+                }
+                let chip_rect = egui::Rect::from_min_size(
+                    egui::pos2(chip_x, chip_y),
+                    egui::vec2(chip_width, 13.0),
+                );
+                let color = tag.color();
+                painter.rect_filled(
+                    chip_rect,
+                    4.0,
+                    egui::Color32::from_rgba_unmultiplied(
+                        color[0], color[1], color[2], (32.0 * visible) as u8,
+                    ),
+                );
+                painter.rect_stroke(
+                    chip_rect,
+                    4.0,
+                    egui::Stroke::new(
+                        0.65,
+                        egui::Color32::from_rgba_unmultiplied(
+                            color[0], color[1], color[2], (105.0 * visible) as u8,
+                        ),
+                    ),
+                    egui::StrokeKind::Inside,
+                );
+                painter.text(
+                    chip_rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    label,
+                    egui::FontId::monospace(6.0),
+                    egui::Color32::from_rgba_unmultiplied(211, 224, 233, (220.0 * visible) as u8),
+                );
+                chip_x += chip_width + 5.0;
+            }
+
+            painter.line_segment(
+                [
+                    egui::pos2(rect.left() + 14.0, rect.bottom() - 25.0),
+                    egui::pos2(rect.right() - 14.0, rect.bottom() - 25.0),
+                ],
+                egui::Stroke::new(
+                    0.65,
+                    egui::Color32::from_rgba_unmultiplied(98, 124, 145, (82.0 * visible) as u8),
+                ),
+            );
+            let pulse = (time * 2.1 + index as f32 * 0.77).sin().abs();
+            painter.circle_filled(
+                egui::pos2(rect.left() + 18.0, rect.bottom() - 12.0),
+                2.0 + pulse * 0.7,
+                egui::Color32::from_rgba_unmultiplied(
+                    bright.r(), bright.g(), bright.b(), (210.0 * visible) as u8,
+                ),
+            );
+            painter.text(
+                egui::pos2(rect.left() + 27.0, rect.bottom() - 12.0),
+                egui::Align2::LEFT_CENTER,
+                "ACCESS  /  SELECT MODULE TO INITIALIZE",
+                egui::FontId::monospace(5.8),
+                egui::Color32::from_rgba_unmultiplied(165, 187, 201, (210.0 * visible) as u8),
+            );
+            response.hovered()
+        });
+
+    (panel_rect, area.inner)
 }
 
 fn tag_filter_chip(ui: &mut egui::Ui, tag: Tag, selected: bool, opacity: f32) -> bool {

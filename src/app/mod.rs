@@ -9,6 +9,7 @@ pub mod menu;
 pub mod nexus_os;
 pub mod player;
 pub mod tag;
+pub mod transitions;
 
 use crate::animations::AnimationKind;
 use crate::engine::{Animation, Frame};
@@ -89,6 +90,7 @@ pub struct Visualizer {
 
     transition: f32,
     transition_active: bool,
+    glyph_transition: bool,
 
     audio: Option<crate::audio::AudioEngine>,
 
@@ -194,6 +196,7 @@ impl Visualizer {
 
             transition: 0.0,
             transition_active: false,
+            glyph_transition: false,
 
             audio: match crate::audio::AudioEngine::new() {
                 Ok(audio) => Some(audio),
@@ -334,6 +337,7 @@ impl Visualizer {
     }
 
     fn start_transition(&mut self, destination: Screen) {
+        self.glyph_transition = destination == Screen::Player || self.screen == Screen::Player;
         self.pending_screen = Some(destination);
         self.transition = 0.0;
         self.transition_active = true;
@@ -842,6 +846,7 @@ impl eframe::App for Visualizer {
             if self.transition >= 1.0 {
                 self.transition_active = false;
                 self.transition = 0.0;
+                self.glyph_transition = false;
             }
             ctx.request_repaint();
         }
@@ -1274,18 +1279,6 @@ impl eframe::App for Visualizer {
                 egui::Order::Foreground,
                 egui::Id::new("nexus_shutter"),
             ));
-            let panel_color = egui::Color32::from_rgb(2, 5, 11);
-            painter.rect_filled(
-                egui::Rect::from_min_max(screen.min, egui::pos2(screen.right(), top_edge)),
-                0.0,
-                panel_color,
-            );
-            painter.rect_filled(
-                egui::Rect::from_min_max(egui::pos2(screen.left(), bottom_edge), screen.max),
-                0.0,
-                panel_color,
-            );
-
             let accent = if self.screen == Screen::HackArchive {
                 egui::Color32::from_rgb(255, 55, 72)
             } else {
@@ -1332,6 +1325,29 @@ impl eframe::App for Visualizer {
                     None => egui::Color32::from_rgb(65, 220, 255),
                 }
             };
+
+            if self.glyph_transition {
+                let transition_time = ctx.input(|input| input.time) as f32;
+                transitions::paint_glyph_dissolution(
+                    &painter,
+                    screen,
+                    progress,
+                    phase,
+                    accent,
+                    transition_time,
+                );
+            } else {
+                let panel_color = egui::Color32::from_rgb(2, 5, 11);
+                painter.rect_filled(
+                    egui::Rect::from_min_max(screen.min, egui::pos2(screen.right(), top_edge)),
+                    0.0,
+                    panel_color,
+                );
+                painter.rect_filled(
+                    egui::Rect::from_min_max(egui::pos2(screen.left(), bottom_edge), screen.max),
+                    0.0,
+                    panel_color,
+                );
 
             let seam_strength = (1.0 - ((progress - 0.5).abs() / 0.5)).clamp(0.0, 1.0);
             let alpha = |strength: f32| -> u8 {
@@ -1389,6 +1405,7 @@ impl eframe::App for Visualizer {
                     0.0,
                     egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), flash),
                 );
+            }
             }
             ctx.request_repaint();
         }

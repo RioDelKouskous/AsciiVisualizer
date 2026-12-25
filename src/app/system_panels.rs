@@ -42,7 +42,7 @@ pub fn show_library_hud(
         .show(ctx, |ui| {
             egui::Frame::new()
                 .fill(PANEL_BG)
-                .stroke(egui::Stroke::new(0.85, PANEL_EDGE))
+                .stroke(egui::Stroke::new(0.85_f32, PANEL_EDGE))
                 .corner_radius(egui::CornerRadius::same(9))
                 .inner_margin(egui::Margin::same(10))
                 .show(ui, |ui| {
@@ -88,7 +88,7 @@ pub fn show_library_hud(
     if index_open {
         let frame = egui::Frame::new()
             .fill(PANEL_BG)
-            .stroke(egui::Stroke::new(1.0, PANEL_EDGE))
+            .stroke(egui::Stroke::new(1.0_f32, PANEL_EDGE))
             .corner_radius(egui::CornerRadius::same(10))
             .inner_margin(egui::Margin::same(13));
         egui::Window::new("ENVIRONMENT INDEX  //  DIRECTORY")
@@ -142,7 +142,7 @@ pub fn show_library_hud(
                         let (status, color) = classification(kind);
                         egui::Frame::new()
                             .fill(egui::Color32::from_rgba_unmultiplied(17, 26, 38, 185))
-                            .stroke(egui::Stroke::new(0.55, egui::Color32::from_rgb(31, 49, 65)))
+                            .stroke(egui::Stroke::new(0.55_f32, egui::Color32::from_rgb(31, 49, 65)))
                             .corner_radius(egui::CornerRadius::same(5))
                             .inner_margin(egui::Margin::symmetric(8, 6))
                             .show(ui, |ui| {
@@ -152,7 +152,7 @@ pub fn show_library_hud(
                                         egui::vec2(button_width, 23.0),
                                         egui::Button::new(egui::RichText::new(kind.name()).monospace().size(9.0).strong().color(TEXT))
                                             .fill(egui::Color32::from_rgb(11, 19, 29))
-                                            .stroke(egui::Stroke::new(0.5, PANEL_EDGE)),
+                                            .stroke(egui::Stroke::new(0.5_f32, PANEL_EDGE)),
                                     ).clicked() {
                                         index_selection = Some(kind);
                                     }
@@ -188,7 +188,7 @@ pub fn show_library_hud(
         let session = format!("{minutes:02}:{seconds:02}");
         let frame = egui::Frame::new()
             .fill(PANEL_BG)
-            .stroke(egui::Stroke::new(1.0, PANEL_EDGE))
+            .stroke(egui::Stroke::new(1.0_f32, PANEL_EDGE))
             .corner_radius(egui::CornerRadius::same(10))
             .inner_margin(egui::Margin::same(15));
         egui::Window::new("SYSTEM DIAGNOSTICS  //  LOCAL INSTANCE")
@@ -258,7 +258,7 @@ fn classification(kind: AnimationKind) -> (&'static str, egui::Color32) {
 fn metric(ui: &mut egui::Ui, label: &str, value: &str, detail: &str, accent: egui::Color32) {
     egui::Frame::new()
         .fill(egui::Color32::from_rgb(12, 21, 32))
-        .stroke(egui::Stroke::new(0.65, PANEL_EDGE))
+        .stroke(egui::Stroke::new(0.65_f32, PANEL_EDGE))
         .corner_radius(egui::CornerRadius::same(6))
         .inner_margin(egui::Margin::same(9))
         .show(ui, |ui| {
@@ -273,7 +273,7 @@ fn state_chip(ui: &mut egui::Ui, label: &str, value: &str, active: bool) {
     let color = if active { egui::Color32::from_rgb(119, 214, 171) } else { MUTED };
     egui::Frame::new()
         .fill(egui::Color32::from_rgb(12, 20, 30))
-        .stroke(egui::Stroke::new(0.6, PANEL_EDGE))
+        .stroke(egui::Stroke::new(0.6_f32, PANEL_EDGE))
         .corner_radius(egui::CornerRadius::same(5))
         .inner_margin(egui::Margin::symmetric(8, 6))
         .show(ui, |ui| {

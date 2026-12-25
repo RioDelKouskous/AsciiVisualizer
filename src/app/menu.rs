@@ -2559,7 +2559,7 @@ fn show_environment_plus_page(ui: &mut egui::Ui, time: f32) -> (bool, Option<Ani
     );
     ui.add_space(5.0);
     ui.label(
-        egui::RichText::new("FIVE SIGNATURE EXPERIENCES  ·  GPU-ACCELERATED DETAIL  ·  NO PAYWALL")
+        egui::RichText::new("SIX SIGNATURE EXPERIENCES  ·  GPU-ACCELERATED DETAIL  ·  NO PAYWALL")
             .size(8.0)
             .color(egui::Color32::from_rgb(171, 137, 91)),
     );
@@ -2573,6 +2573,7 @@ fn show_environment_plus_page(ui: &mut egui::Ui, time: f32) -> (bool, Option<Ani
         AnimationKind::MilkyWay,
         AnimationKind::Ton618,
         AnimationKind::FairyFountain,
+        AnimationKind::TheLongHour,
     ];
     let available = ui.available_width();
     let columns = if available >= 900.0 {

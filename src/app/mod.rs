@@ -394,58 +394,62 @@ impl Visualizer {
         self.accumulator = 0.0;
 
         let folder = match kind {
-            AnimationKind::Matrix => "matrix",
-            AnimationKind::Fire => "fire",
-            AnimationKind::Waves => "waves",
-            AnimationKind::Plasma => "plasma",
-            AnimationKind::Christmas => "christmas",
-            AnimationKind::Aurora => "aurora",
-            AnimationKind::Nebula => "nebula",
-            AnimationKind::Starfall => "starfall",
-            AnimationKind::Hollow => "hollow",
-            AnimationKind::Singularity => "singularity",
-            AnimationKind::Solstice => "solstice",
-            AnimationKind::Abyss => "abyss",
-            AnimationKind::Metropolis => "metropolis",
-            AnimationKind::Cloudspire => "cloudspire",
-            AnimationKind::Pressure => "pressure",
-            AnimationKind::Paleoreef => "paleoreef",
-            AnimationKind::Tempest => "tempest",
-            AnimationKind::Reach => "reach",
-            AnimationKind::Bloom => "bloom",
-            AnimationKind::Yokai => "yokai",
-            AnimationKind::Rooftops => "rooftops",
-            AnimationKind::Amethyst => "amethyst",
-            AnimationKind::TrainStation => "train_station",
-            AnimationKind::Balatro => "balatro",
+            AnimationKind::TheLongHour => None,
+            AnimationKind::Matrix => Some("matrix"),
+            AnimationKind::Fire => Some("fire"),
+            AnimationKind::Waves => Some("waves"),
+            AnimationKind::Plasma => Some("plasma"),
+            AnimationKind::Christmas => Some("christmas"),
+            AnimationKind::Aurora => Some("aurora"),
+            AnimationKind::Nebula => Some("nebula"),
+            AnimationKind::Starfall => Some("starfall"),
+            AnimationKind::Hollow => Some("hollow"),
+            AnimationKind::Singularity => Some("singularity"),
+            AnimationKind::Solstice => Some("solstice"),
+            AnimationKind::Abyss => Some("abyss"),
+            AnimationKind::Metropolis => Some("metropolis"),
+            AnimationKind::Cloudspire => Some("cloudspire"),
+            AnimationKind::Pressure => Some("pressure"),
+            AnimationKind::Paleoreef => Some("paleoreef"),
+            AnimationKind::Tempest => Some("tempest"),
+            AnimationKind::Reach => Some("reach"),
+            AnimationKind::Bloom => Some("bloom"),
+            AnimationKind::Yokai => Some("yokai"),
+            AnimationKind::Rooftops => Some("rooftops"),
+            AnimationKind::Amethyst => Some("amethyst"),
+            AnimationKind::TrainStation => Some("train_station"),
+            AnimationKind::Balatro => Some("balatro"),
             // Reuse the celestial Starfall score for the secret Origin world.
-            AnimationKind::Origin => "starfall",
-            AnimationKind::Eclipse => "eclipse",
-            AnimationKind::Cityfall => "cityfall",
-            AnimationKind::Fallout => "fallout",
-            AnimationKind::DeadChannel => "dead_channel",
-            AnimationKind::Flood => "flood",
-            AnimationKind::CarmineEye => "carmine_eye",
-            AnimationKind::Rainline => "rainline",
-            AnimationKind::SunkenCathedral => "sunken_cathedral",
-            AnimationKind::Emberfall => "emberfall",
-            AnimationKind::LiminalArchive => "liminal_archive",
-            AnimationKind::MilkyWay => "milky_way",
-            AnimationKind::Ton618 => "ton618",
-            AnimationKind::FairyFountain => "fairy_fountain",
+            AnimationKind::Origin => Some("starfall"),
+            AnimationKind::Eclipse => Some("eclipse"),
+            AnimationKind::Cityfall => Some("cityfall"),
+            AnimationKind::Fallout => Some("fallout"),
+            AnimationKind::DeadChannel => Some("dead_channel"),
+            AnimationKind::Flood => Some("flood"),
+            AnimationKind::CarmineEye => Some("carmine_eye"),
+            AnimationKind::Rainline => Some("rainline"),
+            AnimationKind::SunkenCathedral => Some("sunken_cathedral"),
+            AnimationKind::Emberfall => Some("emberfall"),
+            AnimationKind::LiminalArchive => Some("liminal_archive"),
+            AnimationKind::MilkyWay => Some("milky_way"),
+            AnimationKind::Ton618 => Some("ton618"),
+            AnimationKind::FairyFountain => Some("fairy_fountain"),
         };
 
-        let default_path = format!("assets/music/{folder}/{folder}.ogg");
-        let path = music_override.unwrap_or(default_path.as_str());
-
         if let Some(audio) = &mut self.audio {
-            if let Err(error) = audio.play(path) {
-                eprintln!("Could not play {path}: {error}");
-                if music_override.is_some() {
-                    if let Err(fallback_error) = audio.play(&default_path) {
-                        eprintln!("Could not play fallback music: {fallback_error}");
+            if let Some(folder) = folder {
+                let default_path = format!("assets/music/{folder}/{folder}.ogg");
+                let path = music_override.unwrap_or(default_path.as_str());
+                if let Err(error) = audio.play(path) {
+                    eprintln!("Could not play {path}: {error}");
+                    if music_override.is_some() {
+                        if let Err(fallback_error) = audio.play(&default_path) {
+                            eprintln!("Could not play fallback music: {fallback_error}");
+                        }
                     }
                 }
+            } else {
+                audio.stop();
             }
         }
 

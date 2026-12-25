@@ -32,6 +32,7 @@ pub mod carmine_eye;
 pub mod new_worlds;
 pub mod deluxe;
 pub mod ton618;
+pub mod long_hour;
 
 use crate::engine::Animation;
 
@@ -75,6 +76,7 @@ pub enum AnimationKind {
     MilkyWay,
     Ton618,
     FairyFountain,
+    TheLongHour,
 }
 
 impl AnimationKind {
@@ -118,6 +120,7 @@ impl AnimationKind {
             Self::MilkyWay => "The Milky Way",
             Self::Ton618 => "TON 618",
             Self::FairyFountain => "Fairy Fountain",
+            Self::TheLongHour => "The Long Hour",
         }
     }
 
@@ -161,6 +164,7 @@ impl AnimationKind {
             Self::MilkyWay => "A vast, tilted spiral galaxy with glowing arms and a living core",
             Self::Ton618 => "An ultramassive quasar with a gravitationally lensed accretion disk",
             Self::FairyFountain => "A sunlit meadow hides an ancient fountain blooming with fairy light",
+            Self::TheLongHour => "A colossal clock tower keeps time over an endless rust-red desert",
         }
     }
 
@@ -204,6 +208,7 @@ impl AnimationKind {
             Self::MilkyWay => Box::new(deluxe::DeluxeScene::new(1)),
             Self::Ton618 => Box::new(ton618::Ton618::new()),
             Self::FairyFountain => Box::new(deluxe::DeluxeScene::new(2)),
+            Self::TheLongHour => Box::new(long_hour::LongHour::new(80, 40)),
         }
     }
 }

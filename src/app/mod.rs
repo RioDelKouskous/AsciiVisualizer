@@ -1066,6 +1066,7 @@ impl eframe::App for Visualizer {
                                 menu_ui,
                                 None,
                                 &mut self.live_preview,
+                                &mut self.live_preview_enabled,
                                 &mut self.ui_scale,
                                 &mut self.always_on_top,
                                 &mut self.borderless,

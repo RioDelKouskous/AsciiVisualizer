@@ -1,4 +1,5 @@
 use crate::engine::{Animation, Cell, Frame, Interaction};
+use rand::Rng;
 
 #[cfg(not(target_os = "android"))]
 #[path = "deluxe_gpu.rs"]
@@ -25,6 +26,14 @@ const ASCII_SURFACE_RAMP: [char; 20] = [
     '-', '=', '+', '*', 'x', 'o', 'X', '%', '#', '@',
 ];
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LevelZeroEventPhase {
+    Waiting,
+    FirstBlackout,
+    Corrupted,
+    SecondBlackout,
+}
+
 pub struct DeluxeScene {
     width: usize,
     height: usize,
@@ -34,6 +43,9 @@ pub struct DeluxeScene {
     flashlight_on: bool,
     flashlight_aim: [f32; 2],
     galaxy_paused: bool,
+    level_zero_event_phase: LevelZeroEventPhase,
+    level_zero_event_elapsed: f32,
+    level_zero_event_delay: f32,
     #[cfg(not(target_os = "android"))]
     gpu: Option<DeluxeGpu>,
 }
@@ -41,25 +53,69 @@ pub struct DeluxeScene {
 impl DeluxeScene {
     /// Scene 0 is Level 0; scene 1 is the Milky Way; scene 2 is Fairy Fountain.
     pub fn new(scene: u32) -> Self {
+        let scene = scene.min(2);
+        let level_zero_event_delay = if scene == 0 {
+            rand::rng().random_range(18.0_f32..34.0_f32)
+        } else {
+            0.0
+        };
         Self {
             width: 80,
             height: 40,
             cell_aspect: 0.66,
             time: 0.0,
-            scene: scene.min(2),
+            scene,
             flashlight_on: false,
             flashlight_aim: [0.0, 0.0],
             galaxy_paused: false,
+            level_zero_event_phase: LevelZeroEventPhase::Waiting,
+            level_zero_event_elapsed: 0.0,
+            level_zero_event_delay,
             #[cfg(not(target_os = "android"))]
             gpu: None,
         }
     }
 
     fn advance(&mut self, delta: f32) {
+        let delta = delta.clamp(0.0, 0.05);
+
         // Keep the galaxy calm: its structure drifts slowly, and the pause
         // control freezes that motion without changing the camera.
         if self.scene != 1 || !self.galaxy_paused {
-            self.time += delta.clamp(0.0, 0.05);
+            self.time += delta;
+        }
+
+        // Level 0 occasionally loses all light, reveals spreading black
+        // corruption for a few seconds, then snaps back through a second blackout.
+        if self.scene == 0 {
+            self.level_zero_event_elapsed += delta;
+            let phase_duration = match self.level_zero_event_phase {
+                LevelZeroEventPhase::Waiting => self.level_zero_event_delay,
+                LevelZeroEventPhase::FirstBlackout | LevelZeroEventPhase::SecondBlackout => 0.5,
+                LevelZeroEventPhase::Corrupted => 3.6,
+            };
+
+            if self.level_zero_event_elapsed >= phase_duration {
+                self.level_zero_event_elapsed = 0.0;
+                self.level_zero_event_phase = match self.level_zero_event_phase {
+                    LevelZeroEventPhase::Waiting => LevelZeroEventPhase::FirstBlackout,
+                    LevelZeroEventPhase::FirstBlackout => LevelZeroEventPhase::Corrupted,
+                    LevelZeroEventPhase::Corrupted => LevelZeroEventPhase::SecondBlackout,
+                    LevelZeroEventPhase::SecondBlackout => {
+                        self.level_zero_event_delay =
+                            rand::rng().random_range(52.0_f32..82.0_f32);
+                        LevelZeroEventPhase::Waiting
+                    }
+                };
+            }
+        }
+    }
+
+    fn level_zero_event_mode(&self) -> f32 {
+        match self.level_zero_event_phase {
+            LevelZeroEventPhase::Waiting => 0.0,
+            LevelZeroEventPhase::FirstBlackout | LevelZeroEventPhase::SecondBlackout => 1.0,
+            LevelZeroEventPhase::Corrupted => 2.0,
         }
     }
 
@@ -177,6 +233,19 @@ impl DeluxeScene {
     fn fallback_level_zero(&self, frame: &mut Frame) {
         let height = frame.len();
         let width = frame.first().map_or(0, Vec::len);
+
+        if matches!(
+            self.level_zero_event_phase,
+            LevelZeroEventPhase::FirstBlackout | LevelZeroEventPhase::SecondBlackout
+        ) {
+            for row in frame.iter_mut() {
+                for cell in row {
+                    *cell = Some(Cell { character: ' ', color: [0, 0, 0] });
+                }
+            }
+            return;
+        }
+
         let screen_aspect = (width as f32 * self.cell_aspect) / height.max(1) as f32;
         for y in 0..height {
             let v = (y as f32 + 0.5) / height.max(1) as f32;
@@ -377,6 +446,40 @@ impl DeluxeScene {
                     color[2] = (color[2] + beam * 0.38).min(1.0);
                     if beam > 0.62 {
                         character = if beam > 0.88 { '@' } else { '+' };
+                    }
+                }
+
+                if self.level_zero_event_phase == LevelZeroEventPhase::Corrupted {
+                    let broad = Self::fbm(
+                        screen_x * 5.7 + self.time * 0.035,
+                        screen_y * 7.0 - self.time * 0.025,
+                    );
+                    let fine = Self::fbm(
+                        screen_x * 15.0 - self.time * 0.07,
+                        screen_y * 17.0 + 4.7,
+                    );
+                    let pooled = Self::smooth(0.48, 0.68, broad + (fine - 0.5) * 0.24);
+                    let tendril_wave = (screen_x * 17.0
+                        + (screen_y * 11.0 + broad * 5.0).sin() * 2.7
+                        + self.time * 0.09)
+                        .sin()
+                        .abs();
+                    let tendrils = (1.0 - Self::smooth(0.025, 0.12, tendril_wave))
+                        * Self::smooth(0.38, 0.60, broad);
+                    let corruption = (pooled * 0.90 + tendrils * 0.62).clamp(0.0, 0.98);
+                    let edge = Self::smooth(0.22, 0.38, corruption)
+                        * (1.0 - Self::smooth(0.62, 0.78, corruption));
+                    let ink = [0.002_f32, 0.003, 0.004];
+                    for channel in 0..3 {
+                        color[channel] =
+                            color[channel] * (1.0 - corruption * 0.99) + ink[channel] * corruption;
+                    }
+                    if corruption > 0.68 {
+                        character = '@';
+                    } else if corruption > 0.44 {
+                        character = '#';
+                    } else if edge > 0.16 {
+                        character = 'x';
                     }
                 }
 
@@ -1037,6 +1140,7 @@ impl Animation for DeluxeScene {
                 self.height,
                 self.time,
                 self.scene,
+                self.level_zero_event_mode(),
                 self.flashlight_aim,
                 self.flashlight_on,
                 self.flashlight_on,

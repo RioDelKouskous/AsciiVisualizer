@@ -14,6 +14,7 @@ struct FrameState {
     height: usize,
     time: f32,
     scene: u32,
+    level_event_mode: f32,
     pointer: [f32; 2],
     pointer_active: bool,
     primary_down: bool,
@@ -41,6 +42,7 @@ impl DeluxeGpu {
         height: usize,
         time: f32,
         scene: u32,
+        level_event_mode: f32,
         pointer: [f32; 2],
         pointer_active: bool,
         primary_down: bool,
@@ -56,6 +58,7 @@ impl DeluxeGpu {
             height,
             time,
             scene,
+            level_event_mode,
             pointer,
             pointer_active,
             primary_down,
@@ -145,7 +148,7 @@ impl egui_wgpu::CallbackTrait for DeluxeCallback {
             for value in [self.frame.width as u32, self.frame.height as u32, self.frame.scene, 0] {
                 compute.extend_from_slice(&value.to_ne_bytes());
             }
-            for value in [self.frame.time, screen_aspect, 0.0, 0.0] {
+            for value in [self.frame.time, screen_aspect, self.frame.level_event_mode, 0.0] {
                 compute.extend_from_slice(&value.to_ne_bytes());
             }
             for value in [

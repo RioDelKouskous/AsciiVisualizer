@@ -286,6 +286,45 @@ fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, aspect: f32, ti
     return vec4<f32>(color, f32(glyph));
 }
 
+fn level_zero_corruption(
+    base: vec4<f32>,
+    screen_x: f32,
+    level_y: f32,
+    time: f32,
+    pixel_hash: u32,
+) -> vec4<f32> {
+    let broad = fbm2(vec2<f32>(
+        screen_x * 5.7 + time * 0.035,
+        level_y * 7.0 - time * 0.025,
+    ));
+    let fine = fbm2(vec2<f32>(
+        screen_x * 15.0 - time * 0.07,
+        level_y * 17.0 + 4.7,
+    ));
+    let pooled = soft_edge(0.48, 0.68, broad + (fine - 0.5) * 0.24);
+    let tendril_wave = abs(sin(
+        screen_x * 17.0
+            + sin(level_y * 11.0 + broad * 5.0) * 2.7
+            + time * 0.09,
+    ));
+    let tendrils = (1.0 - soft_edge(0.025, 0.12, tendril_wave))
+        * soft_edge(0.38, 0.60, broad);
+    let small_tear = select(0.0, 0.22, pixel_hash % 137u == 0u && broad > 0.42);
+    let corruption = clamp(pooled * 0.90 + tendrils * 0.62 + small_tear, 0.0, 0.98);
+    let ragged_edge = soft_edge(0.22, 0.38, corruption)
+        * (1.0 - soft_edge(0.62, 0.78, corruption));
+
+    let ink = vec3<f32>(0.002, 0.003, 0.004);
+    let color = mix(base.rgb, ink, corruption * 0.99);
+    var glyph = base.a;
+    if corruption > 0.68 {
+        glyph = 0.0;
+    } else if ragged_edge > 0.16 {
+        glyph = 17.0;
+    }
+    return vec4<f32>(color, glyph);
+}
+
 fn galaxy_color(screen_x: f32, screen_y: f32, aspect: f32, time: f32, x: u32, y: u32) -> vec4<f32> {
     // A tilted barred spiral with a shallow 3D volume. The disk is sampled
     // along the viewing direction so the gas has depth instead of reading as
@@ -826,34 +865,47 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     if params.size.z == 0u {
         let level_y = (uv.y - LEVEL_ZERO_HORIZON) * 2.0;
         let aspect = max(params.motion.y, 0.35);
-        result = level_zero_color(uv, screen_x, level_y, aspect, params.motion.x, hash);
 
-        // A held click creates a warm central hotspot and a softer halo around
-        // the cursor aim. Releasing the button removes the torch immediately.
-        if params.flags.z != 0u && params.flags.x != 0u {
-            // Convert horizontal normalized coordinates to the same physical
-            // screen scale as vertical coordinates; this keeps the torch round.
-            let aim_delta = vec2<f32>(
-                (screen_x - params.pointer.x) * clamp(aspect, 0.35, 3.0),
-                level_y - params.pointer.y,
-            );
-            let aim_radius = length(aim_delta);
-            let soft_pool = 1.0 - soft_edge(0.14, 0.46, aim_radius);
-            let bright_core = 1.0 - soft_edge(0.015, 0.22, aim_radius);
-            let beam = clamp(soft_pool * 0.34 + bright_core * 0.72, 0.0, 1.0);
-            let lit_rgb = min(result.rgb + vec3<f32>(0.72, 0.59, 0.38) * beam, vec3<f32>(1.0));
-            result = vec4<f32>(lit_rgb, result.a);
-            if beam > 0.62 {
-                result = vec4<f32>(result.rgb, select(12.0, 19.0, beam > 0.88));
+        // Both half-second failures cut every source of light at once.
+        if params.motion.z > 0.5 && params.motion.z < 1.5 {
+            result = vec4<f32>(0.0, 0.0, 0.0, 0.0);
+        } else {
+            result = level_zero_color(uv, screen_x, level_y, aspect, params.motion.x, hash);
+            if params.motion.z > 1.5 {
+                result = level_zero_corruption(
+                    result,
+                    screen_x,
+                    level_y,
+                    params.motion.x,
+                    hash,
+                );
             }
-        }
 
-        let vignette = clamp(
-            1.0 - dot(vec2<f32>(screen_x, level_y), vec2<f32>(screen_x, level_y)) * 0.075,
-            0.72,
-            1.0,
-        );
-        result = vec4<f32>(result.rgb * vignette, result.a);
+            // The held flashlight can reveal the corruption when the overhead
+            // lights return. It is also completely suppressed during blackouts.
+            if params.flags.z != 0u && params.flags.x != 0u {
+                let aim_delta = vec2<f32>(
+                    (screen_x - params.pointer.x) * clamp(aspect, 0.35, 3.0),
+                    level_y - params.pointer.y,
+                );
+                let aim_radius = length(aim_delta);
+                let soft_pool = 1.0 - soft_edge(0.14, 0.46, aim_radius);
+                let bright_core = 1.0 - soft_edge(0.015, 0.22, aim_radius);
+                let beam = clamp(soft_pool * 0.34 + bright_core * 0.72, 0.0, 1.0);
+                let lit_rgb = min(result.rgb + vec3<f32>(0.72, 0.59, 0.38) * beam, vec3<f32>(1.0));
+                result = vec4<f32>(lit_rgb, result.a);
+                if beam > 0.62 {
+                    result = vec4<f32>(result.rgb, select(12.0, 19.0, beam > 0.88));
+                }
+            }
+
+            let vignette = clamp(
+                1.0 - dot(vec2<f32>(screen_x, level_y), vec2<f32>(screen_x, level_y)) * 0.075,
+                0.72,
+                1.0,
+            );
+            result = vec4<f32>(result.rgb * vignette, result.a);
+        }
     } else if params.size.z == 1u {
         result = galaxy_color(
             screen_x,

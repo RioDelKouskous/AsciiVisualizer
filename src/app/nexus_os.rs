@@ -2196,7 +2196,7 @@ pub fn show_library_return_icon(
 ) -> (bool, bool) {
     let screen = ui.max_rect();
     let rect = egui::Rect::from_min_size(
-        egui::pos2(screen.left() + 20.0, screen.bottom() - 64.0),
+        egui::pos2(screen.right() - 76.0, screen.bottom() - 64.0),
         egui::vec2(56.0, 50.0),
     );
     let response = ui.interact(

@@ -55,7 +55,7 @@ impl DeluxeScene {
     pub fn new(scene: u32) -> Self {
         let scene = scene.min(2);
         let level_zero_event_delay = if scene == 0 {
-            rand::rng().random_range(18.0_f32..34.0_f32)
+            rand::rng().random_range(10.0_f32..18.0_f32)
         } else {
             0.0
         };
@@ -103,7 +103,7 @@ impl DeluxeScene {
                     LevelZeroEventPhase::Corrupted => LevelZeroEventPhase::SecondBlackout,
                     LevelZeroEventPhase::SecondBlackout => {
                         self.level_zero_event_delay =
-                            rand::rng().random_range(52.0_f32..82.0_f32);
+                            rand::rng().random_range(25.0_f32..40.0_f32);
                         LevelZeroEventPhase::Waiting
                     }
                 };

@@ -122,6 +122,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let previous_glyph = output_buffer.cells[cell_index] & 127u;
     var intensities: array<f32, 24>;
     var total_tone = 0.0;
+    var total_energy = 0.0;
     var max_tone = 0.0;
     var inner_rim_energy = 0.0;
     var any_hit = false;
@@ -142,6 +143,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             inner_rim_energy += contribution * exp(-pow(ray.hit1.y - 0.065, 2.0) / 0.0030);
         }
 
+        total_energy += energy;
         let intensity = 1.0 - exp(-1.25 * energy);
         intensities[sample_index] = intensity;
         total_tone += intensity;
@@ -221,7 +223,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     let base_color = thermal_color(average_tone);
-    let inner_rim = clamp(inner_rim_energy / max(total_tone / max(average_tone, 0.0001), 0.0001), 0.0, 1.0);
+    let inner_rim = clamp(inner_rim_energy / max(total_energy, 0.0001), 0.0, 1.0);
     let color = mix(base_color, vec3<f32>(1.0, 0.92, 0.80), inner_rim * 0.42);
     output_buffer.cells[cell_index] = pack_cell(best_glyph, color);
 }

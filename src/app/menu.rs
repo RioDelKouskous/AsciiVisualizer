@@ -1,5 +1,6 @@
 use crate::animations::AnimationKind;
 use crate::audio::AudioEngine;
+use crate::engine::{Animation, Frame};
 use eframe::egui;
 use super::tag::{self, Tag};
 
@@ -25,6 +26,70 @@ struct CardPalette {
     end: [u8; 3],
 }
 
+pub struct LivePreview {
+    active_kind: Option<AnimationKind>,
+    animation: Option<Box<dyn Animation>>,
+    frame: Frame,
+    last_time: f32,
+}
+impl Default for LivePreview {
+    fn default() -> Self {
+        Self { active_kind: None, animation: None, frame: Vec::new(), last_time: 0.0 }
+    }
+}
+impl LivePreview {
+    fn update_for(&mut self, kind: AnimationKind, time: f32) {
+        if self.active_kind != Some(kind) {
+            let mut animation = kind.create();
+            animation.set_cell_aspect(0.66);
+            animation.resize(18, 9);
+            self.frame = animation.update(0.0);
+            self.animation = Some(animation);
+            self.active_kind = Some(kind);
+            self.last_time = time;
+        }
+        let delta = (time - self.last_time).clamp(0.0, 0.05);
+        self.last_time = time;
+        if delta > 0.0 {
+            if let Some(animation) = self.animation.as_mut() {
+                self.frame = animation.update(delta);
+            }
+        }
+    }
+    fn paint(&self, painter: &egui::Painter, rect: egui::Rect, opacity: f32) {
+        if self.frame.is_empty() { return; }
+        let opacity = opacity.clamp(0.0, 1.0);
+        let clipped = painter.with_clip_rect(rect);
+        clipped.rect_filled(rect, 5.0,
+            egui::Color32::from_rgba_unmultiplied(3, 7, 13, (220.0 * opacity) as u8));
+        clipped.rect_stroke(rect, 5.0,
+            egui::Stroke::new(0.8, egui::Color32::from_rgba_unmultiplied(104, 151, 174, (125.0 * opacity) as u8)),
+            egui::StrokeKind::Inside);
+        let rows = self.frame.len().max(1);
+        let columns = self.frame.first().map_or(1, |row| row.len()).max(1);
+        let cell_w = rect.width() / columns as f32;
+        let cell_h = rect.height() / rows as f32;
+        let font_size = (cell_h * 1.12).clamp(4.0, 7.0);
+        for (y, row) in self.frame.iter().enumerate() {
+            for (x, cell) in row.iter().enumerate() {
+                let Some(cell) = cell else { continue; };
+                if cell.character == ' ' { continue; }
+                let color = egui::Color32::from_rgba_unmultiplied(
+                    cell.color[0], cell.color[1], cell.color[2], (255.0 * opacity) as u8,
+                );
+                clipped.text(
+                    egui::pos2(rect.left() + (x as f32 + 0.5) * cell_w,
+                               rect.top() + (y as f32 + 0.5) * cell_h),
+                    egui::Align2::CENTER_CENTER,
+                    cell.character.to_string(),
+                    egui::FontId::monospace(font_size),
+                    color,
+                );
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub enum MenuAction {
     Launch(AnimationKind),
@@ -44,6 +109,7 @@ enum AnimationCardAction {
 pub fn show(
     ui: &mut egui::Ui,
     mut audio: Option<&mut AudioEngine>,
+    live_preview: &mut LivePreview,
     _ui_scale: &mut f32,
     always_on_top: &mut bool,
     borderless: &mut bool,
@@ -627,6 +693,7 @@ pub fn show(
                                     card_offset,
                                     !page_is_animating,
                                     audio.as_deref_mut(),
+                                    live_preview,
                                     end_button_unlocked,
                                     end_prompt_open,
                                     end_prompt_opacity,
@@ -4571,6 +4638,7 @@ fn animation_card(
     horizontal_offset: f32,
     interactive: bool,
     mut audio: Option<&mut AudioEngine>,
+    live_preview: &mut LivePreview,
     end_button_unlocked: bool,
     end_prompt_open: bool,
     end_prompt_opacity: f32,
@@ -4714,6 +4782,10 @@ fn animation_card(
         if hovered { 1.0 } else { 0.0 },
         0.15,
     );
+    if hovered {
+        live_preview.update_for(kind, time);
+        ctx.request_repaint_after(std::time::Duration::from_millis(33));
+    }
     let pressed = ctx.animate_value_with_time(
         egui::Id::new(("nexus_card_pressed_v4", index)),
         if top_response.is_pointer_button_down_on() || lower_response.is_pointer_button_down_on() { 1.0 } else { 0.0 },
@@ -4732,6 +4804,27 @@ fn animation_card(
     let visual_control_rect = control_rect.translate(egui::vec2(horizontal_offset, 0.0));
     let painter = ui.painter();
     let clipped = painter.with_clip_rect(visual_rect);
+    if hover > 0.02 {
+        let preview_rect = egui::Rect::from_min_size(
+            egui::pos2(visual_rect.right() - 112.0 * scale, visual_rect.top() + 94.0 * scale),
+            egui::vec2(98.0 * scale, 48.0 * scale),
+        );
+        painter.rect_filled(
+            preview_rect.expand(2.0),
+            6.0,
+            egui::Color32::from_rgba_unmultiplied(
+                palette.middle[0], palette.middle[1], palette.middle[2], (28.0 * hover * opacity) as u8,
+            ),
+        );
+        live_preview.paint(&painter, preview_rect, hover * opacity);
+        painter.text(
+            egui::pos2(preview_rect.left() + 4.0, preview_rect.top() - 6.0),
+            egui::Align2::LEFT_CENTER,
+            "LIVE FEED",
+            egui::FontId::monospace(5.8),
+            fade_color(egui::Color32::from_rgb(palette.end[0], palette.end[1], palette.end[2]), hover * opacity),
+        );
+    }
 
     // Lift, deepen and brighten the panel as the pointer approaches it.
     painter.rect_filled(
@@ -4868,6 +4961,9 @@ fn animation_card(
     let tag_y = visual_rect.top() + height * 0.655;
     for tag in tag::tags_for(kind) {
         let label = tag.label();
+        if hover > 0.02 && tag_x + 15.0 + label.chars().count() as f32 * 4.5 > visual_rect.right() - 120.0 * scale {
+            break;
+        }
         let chip_width = 15.0 + label.chars().count() as f32 * 4.5;
         let chip_rect = egui::Rect::from_min_size(
             egui::pos2(tag_x, tag_y),

@@ -51,6 +51,7 @@ pub struct Visualizer {
     selected: Option<AnimationKind>,
     animation: Option<Box<dyn Animation>>,
     frame: Frame,
+    live_preview: menu::LivePreview,
 
     last_update: Instant,
     accumulator: f32,
@@ -154,6 +155,7 @@ impl Visualizer {
             selected: None,
             animation: None,
             frame: Vec::new(),
+            live_preview: menu::LivePreview::default(),
 
             last_update: Instant::now(),
             accumulator: 0.0,
@@ -875,6 +877,7 @@ impl eframe::App for Visualizer {
                         if let Some(action) = menu::show(
                             ui,
                             self.audio.as_mut(),
+                            &mut self.live_preview,
                             &mut self.ui_scale,
                             &mut self.always_on_top,
                             &mut self.borderless,
@@ -1059,6 +1062,7 @@ impl eframe::App for Visualizer {
                             menu::show(
                                 menu_ui,
                                 None,
+                                &mut self.live_preview,
                                 &mut self.ui_scale,
                                 &mut self.always_on_top,
                                 &mut self.borderless,

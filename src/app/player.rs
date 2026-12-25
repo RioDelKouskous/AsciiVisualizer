@@ -56,14 +56,13 @@ pub fn show(
         egui::Id::new("nexus_animation_interaction_surface"),
         egui::Sense::click_and_drag(),
     );
-    let (pointer_pos, pointer_delta, primary_down, primary_pressed, secondary_pressed, secondary_down) =
+    let (pointer_pos, pointer_delta, primary_down, primary_pressed, secondary_down) =
         ui.ctx().input(|input| {
             (
                 input.pointer.hover_pos(),
                 input.pointer.delta(),
                 input.pointer.button_down(egui::PointerButton::Primary),
                 input.pointer.button_pressed(egui::PointerButton::Primary),
-                input.pointer.button_pressed(egui::PointerButton::Secondary),
                 input.pointer.button_down(egui::PointerButton::Secondary),
             )
         });
@@ -86,7 +85,7 @@ pub fn show(
         },
         primary_down: cursor.is_some() && primary_down,
         primary_pressed: cursor.is_some() && primary_pressed,
-        secondary_pressed: cursor.is_some() && secondary_pressed,
+        secondary_pressed: cursor.is_some() && response.clicked_by(egui::PointerButton::Secondary),
         secondary_down: cursor.is_some() && secondary_down,
     };
     animation.handle_interaction(interaction);

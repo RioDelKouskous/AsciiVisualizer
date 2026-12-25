@@ -134,8 +134,9 @@ pub fn show_library_hud(
                         || kind.description().to_ascii_lowercase().contains(&query);
                     class_match && text_match
                 }).collect();
+                let visible_count = visible.len();
 
-                ui.label(egui::RichText::new(format!("{:02} / {:02} MATCHING", visible.len(), environments.len())).monospace().size(7.0).color(MUTED));
+                ui.label(egui::RichText::new(format!("{:02} / {:02} MATCHING", visible_count, environments.len())).monospace().size(7.0).color(MUTED));
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     for kind in visible {
                         let (status, color) = classification(kind);
@@ -163,7 +164,7 @@ pub fn show_library_hud(
                             });
                         ui.add_space(4.0);
                     }
-                    if visible.is_empty() {
+                    if visible_count == 0 {
                         ui.add_space(18.0);
                         ui.vertical_centered(|ui| {
                             ui.label(egui::RichText::new("NO MATCHING NODES").monospace().size(10.0).color(MUTED));

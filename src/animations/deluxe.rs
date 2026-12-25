@@ -333,6 +333,50 @@ impl DeluxeScene {
                     color[0] = color[0] * (1.0 - fog) + 0.78 * fog;
                     color[1] = color[1] * (1.0 - fog) + 0.70 * fog;
                     color[2] = color[2] * (1.0 - fog) + 0.52 * fog;
+                    if self.level_zero_event_phase == LevelZeroEventPhase::Corrupted {
+                        // The stain pattern is sampled in the wall's material coordinates.
+                        // It therefore stays attached to the wallpaper instead of the display.
+                        let wall_axis = if side { map_x as f32 } else { map_y as f32 };
+                        let wall_u = (wall_axis + wall_u) * 3.6;
+                        let wall_v = wall_v * 4.2;
+                        let broad = Self::fbm(
+                            wall_u * 1.1 + wall_v * 0.2,
+                            wall_v * 2.3 + 3.7,
+                        );
+                        let fine = Self::fbm(
+                            wall_u * 3.1 - 9.2,
+                            wall_v * 5.7 + 12.4,
+                        );
+                        let pooled = Self::smooth(0.52, 0.68, broad + (fine - 0.5) * 0.25);
+                        let tendril_wave = (wall_u * 8.5
+                            + (wall_v * 6.0 + broad * 4.0).sin() * 2.1)
+                            .sin()
+                            .abs();
+                        let tendrils = (1.0 - Self::smooth(0.04, 0.18, tendril_wave))
+                            * Self::smooth(0.42, 0.62, broad);
+                        let stain_hash = Self::hash(
+                            (wall_u * 1.7).floor().max(0.0) as usize,
+                            (wall_v * 2.5).floor().max(0.0) as usize,
+                        );
+                        let small_blotch =
+                            if stain_hash % 23 == 0 && broad > 0.42 { 0.14 } else { 0.0 };
+                        let corruption =
+                            (pooled * 1.20 + tendrils * 0.72 + small_blotch).clamp(0.0, 0.98);
+                        let edge = Self::smooth(0.22, 0.38, corruption)
+                            * (1.0 - Self::smooth(0.62, 0.78, corruption));
+                        let ink = [0.002_f32, 0.003, 0.004];
+                        for channel in 0..3 {
+                            color[channel] =
+                                color[channel] * (1.0 - corruption * 0.99) + ink[channel] * corruption;
+                        }
+                        if corruption > 0.72 {
+                            character = '@';
+                        } else if corruption > 0.48 {
+                            character = '#';
+                        } else if edge > 0.16 {
+                            character = '%';
+                        }
+                    }
                 } else {
                     let plane_distance = (0.94 / screen_y.abs().max(0.015)).min(28.0);
                     let world_x = CAMERA_X + ray_x * plane_distance;
@@ -435,42 +479,16 @@ impl DeluxeScene {
                     }
                 }
 
-                if self.level_zero_event_phase == LevelZeroEventPhase::Corrupted {
-                    let broad = Self::fbm(
-                        screen_x * 5.7 + self.time * 0.035,
-                        screen_y * 7.0 - self.time * 0.025,
-                    );
-                    let fine = Self::fbm(
-                        screen_x * 15.0 - self.time * 0.07,
-                        screen_y * 17.0 + 4.7,
-                    );
-                    let pooled = Self::smooth(0.36, 0.60, broad + (fine - 0.5) * 0.30);
-                    let tendril_wave = (screen_x * 17.0
-                        + (screen_y * 11.0 + broad * 5.0).sin() * 2.7
-                        + self.time * 0.09)
-                        .sin()
-                        .abs();
-                    let tendrils = (1.0 - Self::smooth(0.045, 0.20, tendril_wave))
-                        * Self::smooth(0.32, 0.52, broad);
-                    let corruption = (pooled * 1.12 + tendrils * 0.88).clamp(0.0, 0.99);
-                    let edge = Self::smooth(0.22, 0.38, corruption)
-                        * (1.0 - Self::smooth(0.62, 0.78, corruption));
-                    let ink = [0.002_f32, 0.003, 0.004];
-                    for channel in 0..3 {
-                        color[channel] =
-                            color[channel] * (1.0 - corruption * 0.99) + ink[channel] * corruption;
-                    }
-                    if corruption > 0.68 {
-                        character = '@';
-                    } else if corruption > 0.44 {
-                        character = '#';
-                    } else if edge > 0.16 {
-                        character = 'x';
-                    }
-                }
-
-                let vignette = (1.0 - (screen_x * screen_x + screen_y * screen_y) * 0.075)
-                    .clamp(0.72, 1.0);
+                let base_vignette =
+                    (1.0 - (screen_x * screen_x + screen_y * screen_y) * 0.075).clamp(0.72, 1.0);
+                let corruption_vignette =
+                    if self.level_zero_event_phase == LevelZeroEventPhase::Corrupted {
+                        let radius = ((screen_x * screen_aspect).powi(2) + screen_y.powi(2)).sqrt();
+                        1.0 - Self::smooth(0.42, 1.58, radius) * 0.48
+                    } else {
+                        1.0
+                    };
+                let vignette = base_vignette * corruption_vignette;
                 frame[y][x] = Some(Cell {
                     character,
                     color: [

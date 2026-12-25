@@ -133,7 +133,15 @@ fn pack_cell(glyph: u32, color: vec3<f32>) -> u32 {
         | ((rgb.b & 255u) << 21u);
 }
 
-fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, aspect: f32, time: f32, hash: u32) -> vec4<f32> {
+fn level_zero_color(
+    uv: vec2<f32>,
+    screen_x: f32,
+    screen_y: f32,
+    aspect: f32,
+    time: f32,
+    hash: u32,
+    corruption_active: bool,
+) -> vec4<f32> {
     let ray_angle = screen_x * LEVEL_ZERO_FOV + LEVEL_ZERO_YAW;
     let ray = vec2<f32>(sin(ray_angle), -cos(ray_angle));
     let hit = trace_level_zero(ray);
@@ -216,6 +224,21 @@ fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, aspect: f32, ti
 
         let fog = soft_edge(11.0, 23.0, perpendicular) * 0.24;
         color = mix(color, vec3<f32>(0.78, 0.70, 0.52), fog);
+        if corruption_active {
+            // Derive the horizontal coordinate from the hit wall's map cell.
+            // Noise is evaluated in material space, so stains move with the walls.
+            let wall_axis = select(f32(hit.map_y), f32(hit.map_x), hit.side == 1u);
+            let wall_material_uv = vec2<f32>(
+                (wall_axis + hit.wall_u) * 3.6,
+                wall_v * 4.2,
+            );
+            let stained = level_zero_corruption(
+                vec4<f32>(color, f32(glyph)),
+                wall_material_uv,
+            );
+            color = stained.rgb;
+            glyph = u32(round(stained.a));
+        }
     } else {
         let plane_distance = min(0.94 / max(abs(screen_y), 0.015), 28.0);
         let world = CAMERA_POSITION + ray * plane_distance;
@@ -288,37 +311,38 @@ fn level_zero_color(uv: vec2<f32>, screen_x: f32, screen_y: f32, aspect: f32, ti
 
 fn level_zero_corruption(
     base: vec4<f32>,
-    screen_x: f32,
-    level_y: f32,
-    time: f32,
-    pixel_hash: u32,
+    wall_uv: vec2<f32>,
 ) -> vec4<f32> {
+    // All samples use the wall's own texture coordinates, not screen UVs.
     let broad = fbm2(vec2<f32>(
-        screen_x * 5.7 + time * 0.035,
-        level_y * 7.0 - time * 0.025,
+        wall_uv.x * 1.1 + wall_uv.y * 0.2,
+        wall_uv.y * 2.3 + 3.7,
     ));
     let fine = fbm2(vec2<f32>(
-        screen_x * 15.0 - time * 0.07,
-        level_y * 17.0 + 4.7,
+        wall_uv.x * 3.1 - 9.2,
+        wall_uv.y * 5.7 + 12.4,
     ));
-    let pooled = soft_edge(0.36, 0.60, broad + (fine - 0.5) * 0.30);
+    let pooled = soft_edge(0.52, 0.68, broad + (fine - 0.5) * 0.25);
     let tendril_wave = abs(sin(
-        screen_x * 17.0
-            + sin(level_y * 11.0 + broad * 5.0) * 2.7
-            + time * 0.09,
+        wall_uv.x * 8.5
+            + sin(wall_uv.y * 6.0 + broad * 4.0) * 2.1,
     ));
-    let tendrils = (1.0 - soft_edge(0.045, 0.20, tendril_wave))
-        * soft_edge(0.32, 0.52, broad);
-    let small_tear = select(0.0, 0.22, pixel_hash % 137u == 0u && broad > 0.42);
-    let corruption = clamp(pooled * 1.12 + tendrils * 0.88 + small_tear * 1.5, 0.0, 0.99);
+    let tendrils = (1.0 - soft_edge(0.04, 0.18, tendril_wave))
+        * soft_edge(0.42, 0.62, broad);
+    let blotch_cell = vec2<u32>(floor(wall_uv * vec2<f32>(1.7, 2.5)));
+    let blotch_hash = hash2(blotch_cell.x, blotch_cell.y);
+    let small_blotch = select(0.0, 0.14, blotch_hash % 23u == 0u && broad > 0.42);
+    let corruption = clamp(pooled * 1.20 + tendrils * 0.72 + small_blotch, 0.0, 0.98);
     let ragged_edge = soft_edge(0.22, 0.38, corruption)
         * (1.0 - soft_edge(0.62, 0.78, corruption));
 
     let ink = vec3<f32>(0.002, 0.003, 0.004);
     let color = mix(base.rgb, ink, corruption * 0.99);
     var glyph = base.a;
-    if corruption > 0.68 {
-        glyph = 0.0;
+    if corruption > 0.72 {
+        glyph = 19.0;
+    } else if corruption > 0.48 {
+        glyph = 18.0;
     } else if ragged_edge > 0.16 {
         glyph = 17.0;
     }
@@ -870,16 +894,15 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         if params.motion.z > 0.5 && params.motion.z < 1.5 {
             result = vec4<f32>(0.0, 0.0, 0.0, 0.0);
         } else {
-            result = level_zero_color(uv, screen_x, level_y, aspect, params.motion.x, hash);
-            if params.motion.z > 1.5 {
-                result = level_zero_corruption(
-                    result,
-                    screen_x,
-                    level_y,
-                    params.motion.x,
-                    hash,
-                );
-            }
+            result = level_zero_color(
+                uv,
+                screen_x,
+                level_y,
+                aspect,
+                params.motion.x,
+                hash,
+                params.motion.z > 1.5,
+            );
 
             // The held flashlight can reveal the corruption when the overhead
             // lights return. It is also completely suppressed during blackouts.
@@ -899,11 +922,16 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                 }
             }
 
-            let vignette = clamp(
+            let base_vignette = clamp(
                 1.0 - dot(vec2<f32>(screen_x, level_y), vec2<f32>(screen_x, level_y)) * 0.075,
                 0.72,
                 1.0,
             );
+            let corruption_radius = length(vec2<f32>(screen_x * aspect, level_y));
+            let corruption_vignette =
+                1.0 - soft_edge(0.42, 1.58, corruption_radius) * 0.48;
+            let vignette = base_vignette
+                * select(1.0, corruption_vignette, params.motion.z > 1.5);
             result = vec4<f32>(result.rgb * vignette, result.a);
         }
     } else if params.size.z == 1u {

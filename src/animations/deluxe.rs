@@ -1,5 +1,4 @@
 use crate::engine::{Animation, Cell, Frame, Interaction};
-use rand::Rng;
 
 #[cfg(not(target_os = "android"))]
 #[path = "deluxe_gpu.rs"]
@@ -28,10 +27,10 @@ const ASCII_SURFACE_RAMP: [char; 20] = [
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum LevelZeroEventPhase {
-    Waiting,
-    FirstBlackout,
+    Normal,
+    BlackoutToCorruption,
     Corrupted,
-    SecondBlackout,
+    BlackoutToNormal,
 }
 
 pub struct DeluxeScene {
@@ -45,7 +44,6 @@ pub struct DeluxeScene {
     galaxy_paused: bool,
     level_zero_event_phase: LevelZeroEventPhase,
     level_zero_event_elapsed: f32,
-    level_zero_event_delay: f32,
     #[cfg(not(target_os = "android"))]
     gpu: Option<DeluxeGpu>,
 }
@@ -54,11 +52,6 @@ impl DeluxeScene {
     /// Scene 0 is Level 0; scene 1 is the Milky Way; scene 2 is Fairy Fountain.
     pub fn new(scene: u32) -> Self {
         let scene = scene.min(2);
-        let level_zero_event_delay = if scene == 0 {
-            rand::rng().random_range(2.5_f32..3.5_f32)
-        } else {
-            0.0
-        };
         Self {
             width: 80,
             height: 40,
@@ -68,9 +61,8 @@ impl DeluxeScene {
             flashlight_on: false,
             flashlight_aim: [0.0, 0.0],
             galaxy_paused: false,
-            level_zero_event_phase: LevelZeroEventPhase::Waiting,
+            level_zero_event_phase: LevelZeroEventPhase::Normal,
             level_zero_event_elapsed: 0.0,
-            level_zero_event_delay,
             #[cfg(not(target_os = "android"))]
             gpu: None,
         }
@@ -85,36 +77,30 @@ impl DeluxeScene {
             self.time += delta;
         }
 
-        // Level 0 occasionally loses all light, reveals spreading black
-        // corruption for a few seconds, then snaps back through a second blackout.
+        // A right-click starts a half-second blackout before the corruption
+        // appears or disappears. The visual state remains until another click.
         if self.scene == 0 {
-            self.level_zero_event_elapsed += delta;
-            let phase_duration = match self.level_zero_event_phase {
-                LevelZeroEventPhase::Waiting => self.level_zero_event_delay,
-                LevelZeroEventPhase::FirstBlackout | LevelZeroEventPhase::SecondBlackout => 0.7,
-                LevelZeroEventPhase::Corrupted => 5.2,
+            let next_phase = match self.level_zero_event_phase {
+                LevelZeroEventPhase::BlackoutToCorruption => Some(LevelZeroEventPhase::Corrupted),
+                LevelZeroEventPhase::BlackoutToNormal => Some(LevelZeroEventPhase::Normal),
+                _ => None,
             };
-
-            if self.level_zero_event_elapsed >= phase_duration {
+            if let Some(next_phase) = next_phase {
+                self.level_zero_event_elapsed += delta;
+                if self.level_zero_event_elapsed >= 0.5 {
+                    self.level_zero_event_elapsed = 0.0;
+                    self.level_zero_event_phase = next_phase;
+                }
+            } else {
                 self.level_zero_event_elapsed = 0.0;
-                self.level_zero_event_phase = match self.level_zero_event_phase {
-                    LevelZeroEventPhase::Waiting => LevelZeroEventPhase::FirstBlackout,
-                    LevelZeroEventPhase::FirstBlackout => LevelZeroEventPhase::Corrupted,
-                    LevelZeroEventPhase::Corrupted => LevelZeroEventPhase::SecondBlackout,
-                    LevelZeroEventPhase::SecondBlackout => {
-                        self.level_zero_event_delay =
-                            rand::rng().random_range(9.0_f32..14.0_f32);
-                        LevelZeroEventPhase::Waiting
-                    }
-                };
             }
         }
     }
 
     fn level_zero_event_mode(&self) -> f32 {
         match self.level_zero_event_phase {
-            LevelZeroEventPhase::Waiting => 0.0,
-            LevelZeroEventPhase::FirstBlackout | LevelZeroEventPhase::SecondBlackout => 1.0,
+            LevelZeroEventPhase::Normal => 0.0,
+            LevelZeroEventPhase::BlackoutToCorruption | LevelZeroEventPhase::BlackoutToNormal => 1.0,
             LevelZeroEventPhase::Corrupted => 2.0,
         }
     }
@@ -236,7 +222,7 @@ impl DeluxeScene {
 
         if matches!(
             self.level_zero_event_phase,
-            LevelZeroEventPhase::FirstBlackout | LevelZeroEventPhase::SecondBlackout
+            LevelZeroEventPhase::BlackoutToCorruption | LevelZeroEventPhase::BlackoutToNormal
         ) {
             for row in frame.iter_mut() {
                 for cell in row {
@@ -1176,8 +1162,7 @@ impl Animation for DeluxeScene {
 
     fn handle_interaction(&mut self, input: Interaction) {
         if self.scene == 0 {
-            // Light only while the primary button is held inside the scene.
-            // Cursor motion aims the torch and never rotates the camera.
+            // Left click remains the hold-to-use flashlight.
             self.flashlight_on = input.primary_down && input.cursor.is_some();
             if let Some(cursor) = input.cursor.filter(|_| self.flashlight_on) {
                 let nx = (cursor[0] + 0.5) / self.width.max(1) as f32;
@@ -1186,6 +1171,20 @@ impl Animation for DeluxeScene {
                     (nx - 0.5) * 2.0,
                     (ny - LEVEL_ZERO_HORIZON) * 2.0,
                 ];
+            }
+
+            // Right click toggles between normal and corrupted Backrooms.
+            // Ignore extra clicks during the half-second transition.
+            if input.secondary_pressed && input.cursor.is_some() {
+                let next_phase = match self.level_zero_event_phase {
+                    LevelZeroEventPhase::Normal => Some(LevelZeroEventPhase::BlackoutToCorruption),
+                    LevelZeroEventPhase::Corrupted => Some(LevelZeroEventPhase::BlackoutToNormal),
+                    _ => None,
+                };
+                if let Some(next_phase) = next_phase {
+                    self.level_zero_event_phase = next_phase;
+                    self.level_zero_event_elapsed = 0.0;
+                }
             }
         } else if self.scene == 1 && input.primary_pressed {
             // The galaxy has exactly one interaction: pause or resume its slow

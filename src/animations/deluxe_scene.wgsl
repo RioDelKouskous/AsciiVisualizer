@@ -866,7 +866,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let level_y = (uv.y - LEVEL_ZERO_HORIZON) * 2.0;
         let aspect = max(params.motion.y, 0.35);
 
-        // Both half-second failures cut every source of light at once.
+        // Right-click transitions cut every source of light for half a second.
         if params.motion.z > 0.5 && params.motion.z < 1.5 {
             result = vec4<f32>(0.0, 0.0, 0.0, 0.0);
         } else {

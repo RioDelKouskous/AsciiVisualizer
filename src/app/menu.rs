@@ -56,6 +56,13 @@ impl LivePreview {
             }
         }
     }
+    fn clear(&mut self) {
+        self.active_kind = None;
+        self.animation = None;
+        self.frame.clear();
+        self.last_time = 0.0;
+    }
+
     fn paint(&self, painter: &egui::Painter, rect: egui::Rect, opacity: f32) {
         if self.frame.is_empty() { return; }
         let opacity = opacity.clamp(0.0, 1.0);
@@ -110,6 +117,7 @@ pub fn show(
     ui: &mut egui::Ui,
     mut audio: Option<&mut AudioEngine>,
     live_preview: &mut LivePreview,
+    live_preview_enabled: &mut bool,
     _ui_scale: &mut f32,
     always_on_top: &mut bool,
     borderless: &mut bool,
@@ -121,6 +129,9 @@ pub fn show(
 ) -> Option<MenuAction> {
     let ctx = ui.ctx().clone();
     let time = ctx.input(|i| i.time) as f32;
+    if !*live_preview_enabled {
+        live_preview.clear();
+    }
 
     let mut current_page = ctx.data(|data| {
         data.get_temp::<usize>(egui::Id::new("nexus_library_page"))
@@ -311,6 +322,7 @@ pub fn show(
                 AnimationKind::Rainline,
                 AnimationKind::SunkenCathedral,
                 AnimationKind::Emberfall,
+                AnimationKind::TheLongHour,
             ];
             if super::game_2048::origin_is_unlocked() {
                 kinds.push(AnimationKind::Origin);
@@ -694,6 +706,7 @@ pub fn show(
                                     !page_is_animating,
                                     audio.as_deref_mut(),
                                     live_preview,
+                                    *live_preview_enabled,
                                     end_button_unlocked,
                                     end_prompt_open,
                                     end_prompt_opacity,
@@ -1314,6 +1327,25 @@ pub fn show(
                         ui.add_space(7.0);
                         if discord_rpc_toggle_row(ui, *discord_rpc_enabled) {
                             *discord_rpc_enabled = !*discord_rpc_enabled;
+                        }
+
+                        ui.add_space(10.0);
+                        ui.label(
+                            egui::RichText::new("LIBRARY / PREVIEW")
+                                .size(7.0)
+                                .strong()
+                                .color(egui::Color32::from_rgb(116, 190, 213)),
+                        );
+                        ui.add_space(4.0);
+                        if setting_toggle_row(
+                            ui,
+                            "nexus_live_environment_preview_toggle",
+                            "LIVE ENVIRONMENT PREVIEWS",
+                            "ANIMATE A SMALL SCENE WHEN HOVERING OVER ENVIRONMENT CARDS",
+                            *live_preview_enabled,
+                        ) {
+                            *live_preview_enabled = !*live_preview_enabled;
+                            crate::settings::set_live_preview_enabled(*live_preview_enabled);
                         }
 
                         #[cfg(not(target_os = "android"))]
@@ -2626,7 +2658,7 @@ fn show_environment_plus_page(ui: &mut egui::Ui, time: f32) -> (bool, Option<Ani
     );
     ui.add_space(5.0);
     ui.label(
-        egui::RichText::new("SIX SIGNATURE EXPERIENCES  ·  GPU-ACCELERATED DETAIL  ·  NO PAYWALL")
+        egui::RichText::new("FIVE SIGNATURE EXPERIENCES  ·  GPU-ACCELERATED DETAIL  ·  NO PAYWALL")
             .size(8.0)
             .color(egui::Color32::from_rgb(171, 137, 91)),
     );
@@ -2640,7 +2672,6 @@ fn show_environment_plus_page(ui: &mut egui::Ui, time: f32) -> (bool, Option<Ani
         AnimationKind::MilkyWay,
         AnimationKind::Ton618,
         AnimationKind::FairyFountain,
-        AnimationKind::TheLongHour,
     ];
     let available = ui.available_width();
     let columns = if available >= 900.0 {
@@ -4639,6 +4670,7 @@ fn animation_card(
     interactive: bool,
     mut audio: Option<&mut AudioEngine>,
     live_preview: &mut LivePreview,
+    live_preview_enabled: bool,
     end_button_unlocked: bool,
     end_prompt_open: bool,
     end_prompt_opacity: f32,
@@ -4782,7 +4814,7 @@ fn animation_card(
         if hovered { 1.0 } else { 0.0 },
         0.15,
     );
-    if hovered {
+    if hovered && live_preview_enabled {
         live_preview.update_for(kind, time);
         ctx.request_repaint_after(std::time::Duration::from_millis(33));
     }
@@ -4804,28 +4836,6 @@ fn animation_card(
     let visual_control_rect = control_rect.translate(egui::vec2(horizontal_offset, 0.0));
     let painter = ui.painter();
     let clipped = painter.with_clip_rect(visual_rect);
-    if hover > 0.02 {
-        let preview_rect = egui::Rect::from_min_size(
-            egui::pos2(visual_rect.right() - 112.0 * scale, visual_rect.top() + 94.0 * scale),
-            egui::vec2(98.0 * scale, 48.0 * scale),
-        );
-        painter.rect_filled(
-            preview_rect.expand(2.0),
-            6.0,
-            egui::Color32::from_rgba_unmultiplied(
-                palette.middle[0], palette.middle[1], palette.middle[2], (28.0 * hover * opacity) as u8,
-            ),
-        );
-        live_preview.paint(&painter, preview_rect, hover * opacity);
-        painter.text(
-            egui::pos2(preview_rect.left() + 4.0, preview_rect.top() - 6.0),
-            egui::Align2::LEFT_CENTER,
-            "LIVE FEED",
-            egui::FontId::monospace(5.8),
-            fade_color(egui::Color32::from_rgb(palette.end[0], palette.end[1], palette.end[2]), hover * opacity),
-        );
-    }
-
     // Lift, deepen and brighten the panel as the pointer approaches it.
     painter.rect_filled(
         visual_rect.expand(2.0 + hover * 3.0),
@@ -5157,6 +5167,38 @@ fn animation_card(
         if let Some(engine) = audio.as_deref_mut() {
             engine.set_environment_muffled(key, !muffled);
         }
+    }
+
+    // Paint the live thumbnail after the card body and controls. The old
+    // order drew this first, then covered it with the opaque card background.
+    if live_preview_enabled && hover > 0.02 {
+        let preview_size = egui::vec2(98.0 * scale, 34.0 * scale);
+        let preview_rect = egui::Rect::from_min_size(
+            egui::pos2(
+                visual_rect.right() - preview_size.x - 12.0 * scale,
+                visual_rect.top() + height * 0.56,
+            ),
+            preview_size,
+        );
+        painter.rect_filled(
+            preview_rect.expand(2.0),
+            6.0,
+            egui::Color32::from_rgba_unmultiplied(
+                palette.middle[0], palette.middle[1], palette.middle[2],
+                (38.0 * hover * opacity) as u8,
+            ),
+        );
+        live_preview.paint(&painter, preview_rect, hover * opacity);
+        painter.text(
+            egui::pos2(preview_rect.left() + 4.0, preview_rect.top() - 5.0),
+            egui::Align2::LEFT_CENTER,
+            "LIVE FEED",
+            egui::FontId::monospace(5.8),
+            fade_color(
+                egui::Color32::from_rgb(palette.end[0], palette.end[1], palette.end[2]),
+                hover * opacity,
+            ),
+        );
     }
 
     if hovered || (hover > 0.001 && hover < 0.999) || pressed > 0.001

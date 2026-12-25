@@ -28,6 +28,7 @@ pub struct Settings {
     pub borderless: bool,
     pub discord_rpc_enabled: bool,
     pub carmine_eye_gpu_enabled: bool,
+    pub live_preview_enabled: bool,
     pub redeemed_codes: BTreeSet<String>,
     pub boosted_spawns_enabled: bool,
     pub starfall_secret_message_enabled: bool,
@@ -59,6 +60,7 @@ impl Default for Settings {
             borderless: false,
             discord_rpc_enabled: false,
             carmine_eye_gpu_enabled: true,
+            live_preview_enabled: true,
             redeemed_codes: BTreeSet::new(),
             boosted_spawns_enabled: false,
             starfall_secret_message_enabled: false,
@@ -203,6 +205,11 @@ fn parse_contents(contents: &str) -> Settings {
                     settings.carmine_eye_gpu_enabled = enabled;
                 }
             }
+            "live_preview_enabled" => {
+                if let Some(enabled) = parse_bool(value) {
+                    settings.live_preview_enabled = enabled;
+                }
+            }
             "boosted_spawns_enabled" => {
                 if let Some(enabled) = parse_bool(value) {
                     settings.boosted_spawns_enabled = enabled;
@@ -337,6 +344,7 @@ fn looks_like_nexus_settings(contents: &str) -> bool {
                 | "borderless"
                 | "discord_rpc_enabled"
                 | "carmine_eye_gpu_enabled"
+                | "live_preview_enabled"
                 | "boosted_spawns_enabled"
                 | "starfall_secret_message_enabled"
                 | "matrix_red_digit_enabled"
@@ -451,7 +459,7 @@ pub fn save(settings: Settings) {
     }
 
     let mut contents = format!(
-        "volume={:.4}\nui_scale={:.3}\nsfx_enabled={}\ndefault_muffled={}\nalways_on_top={}\nborderless={}\ndiscord_rpc_enabled={}\ncarmine_eye_gpu_enabled={}\nboosted_spawns_enabled={}\nstarfall_secret_message_enabled={}\nmatrix_red_digit_enabled={}\nsingularity_black_hole_enabled={}\ntrain_station_midnight_glitch_enabled={}\nmatrix_hack_unlocked={}\nmatrix_hack_seen={}\narchive_origin_knowledge_unlocked={}\narchive_cityfall_record_unlocked={}\narchive_hollow_record_unlocked={}\narchive_interruption_record_unlocked={}\narchive_singularity_record_unlocked={}\nend_sequence_completed={}\nnexus_os_unlocked={}\nnexus_os_icon_seen={}\nnexus_os_lore_progress={}\n",
+        "volume={:.4}\nui_scale={:.3}\nsfx_enabled={}\ndefault_muffled={}\nalways_on_top={}\nborderless={}\ndiscord_rpc_enabled={}\ncarmine_eye_gpu_enabled={}\nlive_preview_enabled={}\nboosted_spawns_enabled={}\nstarfall_secret_message_enabled={}\nmatrix_red_digit_enabled={}\nsingularity_black_hole_enabled={}\ntrain_station_midnight_glitch_enabled={}\nmatrix_hack_unlocked={}\nmatrix_hack_seen={}\narchive_origin_knowledge_unlocked={}\narchive_cityfall_record_unlocked={}\narchive_hollow_record_unlocked={}\narchive_interruption_record_unlocked={}\narchive_singularity_record_unlocked={}\nend_sequence_completed={}\nnexus_os_unlocked={}\nnexus_os_icon_seen={}\nnexus_os_lore_progress={}\n",
         settings.volume.clamp(0.0, 1.0),
         settings.ui_scale.clamp(0.70, 1.15),
         settings.sfx_enabled,
@@ -460,6 +468,7 @@ pub fn save(settings: Settings) {
         settings.borderless,
         settings.discord_rpc_enabled,
         settings.carmine_eye_gpu_enabled,
+        settings.live_preview_enabled,
         settings.boosted_spawns_enabled && settings.has_redeemed_code(KEY_MODE_CODE),
         settings.starfall_secret_message_enabled && settings.has_redeemed_code(KEY_MODE_CODE),
         settings.matrix_red_digit_enabled && settings.matrix_hack_unlocked,
@@ -691,6 +700,12 @@ pub fn set_discord_rpc_enabled(enabled: bool) {
 pub fn set_carmine_eye_gpu_enabled(enabled: bool) {
     let mut settings = load();
     settings.carmine_eye_gpu_enabled = enabled;
+    save(settings);
+}
+
+pub fn set_live_preview_enabled(enabled: bool) {
+    let mut settings = load();
+    settings.live_preview_enabled = enabled;
     save(settings);
 }
 

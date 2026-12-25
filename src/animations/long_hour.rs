@@ -122,24 +122,83 @@ impl LongHour {
     }
 
     fn draw_tower(&self, frame: &mut Frame) {
-        let w=self.width as f32; let h=self.height as f32; if self.width<18 || self.height<12 {return;}
-        let cx=w*0.62; let left=cx-w*0.205; let right=cx+w*0.205; let top=h*0.18; let base=h*0.94;
-        Self::line(frame,(left+7.0,top+h*0.10),(left,base),'/',[90,77,69]);
-        Self::line(frame,(right-7.0,top+h*0.10),(right,base),'\\',[116,87,70]);
-        Self::line(frame,(left+7.0,top+h*0.10),(right-7.0,top+h*0.10),'=',[137,103,78]);
-        Self::line(frame,(left,base),(right,base),'_',[72,60,56]);
-        for step in 0..11 {
-            let t=step as f32/11.0; let y=top+h*0.10+(base-top-h*0.10)*t;
-            let span=7.0+0.205*w*t;
-            Self::line(frame,(cx-span,y),(cx+span,y),'-',if step%2==0 {[77,65,61]} else {[102,79,66]});
-            for x in [cx-span+3.0,cx+span-3.0] { Self::put(frame,x as i32,y as i32+1,':',[147,106,78]); }
+        let w = self.width as f32;
+        let h = self.height as f32;
+        if self.width < 18 || self.height < 12 {
+            return;
         }
-        for offset in [-0.17_f32,-0.145,0.145,0.17] {
-            Self::line(frame,(cx+w*offset,h*0.54),(cx+w*offset+offset.signum()*1.5,base),'|',[108,87,71]);
+
+        // A weathered clock keep: broad stone footings, a narrower chamber,
+        // a broken crown and sparse masonry. The clock face is drawn above it.
+        let cx = w * 0.62;
+        let top = h * 0.16;
+        let base = h * 0.94;
+        let top_y = top.round() as i32;
+        let base_y = base.round() as i32;
+        let upper_half = w * 0.145;
+        let base_half = w * 0.215;
+
+        for y in top_y.max(0)..=base_y.min(self.height as i32 - 1) {
+            let t = ((y as f32 - top) / (base - top).max(1.0)).clamp(0.0, 1.0);
+            let eased = t * t * (3.0 - 2.0 * t);
+            let half = upper_half + (base_half - upper_half) * eased;
+            let left = (cx - half).round() as i32;
+            let right = (cx + half).round() as i32;
+
+            for x in left.max(0)..=right.min(self.width as i32 - 1) {
+                let edge = (x - left).min(right - x);
+                let hash = Self::hash(x / 2, y / 2);
+                if edge <= 1 {
+                    Self::put(
+                        frame,
+                        x,
+                        y,
+                        if edge == 0 { '#' } else { '|' },
+                        if (y / 5) % 2 == 0 { [120, 88, 70] } else { [91, 70, 62] },
+                    );
+                } else if y % 7 == 0 && hash % 5 == 0 {
+                    Self::put(frame, x, y, '-', [96, 73, 62]);
+                } else if hash % 53 == 0 {
+                    Self::put(frame, x, y, if hash % 2 == 0 { '.' } else { ':' }, [130, 94, 72]);
+                }
+            }
         }
-        Self::line(frame,(cx-w*0.12,h*0.81),(cx+w*0.12,h*0.81),'=',[143,102,72]);
-        Self::line(frame,(cx-w*0.09,h*0.94),(cx-w*0.09,h*0.82),'|',[89,72,65]);
-        Self::line(frame,(cx+w*0.09,h*0.94),(cx+w*0.09,h*0.82),'|',[89,72,65]);
+
+        // Broken crown and roof cap.
+        Self::line(frame, (cx - upper_half - 5.0, top + h * 0.10), (cx - 3.0, top - h * 0.015), '/', [145, 105, 76]);
+        Self::line(frame, (cx - 3.0, top - h * 0.015), (cx + upper_half + 5.0, top + h * 0.10), '\\', [145, 105, 76]);
+        for offset in [-0.12_f32, -0.07, 0.07, 0.12] {
+            let x = cx + w * offset;
+            let y = top + h * 0.10;
+            Self::line(frame, (x, y - 2.0), (x, y + 2.0), '#', [126, 91, 69]);
+        }
+
+        // Heavy outer buttresses and two inset vertical ribs.
+        for offset in [-0.18_f32, -0.155, 0.155, 0.18] {
+            let x = cx + w * offset;
+            let lean = offset.signum() * 2.0;
+            Self::line(frame, (x, h * 0.49), (x + lean, base), '|', [112, 82, 67]);
+            Self::line(frame, (x + lean - 1.0, h * 0.58), (x + lean - 1.0, base - 1.0), ':', [151, 105, 75]);
+        }
+
+        // Narrow amber openings make the lower structure read as a building.
+        for offset in [-0.105_f32, 0.105] {
+            let wx = (cx + w * offset).round() as i32;
+            let wy = (h * 0.755).round() as i32;
+            for dy in 0..5 {
+                Self::put(frame, wx - 1, wy + dy, '|', [106, 77, 63]);
+                Self::put(frame, wx + 1, wy + dy, '|', [106, 77, 63]);
+                Self::put(frame, wx, wy + dy, if dy == 0 { '^' } else { ':' }, [201, 135, 77]);
+            }
+        }
+
+        // A deep arched entrance and a long footing half-buried by the sand.
+        let door_y = (h * 0.875).round() as i32;
+        let door_half = (w * 0.035).round() as i32;
+        Self::line(frame, (cx - door_half as f32, door_y as f32), (cx - door_half as f32, base - 1.0), '|', [66, 51, 49]);
+        Self::line(frame, (cx + door_half as f32, door_y as f32), (cx + door_half as f32, base - 1.0), '|', [66, 51, 49]);
+        Self::line(frame, (cx - door_half as f32, door_y as f32), (cx + door_half as f32, door_y as f32), '_', [101, 69, 58]);
+        Self::line(frame, (cx - base_half - 4.0, base - 1.0), (cx + base_half + 4.0, base - 1.0), '_', [90, 68, 59]);
     }
 
     fn draw_clock(&self, frame: &mut Frame) {

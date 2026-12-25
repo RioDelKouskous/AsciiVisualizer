@@ -161,26 +161,48 @@ fn shade_cell(index: u32, x: u32, y: u32) -> u32 {
             let fibre_noise = hash_noise(u * 9.0, v * 9.0, 5.3);
             let rays = pow(abs(sin(rotated_angle * 61.0 + sin(rotated_angle * 7.0) * 2.1 + radial * 19.0)), 10.0);
             let hairline = pow(abs(sin(rotated_angle * 113.0 + radial * 58.0 + sin(rotated_angle * 13.0))), 18.0);
+            let fine_threads = pow(abs(sin(rotated_angle * 87.0 + radial * 33.0 + sin(rotated_angle * 11.0) * 1.7)), 16.0);
+            let branching_fibres = pow(abs(sin(rotated_angle * 43.0 + radial * 77.0 + sin(rotated_angle * 9.0) * 0.9)), 9.0);
             let rings = pow(abs(sin(radial * 102.0 + sin(rotated_angle * 8.0) * 2.0 + time * 0.08)), 5.0);
-            let radial_fibres = 0.36 + 0.64 * abs(sin(rotated_angle * 29.0 + radial * 17.0));
+            let radial_fibres = 0.32 + 0.68 * abs(sin(rotated_angle * 29.0 + radial * 17.0));
             let inner_heat = 1.0 - smoothstep_custom(0.055, 0.31, radius);
             let iris_edge = smoothstep_custom(iris_outer, iris_outer - 0.035, radius);
-            let texture_value = (0.14 + rays * 0.58 + hairline * 0.30 + rings * 0.16)
-                * radial_fibres * (0.72 + fibre_noise * 0.42);
-            let iris_value = clamp(texture_value + inner_heat * 0.16, 0.0, 1.0) * iris_edge;
-            let iris_red = clamp(0.23 + iris_value * 0.72 + inner_heat * 0.06, 0.0, 1.0);
-            let iris_green = clamp(0.008 + iris_value * 0.19 + rings * 0.035, 0.0, 0.25);
-            let iris_blue = clamp(0.012 + iris_value * 0.08, 0.0, 0.12);
+            let texture_value = (0.12 + rays * 0.54 + hairline * 0.25 + fine_threads * 0.30
+                + branching_fibres * 0.16 + rings * 0.13)
+                * radial_fibres * (0.68 + fibre_noise * 0.48);
+            let iris_value = clamp(texture_value + inner_heat * 0.18, 0.0, 1.0) * iris_edge;
+            let iris_red = clamp(0.22 + iris_value * 0.76 + inner_heat * 0.08, 0.0, 1.0);
+            let iris_green = clamp(0.006 + iris_value * 0.16 + rings * 0.025, 0.0, 0.22);
+            let iris_blue = clamp(0.010 + iris_value * 0.075, 0.0, 0.10);
             let limbal = smoothstep_custom(iris_outer - 0.045, iris_outer, radius);
             let amber_band = smoothstep_custom(0.180, 0.145, radius)
                 * (1.0 - smoothstep_custom(0.110, 0.077, radius));
+            let collarette_ring = exp(-pow(radial - 0.108, 2.0) / 0.000050);
+            let outer_glint_ring = exp(-pow(radial - 0.169, 2.0) / 0.000018);
+            let crypt_band = exp(-pow(radial - 0.137, 2.0) / 0.00030)
+                * pow(abs(sin(rotated_angle * 17.0 + sin(rotated_angle * 5.0) * 0.8)), 18.0);
             let warm_iris = mix_color(
                 vec3<f32>(iris_red, iris_green, iris_blue),
                 vec3<f32>(1.0, 0.30, 0.025),
                 amber_band * 0.82
             );
-            eye_color = mix_color(
+            let collarette = mix_color(
                 warm_iris,
+                vec3<f32>(1.0, 0.24, 0.035),
+                clamp(collarette_ring * 0.30, 0.0, 0.34)
+            );
+            let ring_lit = mix_color(
+                collarette,
+                vec3<f32>(1.0, 0.43, 0.12),
+                clamp(outer_glint_ring * 0.34, 0.0, 0.38)
+            );
+            let crypts = mix_color(
+                ring_lit,
+                vec3<f32>(0.065, 0.001, 0.006),
+                clamp(crypt_band * 0.55, 0.0, 0.58)
+            );
+            eye_color = mix_color(
+                crypts,
                 vec3<f32>(0.105, 0.002, 0.009),
                 limbal * 0.88
             );

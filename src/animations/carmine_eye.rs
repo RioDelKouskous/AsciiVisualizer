@@ -437,6 +437,18 @@ impl CarmineEye {
                     .sin()
                     .abs()
                     .powf(18.0);
+                let fine_threads = (rotated_angle * 87.0
+                    + radial * 33.0
+                    + (rotated_angle * 11.0).sin() * 1.7)
+                    .sin()
+                    .abs()
+                    .powf(16.0);
+                let branching_fibres = (rotated_angle * 43.0
+                    + radial * 77.0
+                    + (rotated_angle * 9.0).sin() * 0.9)
+                    .sin()
+                    .abs()
+                    .powf(9.0);
                 let rings = (radial * 102.0
                     + (rotated_angle * 8.0).sin() * 2.0
                     + self.time * 0.08)
@@ -444,32 +456,60 @@ impl CarmineEye {
                     .abs()
                     .powf(5.0);
                 let radial_fibres =
-                    0.36 + 0.64 * (rotated_angle * 29.0 + radial * 17.0).sin().abs();
+                    0.32 + 0.68 * (rotated_angle * 29.0 + radial * 17.0).sin().abs();
                 let inner_heat = 1.0 - smoothstep(0.055, 0.31, radius);
                 let iris_edge = smoothstep(iris_outer, iris_outer - 0.035, radius);
-                let texture_value = (0.14
-                    + rays * 0.58
-                    + hairline * 0.30
-                    + rings * 0.16)
+                let texture_value = (0.12
+                    + rays * 0.54
+                    + hairline * 0.25
+                    + fine_threads * 0.30
+                    + branching_fibres * 0.16
+                    + rings * 0.13)
                     * radial_fibres
-                    * (0.72 + fibre_noise * 0.42);
+                    * (0.68 + fibre_noise * 0.48);
                 let iris_value =
-                    (texture_value + inner_heat * 0.16).clamp(0.0, 1.0) * iris_edge;
+                    (texture_value + inner_heat * 0.18).clamp(0.0, 1.0) * iris_edge;
                 let iris_red =
-                    (0.23 + iris_value * 0.72 + inner_heat * 0.06).clamp(0.0, 1.0);
+                    (0.22 + iris_value * 0.76 + inner_heat * 0.08).clamp(0.0, 1.0);
                 let iris_green =
-                    (0.008 + iris_value * 0.19 + rings * 0.035).clamp(0.0, 0.25);
-                let iris_blue = (0.012 + iris_value * 0.08).clamp(0.0, 0.12);
+                    (0.006 + iris_value * 0.16 + rings * 0.025).clamp(0.0, 0.22);
+                let iris_blue = (0.010 + iris_value * 0.075).clamp(0.0, 0.10);
                 let limbal = smoothstep(iris_outer - 0.045, iris_outer, radius);
                 let amber_band = smoothstep(0.180, 0.145, radius)
                     * (1.0 - smoothstep(0.110, 0.077, radius));
+                let collarette_ring =
+                    (-((radial - 0.108).powi(2)) / 0.000050).exp();
+                let outer_glint_ring =
+                    (-((radial - 0.169).powi(2)) / 0.000018).exp();
+                let crypt_band =
+                    (-((radial - 0.137).powi(2)) / 0.00030).exp()
+                    * (rotated_angle * 17.0
+                        + (rotated_angle * 5.0).sin() * 0.8)
+                        .sin()
+                        .abs()
+                        .powf(18.0);
                 let warm_iris = mix_color(
                     [iris_red, iris_green, iris_blue],
                     [1.0, 0.30, 0.025],
                     amber_band * 0.82,
                 );
-                mix_color(
+                let collarette = mix_color(
                     warm_iris,
+                    [1.0, 0.24, 0.035],
+                    (collarette_ring * 0.30).clamp(0.0, 0.34),
+                );
+                let ring_lit = mix_color(
+                    collarette,
+                    [1.0, 0.43, 0.12],
+                    (outer_glint_ring * 0.34).clamp(0.0, 0.38),
+                );
+                let crypts = mix_color(
+                    ring_lit,
+                    [0.065, 0.001, 0.006],
+                    (crypt_band * 0.55).clamp(0.0, 0.58),
+                );
+                mix_color(
+                    crypts,
                     [0.105, 0.002, 0.009],
                     limbal * 0.88,
                 )

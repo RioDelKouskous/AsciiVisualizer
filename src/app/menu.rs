@@ -5258,10 +5258,6 @@ fn animation_card(
 }
 
 
-fn bright_wire_color(palette: CardPalette) -> egui::Color32 {
-    egui::Color32::from_rgb(palette.end[0], palette.end[1], palette.end[2])
-}
-
 fn paint_environment_dossier(
     ctx: &egui::Context,
     kind: AnimationKind,
@@ -5365,10 +5361,13 @@ fn paint_environment_dossier(
                 ),
                 feed_size,
             );
+            // Anchor the wire to the environment card's outer edge, aligned with the
+            // live-preview window. This keeps the connector outside the artwork
+            // instead of drawing across the card's title and tags.
             let from = if open_to_left {
-                egui::pos2(feed_rect.left(), feed_rect.center().y)
+                egui::pos2(card_rect.left(), feed_rect.center().y)
             } else {
-                egui::pos2(feed_rect.right(), feed_rect.center().y)
+                egui::pos2(card_rect.right(), feed_rect.center().y)
             };
             let to = if open_to_left {
                 egui::pos2(rect.right(), rect.top() + 55.0)
@@ -5395,9 +5394,9 @@ fn paint_environment_dossier(
                     egui::Stroke::new(
                         1.0,
                         egui::Color32::from_rgba_unmultiplied(
-                            bright_wire_color(palette).r(),
-                            bright_wire_color(palette).g(),
-                            bright_wire_color(palette).b(),
+                            bright.r(),
+                            bright.g(),
+                            bright.b(),
                             wire_alpha,
                         ),
                     ),

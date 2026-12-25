@@ -314,7 +314,6 @@ pub fn show(
         let escape_requested = ctx.input(|input| input.key_pressed(egui::Key::Escape));
         if !interaction_locked && (back_requested || escape_requested) && vault_transition.is_none() {
             vault_transition = Some((time as f64, false));
-            vault_transition_active = true;
         }
         ctx.data_mut(|data| {
             data.insert_temp(egui::Id::new("nexus_vault_open"), vault_open);
@@ -1153,7 +1152,6 @@ pub fn show(
                                 .on_hover_text("Vault of secrets");
                             if vault_response.clicked() && vault_transition.is_none() {
                                 vault_transition = Some((time as f64, true));
-                                vault_transition_active = true;
                                 settings_open = false;
                             }
 

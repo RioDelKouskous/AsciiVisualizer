@@ -298,6 +298,15 @@ try {
     Copy-Item -LiteralPath $stageExe -Destination $TargetExe -Force
     Copy-Item -LiteralPath $stageAssets -Destination $targetAssets -Recurse -Force
 
+    # Keep the optional user-local Fairy Fountain clip when refreshing shipped assets.
+    $localOnlyVideo = Join-Path $backupAssets 'pictures/PowerOfAHaircut.mp4'
+    if (Test-Path -LiteralPath $localOnlyVideo -PathType Leaf) {
+        $targetPictures = Join-Path $targetAssets 'pictures'
+        New-Item -ItemType Directory -Path $targetPictures -Force | Out-Null
+        Copy-Item -LiteralPath $localOnlyVideo -Destination (Join-Path $targetPictures 'PowerOfAHaircut.mp4') -Force
+        Write-Host 'Preserved the local-only Fairy Fountain video.'
+    }
+
     $newProcess = Start-Process -FilePath $TargetExe -WorkingDirectory $InstallDir -PassThru
     Start-Sleep -Seconds 3
     $newProcess.Refresh()

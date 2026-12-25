@@ -4,6 +4,9 @@ pub mod engine;
 pub mod audio;
 pub mod settings;
 
+#[cfg(target_os = "windows")]
+pub mod updater;
+
 /// Desktop entry point. The Windows executable delegates to this shared app.
 #[cfg(not(target_os = "android"))]
 pub fn run_desktop() -> eframe::Result {

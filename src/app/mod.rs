@@ -75,6 +75,23 @@ pub struct Visualizer {
     transition_active: bool,
 
     audio: Option<crate::audio::AudioEngine>,
+
+    #[cfg(target_os = "windows")]
+    update_check_receiver: std::sync::mpsc::Receiver<Result<Option<crate::updater::UpdateInfo>, String>>,
+    #[cfg(target_os = "windows")]
+    update_available: Option<crate::updater::UpdateInfo>,
+    #[cfg(target_os = "windows")]
+    update_check_complete: bool,
+    #[cfg(target_os = "windows")]
+    update_dismissed: bool,
+    #[cfg(target_os = "windows")]
+    update_downloading: bool,
+    #[cfg(target_os = "windows")]
+    update_download_receiver: Option<std::sync::mpsc::Receiver<Result<crate::updater::PreparedUpdate, String>>>,
+    #[cfg(target_os = "windows")]
+    update_error: Option<String>,
+    #[cfg(target_os = "windows")]
+    update_install_requested: bool,
 }
 
 impl Visualizer {
@@ -86,6 +103,17 @@ impl Visualizer {
             "Browsing the NEXUS library",
             "Choosing an ambient environment",
         );
+
+        #[cfg(target_os = "windows")]
+        let update_check_receiver = {
+            let (sender, receiver) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let result = crate::updater::check_for_update();
+                let _ = sender.send(result);
+            });
+            receiver
+        };
+
         Self {
             screen: Screen::Menu,
             pending_screen: None,
@@ -129,6 +157,132 @@ impl Visualizer {
                     None
                 }
             },
+            #[cfg(target_os = "windows")]
+            update_check_receiver,
+            #[cfg(target_os = "windows")]
+            update_available: None,
+            #[cfg(target_os = "windows")]
+            update_check_complete: false,
+            #[cfg(target_os = "windows")]
+            update_dismissed: false,
+            #[cfg(target_os = "windows")]
+            update_downloading: false,
+            #[cfg(target_os = "windows")]
+            update_download_receiver: None,
+            #[cfg(target_os = "windows")]
+            update_error: None,
+            #[cfg(target_os = "windows")]
+            update_install_requested: false,
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    fn start_update_download(&mut self, info: crate::updater::UpdateInfo) {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        self.update_download_receiver = Some(receiver);
+        self.update_downloading = true;
+        self.update_error = None;
+        std::thread::spawn(move || {
+            let result = crate::updater::prepare_update(&info);
+            let _ = sender.send(result);
+        });
+    }
+
+    #[cfg(target_os = "windows")]
+    fn poll_update_messages(&mut self, ctx: &egui::Context) {
+        if !self.update_check_complete {
+            match self.update_check_receiver.try_recv() {
+                Ok(Ok(Some(info))) => {
+                    self.update_available = Some(info);
+                    self.update_check_complete = true;
+                }
+                Ok(Ok(None)) => self.update_check_complete = true,
+                Ok(Err(error)) => {
+                    eprintln!("NEXUS update check: {error}");
+                    self.update_check_complete = true;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(350));
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.update_check_complete = true,
+            }
+        }
+
+        let mut finished_result = None;
+        if let Some(receiver) = &self.update_download_receiver {
+            match receiver.try_recv() {
+                Ok(result) => finished_result = Some(result),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    finished_result = Some(Err("The update download worker stopped unexpectedly.".to_owned()));
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(180));
+                }
+            }
+        }
+        if let Some(result) = finished_result {
+            self.update_download_receiver = None;
+            self.update_downloading = false;
+            match result {
+                Ok(prepared) => match crate::updater::launch_apply_script(prepared, std::process::id()) {
+                    Ok(()) => self.update_install_requested = true,
+                    Err(error) => self.update_error = Some(error),
+                },
+                Err(error) => self.update_error = Some(error),
+            }
+        }
+        if self.update_install_requested {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    fn show_update_dialog(&mut self, ctx: &egui::Context) {
+        let Some(info) = self.update_available.clone() else { return; };
+        if self.update_dismissed { return; }
+        let downloading = self.update_downloading;
+        let update_error = self.update_error.clone();
+        let current_version = env!("CARGO_PKG_VERSION");
+        let mut install_requested = false;
+        let mut dismiss_requested = false;
+        egui::Window::new("NEXUS UPDATE AVAILABLE")
+            .id(egui::Id::new("nexus_update_dialog"))
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .collapsible(false)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.set_min_width(330.0);
+                ui.label(egui::RichText::new(format!("NEXUS {} is available", info.version)).strong().size(16.0));
+                ui.label(format!("Installed version: {current_version}"));
+                ui.add_space(6.0);
+                ui.label("A newer release is ready. Your settings, unlocked secrets and local archive progress are stored separately and will be kept.");
+                if !info.notes.trim().is_empty() {
+                    ui.add_space(5.0);
+                    let notes = info.notes.lines().take(4).collect::<Vec<_>>().join("\n");
+                    ui.label(egui::RichText::new(notes).weak().size(11.0));
+                }
+                ui.add_space(10.0);
+                if info.asset.is_some() {
+                    if downloading {
+                        ui.horizontal(|ui| { ui.spinner(); ui.label("Downloading and verifying the Windows update…"); });
+                    } else if ui.add_sized([ui.available_width(), 34.0], egui::Button::new("DOWNLOAD & INSTALL")).clicked() {
+                        install_requested = true;
+                    }
+                } else {
+                    ui.label("Automatic installation is not available for this release yet.");
+                    ui.label("The Windows update package has not been published. Please check again later.");
+                }
+                if let Some(error) = &update_error {
+                    ui.add_space(6.0);
+                    ui.colored_label(egui::Color32::from_rgb(240, 115, 105), error.as_str());
+                }
+                ui.add_space(6.0);
+                if !downloading && ui.button("LATER").clicked() { dismiss_requested = true; }
+            });
+        if install_requested { self.start_update_download(info); }
+        if dismiss_requested { self.update_dismissed = true; }
+        if self.update_downloading {
+            ctx.request_repaint_after(std::time::Duration::from_millis(180));
         }
     }
 
@@ -464,6 +618,9 @@ fn show_interruption_screen(
 
 impl eframe::App for Visualizer {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        #[cfg(target_os = "windows")]
+        self.poll_update_messages(ctx);
+
         // Emergency toggle: Ctrl+Shift+B always switches borderless mode,
         // even if the custom title controls are difficult to reach.
         #[cfg(not(target_os = "android"))]
@@ -965,5 +1122,7 @@ impl eframe::App for Visualizer {
         }
 
         ctx.request_repaint_after(std::time::Duration::from_millis(8));
+        #[cfg(target_os = "windows")]
+        self.show_update_dialog(ctx);
     }
 }

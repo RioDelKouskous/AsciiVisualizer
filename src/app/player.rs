@@ -21,8 +21,9 @@ pub fn show(
         return;
     };
 
+    let cell_size = (cell_size * animation.cell_size_scale()).clamp(7.5, 24.0);
     let rect = ui.max_rect();
-    let font = egui::FontId::monospace(cell_size.clamp(9.0, 24.0));
+    let font = egui::FontId::monospace(cell_size);
     let (cw, ch) = ui.ctx().fonts_mut(|fonts| {
         (fonts.glyph_width(&font, 'W'), fonts.row_height(&font))
     });
@@ -55,13 +56,13 @@ pub fn show(
         egui::Id::new("nexus_animation_interaction_surface"),
         egui::Sense::click_and_drag(),
     );
-    let (pointer_pos, pointer_delta, primary_pressed, secondary_pressed, secondary_down) =
+    let (pointer_pos, pointer_delta, primary_down, primary_pressed, secondary_down) =
         ui.ctx().input(|input| {
             (
                 input.pointer.hover_pos(),
                 input.pointer.delta(),
+                input.pointer.button_down(egui::PointerButton::Primary),
                 input.pointer.button_pressed(egui::PointerButton::Primary),
-                input.pointer.button_pressed(egui::PointerButton::Secondary),
                 input.pointer.button_down(egui::PointerButton::Secondary),
             )
         });
@@ -82,9 +83,9 @@ pub fn show(
         } else {
             [0.0, 0.0]
         },
-        primary_down: response.is_pointer_button_down_on(),
+        primary_down: cursor.is_some() && primary_down,
         primary_pressed: cursor.is_some() && primary_pressed,
-        secondary_pressed: cursor.is_some() && secondary_pressed,
+        secondary_pressed: cursor.is_some() && response.clicked_by(egui::PointerButton::Secondary),
         secondary_down: cursor.is_some() && secondary_down,
     };
     animation.handle_interaction(interaction);

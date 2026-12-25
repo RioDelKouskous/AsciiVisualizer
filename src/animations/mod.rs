@@ -29,6 +29,10 @@ pub mod fallout;
 pub mod dead_channel;
 pub mod flood;
 pub mod carmine_eye;
+pub mod new_worlds;
+pub mod deluxe;
+pub mod ton618;
+pub mod long_hour;
 
 use crate::engine::Animation;
 
@@ -65,6 +69,14 @@ pub enum AnimationKind {
     DeadChannel,
     Flood,
     CarmineEye,
+    Rainline,
+    SunkenCathedral,
+    Emberfall,
+    LiminalArchive,
+    MilkyWay,
+    Ton618,
+    FairyFountain,
+    TheLongHour,
 }
 
 impl AnimationKind {
@@ -101,6 +113,14 @@ impl AnimationKind {
             Self::DeadChannel => "Dead Channel",
             Self::Flood => "The Flood",
             Self::CarmineEye => "Carmine Eye",
+            Self::Rainline => "Rainline",
+            Self::SunkenCathedral => "Sunken Cathedral",
+            Self::Emberfall => "Emberfall",
+            Self::LiminalArchive => "Liminal Archive",
+            Self::MilkyWay => "The Milky Way",
+            Self::Ton618 => "TON 618",
+            Self::FairyFountain => "Fairy Fountain",
+            Self::TheLongHour => "The Long Hour",
         }
     }
 
@@ -137,6 +157,14 @@ impl AnimationKind {
             Self::DeadChannel => "An abandoned broadcast tower beneath a dying signal",
             Self::Flood => "A derelict installation swallowed by a living alien infestation",
             Self::CarmineEye => "A living crimson eye that follows your gaze",
+            Self::Rainline => "A rain-soaked neon megacity with shifting canal reflections and a broadcast tower",
+            Self::SunkenCathedral => "Ancient stone ruins reclaimed by coral, kelp and a living reef beneath the sea",
+            Self::Emberfall => "A living stratovolcano with a glowing caldera, lava falls and rising ash",
+            Self::LiminalArchive => "An endless yellow-lit corridor beyond the familiar internet",
+            Self::MilkyWay => "A vast, tilted spiral galaxy with glowing arms and a living core",
+            Self::Ton618 => "An ultramassive quasar with a gravitationally lensed accretion disk",
+            Self::FairyFountain => "A sunlit meadow hides an ancient fountain blooming with fairy light",
+            Self::TheLongHour => "A colossal clock tower keeps time over an endless rust-red desert",
         }
     }
 
@@ -173,6 +201,14 @@ impl AnimationKind {
             Self::DeadChannel => Box::new(dead_channel::DeadChannel::new()),
             Self::Flood => Box::new(flood::Flood::new()),
             Self::CarmineEye => Box::new(carmine_eye::CarmineEye::new()),
+            Self::Rainline => Box::new(new_worlds::Rainline::new(80, 40)),
+            Self::SunkenCathedral => Box::new(new_worlds::SunkenCathedral::new(80, 40)),
+            Self::Emberfall => Box::new(new_worlds::Emberfall::new(80, 40)),
+            Self::LiminalArchive => Box::new(deluxe::DeluxeScene::new(0)),
+            Self::MilkyWay => Box::new(deluxe::DeluxeScene::new(1)),
+            Self::Ton618 => Box::new(ton618::Ton618::new()),
+            Self::FairyFountain => Box::new(deluxe::DeluxeScene::new(2)),
+            Self::TheLongHour => Box::new(long_hour::LongHour::new(80, 40)),
         }
     }
 }

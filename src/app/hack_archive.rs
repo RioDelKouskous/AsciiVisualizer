@@ -2010,27 +2010,128 @@ pub fn show(
         stroke(FAINT, 0.7),
     );
 
+    // Search and status filters turn the recovered-record list into a real archive index.
+    let search_id = egui::Id::new("nexus_archive_search_query");
+    let filter_id = egui::Id::new("nexus_archive_status_filter");
     let select_id = egui::Id::new("nexus_archive_selected_record");
     let armed_id = egui::Id::new("nexus_archive_armed_record");
-    let mut selected = ctx.data(|data| data.get_temp::<usize>(select_id)).unwrap_or(0).min(FILES.len() - 1);
-    let mut armed_record = ctx.data(|data| data.get_temp::<usize>(armed_id)).unwrap_or(usize::MAX);
-    let mut open_document_requested = false;
+    let mut search_query = ctx.data(|data| data.get_temp::<String>(search_id)).unwrap_or_default();
+    let mut filter_mode = ctx.data(|data| data.get_temp::<usize>(filter_id)).unwrap_or(0).min(2);
+    let toolbar_top = list_panel.top() + 69.0;
+    let toolbar_height = 28.0;
+    let filter_width = 67.0;
+    let filter_gap = 5.0;
+    let toolbar_right = list_panel.right() - 16.0;
+    let filters_width = filter_width * 3.0 + filter_gap * 2.0;
+    let search_rect = egui::Rect::from_min_size(
+        egui::pos2(list_panel.left() + 16.0, toolbar_top),
+        egui::vec2((toolbar_right - list_panel.left() - filters_width - 34.0).max(62.0), toolbar_height),
+    );
+    let _search_response = ui.put(
+        search_rect,
+        egui::TextEdit::singleline(&mut search_query)
+            .hint_text("SEARCH CODE / TITLE / CLASS")
+            .font(egui::FontId::monospace(8.0))
+            .desired_width(search_rect.width()),
+    );
+    ctx.data_mut(|data| data.insert_temp(search_id, search_query.clone()));
 
-    let rows_top = list_panel.top() + 69.0;
-    let rows_bottom = list_panel.bottom() - 15.0;
-    let row_gap = 6.0;
-    let row_count = FILES.len() as f32;
-    let row_height = ((rows_bottom - rows_top - row_gap * (row_count - 1.0)) / row_count).max(30.0);
-    for (index, file) in FILES.iter().enumerate() {
-        let y = rows_top + index as f32 * (row_height + row_gap);
-        let rect = egui::Rect::from_min_size(egui::pos2(list_panel.left() + 12.0, y),
-            egui::vec2(list_panel.width() - 24.0, row_height));
-        let is_selected = selected == index;
-        let is_unlocked = (index == 0 && origin_knowledge_unlocked)
+    let filter_labels = ["ALL", "RECOVERED", "SEALED"];
+    let mut filter_x = toolbar_right - filters_width;
+    for (index, label) in filter_labels.iter().enumerate() {
+        let rect = egui::Rect::from_min_size(
+            egui::pos2(filter_x, toolbar_top),
+            egui::vec2(filter_width, toolbar_height),
+        );
+        let response = ui.interact(rect, egui::Id::new(("nexus_archive_filter", index)), egui::Sense::click());
+        if response.clicked() {
+            filter_mode = index;
+            ctx.data_mut(|data| data.insert_temp(filter_id, filter_mode));
+        }
+        let active = filter_mode == index;
+        let fill = if active {
+            egui::Color32::from_rgba_unmultiplied(121, 24, 39, 175)
+        } else {
+            egui::Color32::from_rgba_unmultiplied(10, 15, 23, 150)
+        };
+        let edge = if active { RED_BRIGHT } else { FAINT };
+        painter.rect_filled(rect, 4.0, fill);
+        painter.rect_stroke(rect, 4.0, stroke(edge, if active { 1.0 } else { 0.65 }), egui::StrokeKind::Inside);
+        painter.text(rect.center(), egui::Align2::CENTER_CENTER, *label,
+            egui::FontId::monospace(6.7), if active { TEXT } else { MUTED });
+        if response.hovered() { ctx.set_cursor_icon(egui::CursorIcon::PointingHand); }
+        filter_x += filter_width + filter_gap;
+    }
+
+    let unlocked_record = |index: usize| {
+        (index == 0 && origin_knowledge_unlocked)
             || (index == 1 && cityfall_record_unlocked)
             || (index == 2 && hollow_record_unlocked)
             || (index == 3 && interruption_record_unlocked)
-            || (index == 4 && singularity_record_unlocked);
+            || (index == 4 && singularity_record_unlocked)
+    };
+    let normalized_query = search_query.trim().to_ascii_lowercase();
+    let visible_indices: Vec<usize> = FILES.iter().enumerate().filter_map(|(index, file)| {
+        let unlocked = unlocked_record(index);
+        let status_matches = match filter_mode {
+            1 => unlocked,
+            2 => !unlocked,
+            _ => true,
+        };
+        let query_matches = normalized_query.is_empty()
+            || file.code.to_ascii_lowercase().contains(&normalized_query)
+            || file.title.to_ascii_lowercase().contains(&normalized_query)
+            || file.category.to_ascii_lowercase().contains(&normalized_query)
+            || file.classification.to_ascii_lowercase().contains(&normalized_query);
+        (status_matches && query_matches).then_some(index)
+    }).collect();
+
+    let mut selected = ctx.data(|data| data.get_temp::<usize>(select_id))
+        .unwrap_or(0).min(FILES.len() - 1);
+    let previous_selected = selected;
+    if let Some(first_visible) = visible_indices.first().copied() {
+        if !visible_indices.contains(&selected) {
+            selected = first_visible;
+            ctx.data_mut(|data| {
+                data.insert_temp(select_id, selected);
+                data.insert_temp(armed_id, usize::MAX);
+            });
+        }
+    }
+    let mut armed_record = ctx.data(|data| data.get_temp::<usize>(armed_id)).unwrap_or(usize::MAX);
+    if selected != previous_selected {
+        armed_record = usize::MAX;
+    }
+    let mut open_document_requested = false;
+
+    let rows_top = toolbar_top + toolbar_height + 11.0;
+    let rows_bottom = list_panel.bottom() - 15.0;
+    let row_gap = 6.0;
+    let row_count = visible_indices.len().max(1) as f32;
+    let row_height = ((rows_bottom - rows_top - row_gap * (row_count - 1.0)) / row_count).max(30.0);
+    if visible_indices.is_empty() {
+        painter.text(
+            egui::pos2(list_panel.center().x, rows_top + 42.0),
+            egui::Align2::CENTER_CENTER,
+            "NO RECORDS MATCH THE CURRENT QUERY",
+            egui::FontId::monospace(9.0),
+            RED_DIM,
+        );
+        painter.text(
+            egui::pos2(list_panel.center().x, rows_top + 64.0),
+            egui::Align2::CENTER_CENTER,
+            "CLEAR SEARCH OR CHANGE STATUS FILTER",
+            egui::FontId::monospace(7.5),
+            MUTED,
+        );
+    }
+    for (visible_row, index) in visible_indices.iter().copied().enumerate() {
+        let file = &FILES[index];
+        let y = rows_top + visible_row as f32 * (row_height + row_gap);
+        let rect = egui::Rect::from_min_size(egui::pos2(list_panel.left() + 12.0, y),
+            egui::vec2(list_panel.width() - 24.0, row_height));
+        let is_selected = selected == index;
+        let is_unlocked = unlocked_record(index);
         let response = ui.interact(rect, egui::Id::new(("nexus_archive_record", index)), egui::Sense::click());
         let hover_t = ctx.animate_bool(response.id.with("hover"), response.hovered());
         let select_t = ctx.animate_bool(response.id.with("selected"), is_selected);

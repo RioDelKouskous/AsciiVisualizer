@@ -290,17 +290,22 @@ impl Ton618 {
                     inner_rim_energy += contribution * rim_profile;
                 }
 
-                let mut value = 1.0 - (-1.25 * energy).exp();
+                let mut value = 1.0 - (-1.32 * energy).exp();
                 if path.hit_count == 0 && path.escaped {
                     let seed = (x as u32).wrapping_mul(73)
                         ^ (y as u32).wrapping_mul(0x9E37_79B9)
                         ^ 0x51F1_5E5D;
                     let star_roll = Self::random01(seed);
-                    if star_roll < 0.035 {
-                        let star = if star_roll < 0.0009 { '*' } else { '.' };
+                    if star_roll < 0.13 {
+                        let star = if star_roll < 0.0015 { '*' } else { '.' };
                         let twinkle = 0.82
                             + 0.18 * (self.time * 0.8 + Self::random01(seed + 7) * std::f32::consts::TAU).sin();
-                        let base = [0.58_f32, 0.69, 0.90];
+                        let warm = Self::random01(seed + 11);
+                        let base = [
+                            0.52 + warm * 0.43,
+                            0.66 + (1.0 - warm) * 0.18,
+                            0.88 + warm * 0.08,
+                        ];
                         frame[y][x] = Some(Cell {
                             character: star,
                             color: [
@@ -309,6 +314,33 @@ impl Ton618 {
                                 (base[2] * twinkle * 255.0) as u8,
                             ],
                         });
+                    } else {
+                        // A broad, gently warped blue-violet nebula gives the
+                        // escaped rays a real space backdrop instead of empty black.
+                        let u = (x as f32 + 0.5) / self.width.max(1) as f32;
+                        let v = (y as f32 + 0.5) / self.height.max(1) as f32;
+                        let band_center = 0.46
+                            + 0.12 * (u * 7.3 + self.time * 0.022).sin()
+                            + 0.035 * (u * 17.0 - self.time * 0.014).sin();
+                        let distance = (v - band_center) / 0.22;
+                        let cloud = (0.62
+                            + 0.20 * (u * 22.0 + v * 9.0 + self.time * 0.018).sin()
+                            + 0.12 * (u * 43.0 - v * 27.0).sin())
+                            .clamp(0.0, 1.0);
+                        let density = (-distance * distance).exp() * cloud;
+                        if density > 0.14 && star_roll < 0.80 {
+                            let haze = (density * 1.2).clamp(0.0, 1.0);
+                            let warm_side = u;
+                            let color = [
+                                (12.0 + haze * (25.0 + warm_side * 18.0)) as u8,
+                                (18.0 + haze * 35.0) as u8,
+                                (42.0 + haze * (64.0 - warm_side * 9.0)) as u8,
+                            ];
+                            frame[y][x] = Some(Cell {
+                                character: if density > 0.44 { ':' } else { '.' },
+                                color,
+                            });
+                        }
                     }
                     continue;
                 }
@@ -325,7 +357,7 @@ impl Ton618 {
                 }
 
                 let base_color = Self::palette(value);
-                let rim_mix = (inner_rim_energy / energy.max(0.0001) * 0.48).clamp(0.0, 0.48);
+                let rim_mix = (inner_rim_energy / energy.max(0.0001) * 0.56).clamp(0.0, 0.56);
                 let rim_color = [255.0_f32, 235.0, 205.0];
                 let color = [
                     (base_color[0] as f32 + (rim_color[0] - base_color[0] as f32) * rim_mix).round() as u8,

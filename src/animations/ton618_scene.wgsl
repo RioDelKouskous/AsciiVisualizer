@@ -146,7 +146,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         }
 
         total_energy += energy;
-        let intensity = 1.0 - exp(-1.25 * energy);
+        let intensity = 1.0 - exp(-1.32 * energy);
         intensities[sample_index] = intensity;
         total_tone += intensity;
         max_tone = max(max_tone, intensity);
@@ -158,13 +158,49 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let star_hash = hash_u32(cell_index * 73u + 0x51F15E5Du);
     let star_roll = random01(star_hash);
 
-    if !any_hit && any_escape && star_roll < 0.035 {
-        let star_glyph = select(14u, 10u, star_roll < 0.0009);
-        let twinkle = 0.82 + 0.18 * sin(params.motion.x * 0.8 + random01(star_hash + 7u) * TAU);
-        output_buffer.cells[cell_index] = pack_cell(
-            star_glyph,
-            vec3<f32>(0.58, 0.69, 0.90) * twinkle,
-        );
+    if !any_hit && any_escape {
+        let star_roll = random01(star_hash);
+        if star_roll < 0.13 {
+            let star_glyph = select(14u, 10u, star_roll < 0.0015);
+            let twinkle = 0.82 + 0.18 * sin(params.motion.x * 0.8 + random01(star_hash + 7u) * TAU);
+            let warm = random01(star_hash + 11u);
+            let star_color = vec3<f32>(
+                0.52 + warm * 0.43,
+                0.66 + (1.0 - warm) * 0.18,
+                0.88 + warm * 0.08,
+            );
+            output_buffer.cells[cell_index] = pack_cell(star_glyph, star_color * twinkle);
+        } else {
+            // A diffuse, warped blue-violet nebula supplies depth to the
+            // escaped background rays. The event horizon remains properly dark.
+            let uv = (vec2<f32>(id.xy) + vec2<f32>(0.5))
+                / vec2<f32>(f32(width), f32(height));
+            let band_center = 0.46
+                + 0.12 * sin(uv.x * 7.3 + params.motion.x * 0.022)
+                + 0.035 * sin(uv.x * 17.0 - params.motion.x * 0.014);
+            let distance = (uv.y - band_center) / 0.22;
+            let cloud = clamp(
+                0.62
+                    + 0.20 * sin(uv.x * 22.0 + uv.y * 9.0 + params.motion.x * 0.018)
+                    + 0.12 * sin(uv.x * 43.0 - uv.y * 27.0),
+                0.0,
+                1.0,
+            );
+            let density = exp(-distance * distance) * cloud;
+            if density > 0.14 && star_roll < 0.80 {
+                let haze = clamp(density * 1.2, 0.0, 1.0);
+                let warm_side = uv.x;
+                let haze_color = vec3<f32>(
+                    0.047 + haze * (0.098 + warm_side * 0.071),
+                    0.071 + haze * 0.137,
+                    0.165 + haze * (0.251 - warm_side * 0.035),
+                );
+                let haze_glyph = select(14u, 26u, density > 0.44);
+                output_buffer.cells[cell_index] = pack_cell(haze_glyph, haze_color);
+            } else {
+                output_buffer.cells[cell_index] = 0u;
+            }
+        }
         return;
     }
 
@@ -226,6 +262,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
     let base_color = thermal_color(average_tone);
     let inner_rim = clamp(inner_rim_energy / max(total_energy, 0.0001), 0.0, 1.0);
-    let color = mix(base_color, vec3<f32>(1.0, 0.92, 0.80), inner_rim * 0.42);
+    let color = mix(base_color, vec3<f32>(1.0, 0.94, 0.84), inner_rim * 0.52);
     output_buffer.cells[cell_index] = pack_cell(best_glyph, color);
 }

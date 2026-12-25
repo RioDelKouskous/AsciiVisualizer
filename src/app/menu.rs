@@ -3315,175 +3315,250 @@ fn paint_carmine_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
 
 fn paint_background(ui: &egui::Ui, screen: egui::Rect, time: f32, gold_theme: bool) {
     let painter = ui.painter_at(screen);
-    let (base_top, base_bottom, grid, stars, glow_a, glow_b) = if gold_theme {
+    let (base_top, base_bottom, accent, secondary, star) = if gold_theme {
         (
-            [9, 7, 8],
-            [17, 12, 9],
-            [177, 123, 61],
-            [255, 202, 130],
-            [107, 57, 25],
-            [100, 34, 26],
+            [6, 6, 9],
+            [17, 10, 11],
+            [190, 132, 72],
+            [111, 53, 47],
+            [255, 211, 150],
         )
     } else {
         (
-            [4, 7, 16],
-            [5, 12, 24],
-            [57, 157, 190],
-            [145, 211, 243],
-            [17, 79, 133],
-            [69, 42, 133],
+            [3, 6, 13],
+            [5, 11, 22],
+            [65, 177, 211],
+            [111, 83, 190],
+            [177, 224, 246],
         )
     };
-    painter.rect_filled(screen, 0.0, egui::Color32::from_rgb(base_top[0], base_top[1], base_top[2]));
 
-    // Layered translucent bands form a quiet vertical atmosphere without
-    // requiring textures, post-processing, or a costly particle simulation.
-    for band in 0..24 {
-        let t = band as f32 / 23.0;
-        let y = screen.top() + t * screen.height();
-        let next_y = screen.top() + (t + 1.0 / 23.0) * screen.height();
-        let blend = t * t * 0.8;
+    painter.rect_filled(
+        screen,
+        0.0,
+        egui::Color32::from_rgb(base_top[0], base_top[1], base_top[2]),
+    );
+
+    // A restrained vertical falloff gives the library depth without the old
+    // "horizon/floor" look. The card grid remains the visual focal point.
+    for band in 0..18 {
+        let t = band as f32 / 17.0;
+        let top = screen.top() + t * screen.height();
+        let bottom = screen.top() + (t + 1.0 / 17.0) * screen.height() + 1.0;
+        let blend = t * t * 0.82;
         let color = egui::Color32::from_rgb(
             (base_top[0] as f32 + (base_bottom[0] as f32 - base_top[0] as f32) * blend) as u8,
             (base_top[1] as f32 + (base_bottom[1] as f32 - base_top[1] as f32) * blend) as u8,
             (base_top[2] as f32 + (base_bottom[2] as f32 - base_top[2] as f32) * blend) as u8,
         );
         painter.rect_filled(
-            egui::Rect::from_min_max(egui::pos2(screen.left(), y), egui::pos2(screen.right(), next_y + 1.0)),
+            egui::Rect::from_min_max(
+                egui::pos2(screen.left(), top),
+                egui::pos2(screen.right(), bottom),
+            ),
             0.0,
             color,
         );
     }
 
-    let drift = (time * 0.035).sin() * screen.width() * 0.025;
-    let pools = [
+    // Broad, faint colour pools sit behind the interface like distant light
+    // sources. They are simple layered circles, not a per-pixel shader.
+    let drift = (time * 0.035).sin() * screen.width() * 0.018;
+    let glow_sources = [
         (
-            egui::pos2(screen.left() + screen.width() * 0.22 + drift, screen.top() + screen.height() * 0.28),
-            screen.width() * 0.31,
-            glow_a,
+            egui::pos2(screen.left() + screen.width() * 0.17 + drift, screen.top() + screen.height() * 0.34),
+            screen.width() * 0.28,
+            accent,
         ),
         (
-            egui::pos2(screen.left() + screen.width() * 0.79 - drift * 0.6, screen.top() + screen.height() * 0.49),
-            screen.width() * 0.28,
-            glow_b,
+            egui::pos2(screen.left() + screen.width() * 0.86 - drift, screen.top() + screen.height() * 0.40),
+            screen.width() * 0.27,
+            secondary,
+        ),
+        (
+            egui::pos2(screen.center().x, screen.top() + screen.height() * 0.31),
+            screen.width() * 0.34,
+            accent,
         ),
     ];
-    for (center, radius, color) in pools {
-        for layer in (0..9).rev() {
-            let t = layer as f32 / 9.0;
+    for (center, radius, color) in glow_sources {
+        for layer in (0..11).rev() {
+            let t = layer as f32 / 10.0;
+            let layer_radius = radius * (0.18 + t * 0.82);
+            let alpha = (1.0 + (1.0 - t) * 1.8) as u8;
             painter.circle_filled(
                 center,
-                radius * (0.28 + t * 0.72),
+                layer_radius,
                 egui::Color32::from_rgba_unmultiplied(
-                    color[0],
-                    color[1],
-                    color[2],
-                    (1.0 + (1.0 - t) * 2.4) as u8,
+                    color[0], color[1], color[2], alpha,
                 ),
             );
         }
     }
 
-    // Constellation points and short cross-shaped glints.
-    for index in 0..38 {
-        let seed = index as f32;
-        let x = screen.left() + (seed * 173.0 + time * (0.8 + (index % 4) as f32 * 0.31))
-            .rem_euclid(screen.width().max(1.0));
-        let y = screen.top() + (seed * 97.0 + (time * 0.16 + seed * 0.73).sin() * 13.0)
-            .rem_euclid(screen.height().max(1.0));
-        let pulse = (time * (0.5 + (index % 5) as f32 * 0.12) + seed * 1.9).sin() * 0.5 + 0.5;
-        let alpha = (12.0 + pulse * 34.0) as u8;
-        let position = egui::pos2(x, y);
-        let radius = 0.55 + pulse * if index % 9 == 0 { 1.5 } else { 0.45 };
-        painter.circle_filled(
-            position,
-            radius,
-            egui::Color32::from_rgba_unmultiplied(stars[0], stars[1], stars[2], alpha),
-        );
-        if index % 9 == 0 && pulse > 0.64 {
-            let arm_alpha = (alpha as f32 * 0.56) as u8;
-            painter.line_segment(
-                [position - egui::vec2(3.0, 0.0), position + egui::vec2(3.0, 0.0)],
-                egui::Stroke::new(0.6_f32, egui::Color32::from_rgba_unmultiplied(stars[0], stars[1], stars[2], arm_alpha)),
-            );
-            painter.line_segment(
-                [position - egui::vec2(0.0, 3.0), position + egui::vec2(0.0, 3.0)],
-                egui::Stroke::new(0.6_f32, egui::Color32::from_rgba_unmultiplied(stars[0], stars[1], stars[2], arm_alpha)),
-            );
-        }
-    }
-
-    // A large, almost invisible orbital instrument frames the center of the library.
-    let orbit_center = egui::pos2(screen.center().x, screen.top() + screen.height() * 0.44);
-    for (radius, alpha, width) in [
-        (screen.height() * 0.24, 13, 0.75),
-        (screen.height() * 0.33, 8, 0.65),
-        (screen.height() * 0.44, 5, 0.55),
+    // The central aperture is made from subtle elliptical instrument rings.
+    // A little rotation keeps it alive without competing with the cards.
+    let center = egui::pos2(
+        screen.center().x,
+        screen.top() + screen.height() * 0.39,
+    );
+    let rotation = time * 0.018;
+    for (rx, ry, alpha, width, phase) in [
+        (screen.width() * 0.35, screen.height() * 0.43, 13, 0.9, 0.0),
+        (screen.width() * 0.43, screen.height() * 0.54, 8, 0.75, 0.17),
+        (screen.width() * 0.25, screen.height() * 0.31, 8, 0.65, -0.10),
     ] {
-        painter.circle_stroke(
-            orbit_center,
-            radius,
-            egui::Stroke::new(width, egui::Color32::from_rgba_unmultiplied(grid[0], grid[1], grid[2], alpha)),
-        );
-    }
-    let orbit_angle = time * 0.06;
-    let satellite = orbit_center + egui::vec2(orbit_angle.cos(), orbit_angle.sin() * 0.64) * screen.height() * 0.33;
-    painter.circle_filled(
-        satellite,
-        2.0,
-        egui::Color32::from_rgba_unmultiplied(stars[0], stars[1], stars[2], 100),
-    );
-    painter.circle_stroke(
-        satellite,
-        6.0,
-        egui::Stroke::new(0.65_f32, egui::Color32::from_rgba_unmultiplied(stars[0], stars[1], stars[2], 32)),
-    );
-
-    // Perspective floor grid below a soft horizon line.
-    let horizon = screen.top() + screen.height() * 0.63;
-    let center_x = screen.center().x;
-    for index in -18..=18 {
-        let spread = index as f32 / 18.0;
-        let bottom_x = center_x + spread * screen.width() * 0.67;
-        let horizon_x = center_x + spread * screen.width() * 0.035;
-        let alpha = if index % 3 == 0 { 23 } else { 10 };
-        painter.line_segment(
-            [egui::pos2(horizon_x, horizon), egui::pos2(bottom_x, screen.bottom())],
+        let mut points = Vec::with_capacity(65);
+        for step in 0..=64 {
+            let angle = std::f32::consts::TAU * step as f32 / 64.0;
+            let local_x = rx * angle.cos();
+            let local_y = ry * angle.sin();
+            let angle = rotation + phase;
+            let x = local_x * angle.cos() - local_y * angle.sin();
+            let y = local_x * angle.sin() + local_y * angle.cos();
+            points.push(center + egui::vec2(x, y));
+        }
+        painter.add(egui::Shape::line(
+            points,
             egui::Stroke::new(
-                if index % 3 == 0 { 0.75 } else { 0.5 },
-                egui::Color32::from_rgba_unmultiplied(grid[0], grid[1], grid[2], alpha),
+                width,
+                egui::Color32::from_rgba_unmultiplied(
+                    accent[0], accent[1], accent[2], alpha,
+                ),
+            ),
+        ));
+    }
+
+    // Fine orbit ticks and small junctions make the halo read as a designed
+    // interface instrument instead of a decorative circle.
+    for index in 0..48 {
+        let angle = std::f32::consts::TAU * index as f32 / 48.0 + rotation;
+        let outer = egui::pos2(
+            center.x + angle.cos() * screen.width() * 0.405,
+            center.y + angle.sin() * screen.height() * 0.49,
+        );
+        let inner = egui::pos2(
+            center.x + angle.cos() * (screen.width() * 0.405 - if index % 4 == 0 { 8.0 } else { 3.0 }),
+            center.y + angle.sin() * (screen.height() * 0.49 - if index % 4 == 0 { 8.0 } else { 3.0 }),
+        );
+        let alpha = if index % 4 == 0 { 31 } else { 12 };
+        painter.line_segment(
+            [inner, outer],
+            egui::Stroke::new(
+                if index % 4 == 0 { 0.85 } else { 0.55 },
+                egui::Color32::from_rgba_unmultiplied(
+                    star[0], star[1], star[2], alpha,
+                ),
             ),
         );
     }
-    for index in 0..13 {
-        let t = (index as f32 + 1.0) / 13.0;
-        let y = horizon + t * t * (screen.bottom() - horizon);
-        painter.line_segment(
-            [egui::pos2(screen.left(), y), egui::pos2(screen.right(), y)],
-            egui::Stroke::new(0.5_f32, egui::Color32::from_rgba_unmultiplied(grid[0], grid[1], grid[2], (5.0 + t * 14.0) as u8)),
-        );
-    }
-    painter.line_segment(
-        [egui::pos2(screen.left(), horizon), egui::pos2(screen.right(), horizon)],
-        egui::Stroke::new(0.7_f32, egui::Color32::from_rgba_unmultiplied(grid[0], grid[1], grid[2], 25)),
-    );
 
-    if let Some(pointer) = ui.ctx().input(|input| input.pointer.hover_pos()) {
-        if screen.contains(pointer) {
-            painter.circle_filled(
-                pointer,
-                86.0,
-                egui::Color32::from_rgba_unmultiplied(stars[0], stars[1], stars[2], 5),
-            );
-            painter.circle_stroke(
-                pointer,
-                23.0,
-                egui::Stroke::new(0.55_f32, egui::Color32::from_rgba_unmultiplied(stars[0], stars[1], stars[2], 18)),
+    // Sparse, anchored signal points: they twinkle in place rather than
+    // jittering across the screen, keeping the background calm and readable.
+    for index in 0..46 {
+        let mut seed = (index as u32).wrapping_mul(2_246_822_519);
+        seed ^= seed >> 15;
+        seed = seed.wrapping_mul(3_266_489_917);
+        seed ^= seed >> 16;
+        let nx = (seed & 0xffff) as f32 / 65_535.0;
+        let ny = ((seed >> 16) & 0xffff) as f32 / 65_535.0;
+        let x = screen.left() + nx * screen.width();
+        let y = screen.top() + ny * screen.height();
+        let pulse = (time * (0.55 + (index % 5) as f32 * 0.11) + index as f32 * 1.73)
+            .sin() * 0.5 + 0.5;
+        let alpha = (7.0 + pulse * if index % 9 == 0 { 26.0 } else { 11.0 }) as u8;
+        let radius = if index % 9 == 0 { 1.25 + pulse * 0.75 } else { 0.65 };
+        painter.circle_filled(
+            egui::pos2(x, y),
+            radius,
+            egui::Color32::from_rgba_unmultiplied(
+                star[0], star[1], star[2], alpha,
+            ),
+        );
+        if index % 9 == 0 && pulse > 0.72 {
+            painter.line_segment(
+                [egui::pos2(x - 4.0, y), egui::pos2(x + 4.0, y)],
+                egui::Stroke::new(
+                    0.55,
+                    egui::Color32::from_rgba_unmultiplied(
+                        star[0], star[1], star[2], (alpha as f32 * 0.62) as u8,
+                    ),
+                ),
             );
         }
     }
-}
 
+    // Angular data rails frame the outer edges. These replace the old
+    // perspective floor grid and give the library a cleaner control-room feel.
+    let rail_alpha = if gold_theme { 24 } else { 22 };
+    for side in [0.0_f32, 1.0_f32] {
+        let edge_x = if side < 0.5 { screen.left() } else { screen.right() };
+        let direction = if side < 0.5 { 1.0 } else { -1.0 };
+        let x0 = edge_x + direction * screen.width() * 0.045;
+        let x1 = edge_x + direction * screen.width() * 0.105;
+        let top_y = screen.top() + screen.height() * 0.16;
+        let lower_y = screen.top() + screen.height() * 0.78;
+        let rail_color = egui::Color32::from_rgba_unmultiplied(
+            accent[0], accent[1], accent[2], rail_alpha,
+        );
+        painter.line_segment(
+            [egui::pos2(x0, top_y), egui::pos2(x0, lower_y)],
+            egui::Stroke::new(0.7, rail_color),
+        );
+        painter.line_segment(
+            [egui::pos2(edge_x, top_y + 34.0), egui::pos2(x1, top_y + 34.0)],
+            egui::Stroke::new(0.65, rail_color),
+        );
+        painter.line_segment(
+            [egui::pos2(x0, lower_y - 42.0), egui::pos2(edge_x, lower_y - 42.0)],
+            egui::Stroke::new(0.65, rail_color),
+        );
+        for node_y in [top_y + 34.0, screen.center().y, lower_y - 42.0] {
+            painter.circle_filled(
+                egui::pos2(x0, node_y),
+                2.0,
+                egui::Color32::from_rgba_unmultiplied(
+                    star[0], star[1], star[2], 54,
+                ),
+            );
+        }
+    }
+
+    // Tiny corner registration marks finish the frame.
+    let corner = egui::Color32::from_rgba_unmultiplied(
+        accent[0], accent[1], accent[2], 38,
+    );
+    let inset = 18.0;
+    let length = 28.0;
+    for (x, y, sx, sy) in [
+        (screen.left() + inset, screen.top() + inset, 1.0, 1.0),
+        (screen.right() - inset, screen.top() + inset, -1.0, 1.0),
+        (screen.left() + inset, screen.bottom() - inset, 1.0, -1.0),
+        (screen.right() - inset, screen.bottom() - inset, -1.0, -1.0),
+    ] {
+        let origin = egui::pos2(x, y);
+        painter.line_segment(
+            [origin, origin + egui::vec2(length * sx, 0.0)],
+            egui::Stroke::new(0.8, corner),
+        );
+        painter.line_segment(
+            [origin, origin + egui::vec2(0.0, length * sy)],
+            egui::Stroke::new(0.8, corner),
+        );
+    }
+
+    // A single, low-opacity scanner glides over the background at a slow pace.
+    let scan_x = screen.left() + (time * 8.0).rem_euclid(screen.width().max(1.0));
+    painter.line_segment(
+        [egui::pos2(scan_x, screen.top()), egui::pos2(scan_x, screen.bottom())],
+        egui::Stroke::new(
+            10.0,
+            egui::Color32::from_rgba_unmultiplied(
+                accent[0], accent[1], accent[2], 3,
+            ),
+        ),
+    );
+}
 fn page_arrow(ui: &mut egui::Ui, left: bool, enabled: bool, time: f32) -> bool {
     let size = egui::vec2(38.0, 34.0);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
@@ -4966,43 +5041,8 @@ fn animation_card(
         fade_color(egui::Color32::from_rgb(151, 169, 183), opacity),
     );
 
-    // Tags appear directly on each environment card.
-    let mut tag_x = visual_rect.left() + 16.0;
-    let tag_y = visual_rect.top() + height * 0.655;
-    for tag in tag::tags_for(kind) {
-        let label = tag.label();
-        if hover > 0.02 && tag_x + 15.0 + label.chars().count() as f32 * 4.5 > visual_rect.right() - 120.0 * scale {
-            break;
-        }
-        let chip_width = 15.0 + label.chars().count() as f32 * 4.5;
-        let chip_rect = egui::Rect::from_min_size(
-            egui::pos2(tag_x, tag_y),
-            egui::vec2(chip_width, 16.0),
-        );
-        let color = tag.color();
-        clipped.rect_filled(
-            chip_rect,
-            5.0,
-            egui::Color32::from_rgba_unmultiplied(color[0], color[1], color[2], (20.0 * opacity) as u8),
-        );
-        clipped.rect_stroke(
-            chip_rect,
-            5.0,
-            egui::Stroke::new(
-                0.7_f32,
-                egui::Color32::from_rgba_unmultiplied(color[0], color[1], color[2], (72.0 * opacity) as u8),
-            ),
-            egui::StrokeKind::Inside,
-        );
-        clipped.text(
-            chip_rect.center(),
-            egui::Align2::CENTER_CENTER,
-            label,
-            egui::FontId::monospace(6.6),
-            fade_color(egui::Color32::from_rgb(198, 211, 222), opacity),
-        );
-        tag_x += chip_width + 5.0;
-    }
+    // Atmospheric tags are intentionally kept inside the floating dossier.
+    // The card itself stays clean and focuses on the environment identity.
 
     // Breathing module-status indicator along the lower edge.
     let pulse = (time * 1.25 + index as f32 * 0.73).sin() * 0.5 + 0.5;
@@ -5297,14 +5337,11 @@ fn paint_environment_dossier(
             );
             let painter = ui.painter();
             let palette = palette_for(kind);
-            // A longer, staged power-on sequence: partial ignition, brown-outs,
-            // a bright surge, then a stable lock. Each step is deterministic.
-            const BOOT_FLICKER: [f32; 18] = [
-                0.02, 0.20, 0.04, 0.48, 0.10, 0.72,
-                0.18, 0.03, 0.58, 0.24, 0.86, 0.31,
-                0.06, 0.78, 0.42, 1.00, 0.62, 1.00,
+            // A quick neon ignition: two brown-outs, a surge, then lock-on.
+            const BOOT_FLICKER: [f32; 7] = [
+                0.02, 0.18, 0.04, 0.64, 0.24, 1.0, 1.0,
             ];
-            let boot_step = (flicker_elapsed / 0.065).floor() as usize;
+            let boot_step = (flicker_elapsed / 0.04).floor() as usize;
             let boot_gain = BOOT_FLICKER.get(boot_step).copied().unwrap_or(1.0);
             let visible = (opacity * boot_gain).clamp(0.0, 1.0);
             let accent = egui::Color32::from_rgb(
@@ -5541,7 +5578,7 @@ fn paint_environment_dossier(
             );
 
             let title_pos = egui::pos2(rect.left() + 15.0, rect.top() + 49.0);
-            let title_jitter = if flicker_elapsed < 1.17 {
+            let title_jitter = if flicker_elapsed < 0.24 {
                 ((time * 91.0 + index as f32).sin() * 1.1).round()
             } else {
                 0.0

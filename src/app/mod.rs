@@ -234,7 +234,7 @@ impl Visualizer {
     fn show_library_version(&self, ctx: &egui::Context) {
         egui::Area::new(egui::Id::new("nexus_library_version_footer"))
             .order(egui::Order::Foreground)
-            .anchor(egui::Align2::LEFT_BOTTOM, egui::vec2(20.0, -14.0))
+            .anchor(egui::Align2::LEFT_BOTTOM, egui::vec2(20.0, -28.0))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 10.0;
@@ -881,30 +881,6 @@ impl eframe::App for Visualizer {
                             }
                         }
 
-                        if self.nexus_os_unlocked {
-                            let (clicked, first_notice) = nexus_os::show_library_return_icon(
-                                ui,
-                                ctx,
-                                !self.nexus_os_icon_seen,
-                            );
-                            if first_notice {
-                                self.nexus_os_icon_seen = true;
-                                crate::settings::mark_nexus_os_icon_seen();
-                            }
-                            if clicked {
-                                self.nexus_os_icon_seen = true;
-                                crate::settings::mark_nexus_os_icon_seen();
-                                self.nexus_os_previous_fullscreen = self.fullscreen;
-                                self.fullscreen = true;
-                                self.nexus_os_fullscreen_pending = false;
-                                ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
-                                self.nexus_os.start_boot();
-                                if let Some(audio) = &mut self.audio {
-                                    audio.play_os_sound("Windows XP Restore.wav");
-                                }
-                                self.start_transition(Screen::NexusOs);
-                            }
-                        }
                     }
                     Screen::Player => {
                         let eye_detail = self.selected == Some(AnimationKind::CarmineEye);
@@ -1054,6 +1030,32 @@ impl eframe::App for Visualizer {
                     },
                 );
             });
+
+        // Keep the nexusOS shortcut outside the menu's clipped content region.
+        // This dedicated foreground area remains visible at the bottom-right.
+        if self.screen == Screen::Menu && self.nexus_os_unlocked {
+            let (clicked, first_notice) = nexus_os::show_library_return_icon(
+                ctx,
+                !self.nexus_os_icon_seen,
+            );
+            if first_notice {
+                self.nexus_os_icon_seen = true;
+                crate::settings::mark_nexus_os_icon_seen();
+            }
+            if clicked {
+                self.nexus_os_icon_seen = true;
+                crate::settings::mark_nexus_os_icon_seen();
+                self.nexus_os_previous_fullscreen = self.fullscreen;
+                self.fullscreen = true;
+                self.nexus_os_fullscreen_pending = false;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+                self.nexus_os.start_boot();
+                if let Some(audio) = &mut self.audio {
+                    audio.play_os_sound("Windows XP Restore.wav");
+                }
+                self.start_transition(Screen::NexusOs);
+            }
+        }
 
         // The transparent edge/corner handles sit above the app content but
         // occupy only a few points along the outer border.

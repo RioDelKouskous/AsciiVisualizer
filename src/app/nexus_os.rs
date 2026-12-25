@@ -2190,78 +2190,97 @@ fn ctx_set_hand_cursor(ui: &mut egui::Ui) {
 }
 
 pub fn show_library_return_icon(
-    ui: &mut egui::Ui,
     ctx: &egui::Context,
     first_time: bool,
 ) -> (bool, bool) {
-    let screen = ui.max_rect();
-    let rect = egui::Rect::from_min_size(
-        egui::pos2(screen.right() - 76.0, screen.bottom() - 64.0),
-        egui::vec2(56.0, 50.0),
-    );
-    let response = ui.interact(
-        rect,
-        egui::Id::new("nexusos_library_return_icon"),
-        egui::Sense::click(),
-    );
-    let painter = ui.painter();
-    let pulse = if first_time {
-        0.5 + 0.5 * (ctx.input(|input| input.time) as f32 * 3.0).sin().abs()
-    } else {
-        0.0
-    };
-    if first_time {
-        painter.circle_filled(
-            rect.center(),
-            25.0 + pulse * 8.0,
-            egui::Color32::from_rgba_unmultiplied(55, 145, 255, (28.0 + pulse * 40.0) as u8),
-        );
-    }
-    let tile = egui::Rect::from_min_size(
-        rect.left_top() + egui::vec2(8.0, 1.0),
-        egui::vec2(40.0, 34.0),
-    );
-    painter.rect_filled(
-        tile,
-        3.0,
-        if response.hovered() {
-            egui::Color32::from_rgb(26, 54, 84)
-        } else {
-            egui::Color32::from_rgb(11, 24, 42)
-        },
-    );
-    painter.rect_stroke(
-        tile,
-        3.0,
-        egui::Stroke::new(
-            1.2_f32,
-            if first_time || response.hovered() {
-                egui::Color32::from_rgb(85, 177, 255)
+    let mut clicked = false;
+    let mut first_notice = false;
+
+    egui::Area::new(egui::Id::new("nexusos_library_return_icon_area"))
+        .order(egui::Order::Foreground)
+        .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-20.0, -20.0))
+        .show(ctx, |ui| {
+            let (rect, response) =
+                ui.allocate_exact_size(egui::vec2(56.0, 50.0), egui::Sense::click());
+
+            let pulse = if first_time {
+                0.5 + 0.5 * (ctx.input(|input| input.time) as f32 * 3.0).sin().abs()
             } else {
-                egui::Color32::from_rgb(65, 107, 143)
-            },
-        ),
-        egui::StrokeKind::Inside,
-    );
-    let monitor = egui::Rect::from_min_size(
-        tile.left_top() + egui::vec2(7.0, 5.0),
-        egui::vec2(26.0, 18.0),
-    );
-    painter.rect_filled(monitor, 1.0, egui::Color32::from_rgb(167, 204, 230));
-    painter.rect_filled(monitor.shrink(2.0), 0.0, egui::Color32::from_rgb(24, 95, 164));
-    painter.line_segment(
-        [tile.center_bottom() + egui::vec2(0.0, -8.0), tile.center_bottom() + egui::vec2(0.0, -3.0)],
-        egui::Stroke::new(2.0_f32, egui::Color32::from_rgb(190, 208, 220)),
-    );
-    painter.text(
-        egui::pos2(rect.center().x, rect.bottom() - 7.0),
-        egui::Align2::CENTER_CENTER,
-        "nexusOS",
-        egui::FontId::proportional(9.0),
-        egui::Color32::from_rgb(215, 226, 239),
-    );
-    if response.hovered() {
-        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    (response.clicked(), first_time && response.hovered())
+                0.0
+            };
+
+            if first_time {
+                ui.painter().circle_filled(
+                    rect.center(),
+                    25.0 + pulse * 8.0,
+                    egui::Color32::from_rgba_unmultiplied(
+                        55, 145, 255, (28.0 + pulse * 40.0) as u8,
+                    ),
+                );
+            }
+
+            let tile = egui::Rect::from_min_size(
+                rect.left_top() + egui::vec2(8.0, 1.0),
+                egui::vec2(40.0, 34.0),
+            );
+            ui.painter().rect_filled(
+                tile,
+                3.0,
+                if response.hovered() {
+                    egui::Color32::from_rgb(26, 54, 84)
+                } else {
+                    egui::Color32::from_rgb(11, 24, 42)
+                },
+            );
+            ui.painter().rect_stroke(
+                tile,
+                3.0,
+                egui::Stroke::new(
+                    1.2_f32,
+                    if first_time || response.hovered() {
+                        egui::Color32::from_rgb(85, 177, 255)
+                    } else {
+                        egui::Color32::from_rgb(65, 107, 143)
+                    },
+                ),
+                egui::StrokeKind::Inside,
+            );
+
+            let monitor = egui::Rect::from_min_size(
+                tile.left_top() + egui::vec2(7.0, 5.0),
+                egui::vec2(26.0, 18.0),
+            );
+            ui.painter().rect_filled(
+                monitor,
+                1.0,
+                egui::Color32::from_rgb(167, 204, 230),
+            );
+            ui.painter().rect_filled(
+                monitor.shrink(2.0),
+                0.0,
+                egui::Color32::from_rgb(24, 95, 164),
+            );
+            ui.painter().line_segment(
+                [
+                    tile.center_bottom() + egui::vec2(0.0, -8.0),
+                    tile.center_bottom() + egui::vec2(0.0, -3.0),
+                ],
+                egui::Stroke::new(2.0_f32, egui::Color32::from_rgb(190, 208, 220)),
+            );
+            ui.painter().text(
+                egui::pos2(rect.center().x, rect.bottom() - 7.0),
+                egui::Align2::CENTER_CENTER,
+                "nexusOS",
+                egui::FontId::proportional(9.0),
+                egui::Color32::from_rgb(215, 226, 239),
+            );
+
+            if response.hovered() {
+                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            clicked = response.clicked();
+            first_notice = first_time && response.hovered();
+        });
+
+    (clicked, first_notice)
 }

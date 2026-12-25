@@ -2690,6 +2690,7 @@ fn deluxe_environment_card(
         AnimationKind::MilkyWay => paint_milky_way_preview(painter, preview_rect, time),
         AnimationKind::Ton618 => paint_ton618_preview(painter, preview_rect, time),
         AnimationKind::FairyFountain => paint_fairy_fountain_preview(painter, preview_rect, time),
+        AnimationKind::TheLongHour => paint_long_hour_preview(painter, preview_rect, time),
         _ => {}
     }
 
@@ -2702,7 +2703,9 @@ fn deluxe_environment_card(
         1 => "02 / LIMINAL HORROR",
         2 => "03 / DEEP SPACE",
         3 => "04 / QUASAR",
-        _ => "05 / FAIRY FOUNTAIN",
+        4 => "05 / FAIRY FOUNTAIN",
+        5 => "06 / THE LONG HOUR",
+        _ => "DELUXE EXPERIENCE",
     };
     let description = match kind {
         AnimationKind::CarmineEye => "A LIVING EYE THAT TRACKS YOUR GAZE.",
@@ -2710,6 +2713,7 @@ fn deluxe_environment_card(
         AnimationKind::MilkyWay => "A DETAILED BARRED SPIRAL WITH DUST LANES AND STAR-FORMING ARMS.",
         AnimationKind::Ton618 => "AN ULTRAMASSIVE QUASAR WITH A WARPED, LUMINOUS ACCRETION DISK.",
         AnimationKind::FairyFountain => "A SUNLIT MEADOW LEADS TO AN ANCIENT, GILDED FAIRY SHRINE.",
+        AnimationKind::TheLongHour => "A COLOSSAL CLOCK TOWER KEEPS TIME OVER AN ENDLESS RUST-RED DESERT.",
         _ => "",
     };
     let feature = match kind {
@@ -2718,6 +2722,7 @@ fn deluxe_environment_card(
         AnimationKind::MilkyWay => "LEFT CLICK  ·  PAUSE / RESUME SLOW ROTATION",
         AnimationKind::Ton618 => "LENSING  ·  PHOTON RING  ·  HOT DISK",
         AnimationKind::FairyFountain => "FLOWER SHRINE  ·  FAIRY LIGHTS  ·  GOLDEN TRIAD",
+        AnimationKind::TheLongHour => "MOVING CLOCK HANDS  ·  EXPOSED GEARS  ·  SWINGING PENDULUM",
         _ => "",
     };
     painter.text(
@@ -3768,6 +3773,7 @@ fn environment_key(kind: AnimationKind) -> &'static str {
         AnimationKind::MilkyWay => "milky_way",
         AnimationKind::Ton618 => "ton618",
         AnimationKind::FairyFountain => "fairy_fountain",
+        AnimationKind::TheLongHour => "the_long_hour",
     }
 }
 
@@ -3811,6 +3817,7 @@ fn palette_for(kind: AnimationKind) -> CardPalette {
         AnimationKind::MilkyWay => CardPalette { start: [13, 18, 60], middle: [103, 76, 182], end: [170, 223, 255] },
         AnimationKind::Ton618 => CardPalette { start: [8, 10, 23], middle: [156, 80, 46], end: [255, 224, 172] },
         AnimationKind::FairyFountain => CardPalette { start: [27, 73, 132], middle: [83, 151, 115], end: [255, 215, 144] },
+        AnimationKind::TheLongHour => CardPalette { start: [50, 29, 34], middle: [154, 91, 61], end: [231, 183, 118] },
     }
 }
 
@@ -4469,6 +4476,14 @@ fn paint_environment_icon(
             icon_polyline(painter, center, &[(-8.0, 4.0), (-5.0, 9.0), (0.0, 11.0), (5.0, 9.0), (8.0, 4.0)], scale, stroke);
             icon_dot(painter, center, 0.0, 0.0, 5.2, scale, egui::Color32::from_rgb(5, 6, 12));
         }
+        AnimationKind::TheLongHour => {
+            icon_polyline(painter, center, &[(-11.0, 12.0), (-8.0, -6.0), (-5.0, -12.0), (5.0, -12.0), (8.0, -6.0), (11.0, 12.0)], scale, stroke);
+            icon_circle(painter, center, 0.0, -5.0, 6.0, scale, bold);
+            icon_polyline(painter, center, &[(0.0, -5.0), (1.0, -9.0)], scale, thin);
+            icon_polyline(painter, center, &[(0.0, -5.0), (4.0, -3.0)], scale, thin);
+            icon_polyline(painter, center, &[(-5.0, 13.0), (0.0, 3.0), (5.0, 13.0)], scale, thin);
+            icon_dot(painter, center, 0.0, 10.0 + pulse * 1.4, 1.5, scale, accent);
+        }
         AnimationKind::CarmineEye => {
             // Fine almond outline, radial iris and a dark central pupil.
             let eye = [
@@ -4487,6 +4502,61 @@ fn paint_environment_icon(
             }
             icon_dot(painter, center, -2.0, -3.0, 1.0, scale, main);
         }
+    }
+}
+
+fn paint_long_hour_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
+    let clipped = painter.with_clip_rect(rect);
+    let w = rect.width();
+    let h = rect.height();
+    clipped.rect_filled(rect, 7.0, egui::Color32::from_rgb(12, 14, 25));
+    let sun = egui::pos2(rect.left() + w * 0.20, rect.top() + h * 0.44);
+    clipped.circle_filled(sun, h * 0.14, egui::Color32::from_rgba_unmultiplied(205, 103, 69, 75));
+    clipped.circle_filled(sun, h * 0.075, egui::Color32::from_rgb(184, 96, 64));
+    for band in 0..5 {
+        let y = rect.top() + h * (0.56 + band as f32 * 0.07);
+        let mut points = Vec::with_capacity(29);
+        for step in 0..29 {
+            let t = step as f32 / 28.0;
+            let x = rect.left() + t * w;
+            points.push(egui::pos2(x, y + (x * 0.04 + time * 0.55 + band as f32).sin() * 1.7));
+        }
+        clipped.add(egui::Shape::line(points, egui::Stroke::new(
+            0.7,
+            egui::Color32::from_rgb(87 + band as u8 * 4, 58 + band as u8 * 2, 52),
+        )));
+    }
+    let cx = rect.left() + w * 0.65;
+    let cy = rect.top() + h * 0.36;
+    let radius = h * 0.27;
+    let bronze = egui::Color32::from_rgb(195, 139, 86);
+    clipped.circle_stroke(egui::pos2(cx, cy), radius, egui::Stroke::new(2.0, bronze));
+    clipped.circle_stroke(egui::pos2(cx, cy), radius * 0.86, egui::Stroke::new(0.7, egui::Color32::from_rgb(119, 80, 57)));
+    for i in 0..12 {
+        let angle = i as f32 * std::f32::consts::TAU / 12.0;
+        let outer = egui::pos2(cx + angle.cos() * radius * 0.82, cy + angle.sin() * radius * 0.82);
+        let inner = egui::pos2(cx + angle.cos() * radius * 0.70, cy + angle.sin() * radius * 0.70);
+        clipped.line_segment([inner, outer], egui::Stroke::new(if i % 3 == 0 { 1.3 } else { 0.6 }, bronze));
+    }
+    let minute = time * 0.014 - std::f32::consts::FRAC_PI_2;
+    let hour = time * 0.0012 - std::f32::consts::FRAC_PI_2;
+    clipped.line_segment([egui::pos2(cx, cy), egui::pos2(cx + minute.cos() * radius * 0.72, cy + minute.sin() * radius * 0.72)],
+        egui::Stroke::new(1.3, egui::Color32::from_rgb(235, 190, 133)));
+    clipped.line_segment([egui::pos2(cx, cy), egui::pos2(cx + hour.cos() * radius * 0.48, cy + hour.sin() * radius * 0.48)],
+        egui::Stroke::new(2.0, egui::Color32::from_rgb(232, 210, 170)));
+    clipped.circle_filled(egui::pos2(cx, cy), 2.0, egui::Color32::from_rgb(244, 198, 129));
+    clipped.line_segment(
+        [egui::pos2(cx - w * 0.17, rect.bottom() - h * 0.05), egui::pos2(cx - w * 0.10, cy + radius * 0.55)],
+        egui::Stroke::new(2.0, egui::Color32::from_rgb(87, 67, 61)),
+    );
+    clipped.line_segment(
+        [egui::pos2(cx + w * 0.17, rect.bottom() - h * 0.05), egui::pos2(cx + w * 0.10, cy + radius * 0.55)],
+        egui::Stroke::new(2.0, egui::Color32::from_rgb(113, 76, 62)),
+    );
+    for i in 0..3 {
+        let gx = cx + (i as f32 - 1.0) * w * 0.10;
+        let gy = rect.bottom() - h * 0.12;
+        clipped.circle_stroke(egui::pos2(gx, gy), h * (0.045 + (i % 2) as f32 * 0.012), egui::Stroke::new(1.0, bronze));
     }
 }
 

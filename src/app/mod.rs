@@ -1320,6 +1320,7 @@ impl eframe::App for Visualizer {
                     Some(AnimationKind::MilkyWay) => egui::Color32::from_rgb(149, 139, 255),
                     Some(AnimationKind::Ton618) => egui::Color32::from_rgb(255, 190, 105),
                     Some(AnimationKind::FairyFountain) => egui::Color32::from_rgb(255, 214, 143),
+                    Some(AnimationKind::TheLongHour) => egui::Color32::from_rgb(205, 151, 93),
                     None => egui::Color32::from_rgb(65, 220, 255),
                 }
             };

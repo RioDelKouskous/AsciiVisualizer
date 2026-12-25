@@ -163,7 +163,7 @@ impl LongHour {
             }
         }
         let n=(r*0.72) as i32;
-        for (dx,dy,ch) in [(-1,-n,'X'),(0,-n,'I'),(1,-n,'I'),(n/self.cell_aspect as i32,0,'I'),(-n/self.cell_aspect as i32,0,'I'),(-1,n,'V'),(0,n,'I')] {
+        for (dx,dy,ch) in [(-1,-n,'X'),(0,-n,'I'),(1,-n,'I'),((n as f32 / self.cell_aspect) as i32,0,'I'),(-((n as f32 / self.cell_aspect) as i32),0,'I'),(-1,n,'V'),(0,n,'I')] {
             Self::put(frame,cx as i32+dx,cy as i32+dy,ch,[76,48,39]);
         }
         let hand=|a:f32,len:f32| (cx+a.sin()*len/self.cell_aspect,cy-a.cos()*len);

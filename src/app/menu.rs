@@ -71,7 +71,7 @@ impl LivePreview {
         clipped.rect_filled(rect, 5.0,
             egui::Color32::from_rgba_unmultiplied(3, 7, 13, (220.0 * opacity) as u8));
         clipped.rect_stroke(rect, 5.0,
-            egui::Stroke::new(0.8, egui::Color32::from_rgba_unmultiplied(104, 151, 174, (125.0 * opacity) as u8)),
+            egui::Stroke::new(0.8_f32, egui::Color32::from_rgba_unmultiplied(104, 151, 174, (125.0 * opacity) as u8)),
             egui::StrokeKind::Inside);
         let rows = self.frame.len().max(1);
         let columns = self.frame.first().map_or(1, |row| row.len()).max(1);
@@ -1718,21 +1718,23 @@ pub fn show(
         }
     }
 
-    if let Some(kind) = system_panels::show_library_hud(
-        &ctx,
-        screen,
-        time,
-        &environment_kinds,
-        *live_preview_enabled,
-        *carmine_eye_gpu_enabled,
-        audio_available,
-        matrix_hack_unlocked,
-        archive_records_unlocked,
-        nexus_os_unlocked,
-    ) {
-        selected = Some(MenuAction::Launch(kind));
+    if !interaction_locked && !environment_plus_open {
+        if let Some(kind) = system_panels::show_library_hud(
+            &ctx,
+            screen,
+            time,
+            &environment_kinds,
+            *live_preview_enabled,
+            *carmine_eye_gpu_enabled,
+            audio_available,
+            matrix_hack_unlocked,
+            archive_records_unlocked,
+            nexus_os_unlocked,
+        ) {
+            selected = Some(MenuAction::Launch(kind));
+        }
+    
     }
-
     // A horizontal swipe can finish on top of a card; don't also launch it.
     if swipe_direction.is_some() {
         selected = None;
@@ -2371,7 +2373,7 @@ fn paint_vault_transition(ctx: &egui::Context, screen: egui::Rect, elapsed: f32,
         let point_b = center + egui::vec2(angle.cos() * outer, angle.sin() * outer);
         painter.line_segment(
             [point_a, point_b],
-            egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(222, 193, 139, (eased * 175.0) as u8)),
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(222, 193, 139, (eased * 175.0) as u8)),
         );
     }
     painter.circle_filled(
@@ -2382,7 +2384,7 @@ fn paint_vault_transition(ctx: &egui::Context, screen: egui::Rect, elapsed: f32,
     painter.circle_stroke(
         center,
         20.0 + (1.0 - eased) * 27.0,
-        egui::Stroke::new(1.4, egui::Color32::from_rgba_unmultiplied(244, 216, 159, (eased * 230.0) as u8)),
+        egui::Stroke::new(1.4_f32, egui::Color32::from_rgba_unmultiplied(244, 216, 159, (eased * 230.0) as u8)),
     );
     painter.text(
         egui::pos2(center.x, screen.bottom() - 46.0),
@@ -3599,7 +3601,7 @@ fn paint_background(ui: &egui::Ui, screen: egui::Rect, time: f32, gold_theme: bo
             painter.line_segment(
                 [egui::pos2(x - 4.0, y), egui::pos2(x + 4.0, y)],
                 egui::Stroke::new(
-                    0.55,
+                    0.55_f32,
                     egui::Color32::from_rgba_unmultiplied(
                         star[0], star[1], star[2], (alpha as f32 * 0.62) as u8,
                     ),
@@ -3623,15 +3625,15 @@ fn paint_background(ui: &egui::Ui, screen: egui::Rect, time: f32, gold_theme: bo
         );
         painter.line_segment(
             [egui::pos2(x0, top_y), egui::pos2(x0, lower_y)],
-            egui::Stroke::new(0.7, rail_color),
+            egui::Stroke::new(0.7_f32, rail_color),
         );
         painter.line_segment(
             [egui::pos2(edge_x, top_y + 34.0), egui::pos2(x1, top_y + 34.0)],
-            egui::Stroke::new(0.65, rail_color),
+            egui::Stroke::new(0.65_f32, rail_color),
         );
         painter.line_segment(
             [egui::pos2(x0, lower_y - 42.0), egui::pos2(edge_x, lower_y - 42.0)],
-            egui::Stroke::new(0.65, rail_color),
+            egui::Stroke::new(0.65_f32, rail_color),
         );
         for node_y in [top_y + 34.0, screen.center().y, lower_y - 42.0] {
             painter.circle_filled(
@@ -3659,11 +3661,11 @@ fn paint_background(ui: &egui::Ui, screen: egui::Rect, time: f32, gold_theme: bo
         let origin = egui::pos2(x, y);
         painter.line_segment(
             [origin, origin + egui::vec2(length * sx, 0.0)],
-            egui::Stroke::new(0.8, corner),
+            egui::Stroke::new(0.8_f32, corner),
         );
         painter.line_segment(
             [origin, origin + egui::vec2(0.0, length * sy)],
-            egui::Stroke::new(0.8, corner),
+            egui::Stroke::new(0.8_f32, corner),
         );
     }
 
@@ -3672,7 +3674,7 @@ fn paint_background(ui: &egui::Ui, screen: egui::Rect, time: f32, gold_theme: bo
     painter.line_segment(
         [egui::pos2(scan_x, screen.top()), egui::pos2(scan_x, screen.bottom())],
         egui::Stroke::new(
-            10.0,
+            10.0_f32,
             egui::Color32::from_rgba_unmultiplied(
                 accent[0], accent[1], accent[2], 3,
             ),
@@ -4815,7 +4817,7 @@ fn paint_long_hour_preview(painter: &egui::Painter, rect: egui::Rect, time: f32)
             points.push(egui::pos2(x, y + (x * 0.04 + time * 0.55 + band as f32).sin() * 1.7));
         }
         clipped.add(egui::Shape::line(points, egui::Stroke::new(
-            0.7,
+            0.7_f32,
             egui::Color32::from_rgb(87 + band as u8 * 4, 58 + band as u8 * 2, 52),
         )));
     }
@@ -4823,8 +4825,8 @@ fn paint_long_hour_preview(painter: &egui::Painter, rect: egui::Rect, time: f32)
     let cy = rect.top() + h * 0.36;
     let radius = h * 0.27;
     let bronze = egui::Color32::from_rgb(195, 139, 86);
-    clipped.circle_stroke(egui::pos2(cx, cy), radius, egui::Stroke::new(2.0, bronze));
-    clipped.circle_stroke(egui::pos2(cx, cy), radius * 0.86, egui::Stroke::new(0.7, egui::Color32::from_rgb(119, 80, 57)));
+    clipped.circle_stroke(egui::pos2(cx, cy), radius, egui::Stroke::new(2.0_f32, bronze));
+    clipped.circle_stroke(egui::pos2(cx, cy), radius * 0.86, egui::Stroke::new(0.7_f32, egui::Color32::from_rgb(119, 80, 57)));
     for i in 0..12 {
         let angle = i as f32 * std::f32::consts::TAU / 12.0;
         let outer = egui::pos2(cx + angle.cos() * radius * 0.82, cy + angle.sin() * radius * 0.82);
@@ -4834,22 +4836,22 @@ fn paint_long_hour_preview(painter: &egui::Painter, rect: egui::Rect, time: f32)
     let minute = time * 0.014 - std::f32::consts::FRAC_PI_2;
     let hour = time * 0.0012 - std::f32::consts::FRAC_PI_2;
     clipped.line_segment([egui::pos2(cx, cy), egui::pos2(cx + minute.cos() * radius * 0.72, cy + minute.sin() * radius * 0.72)],
-        egui::Stroke::new(1.3, egui::Color32::from_rgb(235, 190, 133)));
+        egui::Stroke::new(1.3_f32, egui::Color32::from_rgb(235, 190, 133)));
     clipped.line_segment([egui::pos2(cx, cy), egui::pos2(cx + hour.cos() * radius * 0.48, cy + hour.sin() * radius * 0.48)],
-        egui::Stroke::new(2.0, egui::Color32::from_rgb(232, 210, 170)));
+        egui::Stroke::new(2.0_f32, egui::Color32::from_rgb(232, 210, 170)));
     clipped.circle_filled(egui::pos2(cx, cy), 2.0, egui::Color32::from_rgb(244, 198, 129));
     clipped.line_segment(
         [egui::pos2(cx - w * 0.17, rect.bottom() - h * 0.05), egui::pos2(cx - w * 0.10, cy + radius * 0.55)],
-        egui::Stroke::new(2.0, egui::Color32::from_rgb(87, 67, 61)),
+        egui::Stroke::new(2.0_f32, egui::Color32::from_rgb(87, 67, 61)),
     );
     clipped.line_segment(
         [egui::pos2(cx + w * 0.17, rect.bottom() - h * 0.05), egui::pos2(cx + w * 0.10, cy + radius * 0.55)],
-        egui::Stroke::new(2.0, egui::Color32::from_rgb(113, 76, 62)),
+        egui::Stroke::new(2.0_f32, egui::Color32::from_rgb(113, 76, 62)),
     );
     for i in 0..3 {
         let gx = cx + (i as f32 - 1.0) * w * 0.10;
         let gy = rect.bottom() - h * 0.12;
-        clipped.circle_stroke(egui::pos2(gx, gy), h * (0.045 + (i % 2) as f32 * 0.012), egui::Stroke::new(1.0, bronze));
+        clipped.circle_stroke(egui::pos2(gx, gy), h * (0.045 + (i % 2) as f32 * 0.012), egui::Stroke::new(1.0_f32, bronze));
     }
 }
 
@@ -5540,7 +5542,7 @@ fn paint_environment_dossier(
                 wire.line_segment(
                     [segment[0], segment[1]],
                     egui::Stroke::new(
-                        3.0,
+                        3.0_f32,
                         egui::Color32::from_rgba_unmultiplied(
                             accent.r(), accent.g(), accent.b(), (28.0 * visible) as u8,
                         ),
@@ -5549,7 +5551,7 @@ fn paint_environment_dossier(
                 wire.line_segment(
                     [segment[0], segment[1]],
                     egui::Stroke::new(
-                        1.0,
+                        1.0_f32,
                         egui::Color32::from_rgba_unmultiplied(
                             bright.r(),
                             bright.g(),
@@ -5565,7 +5567,7 @@ fn paint_environment_dossier(
                 hub,
                 hub_radius + 2.0,
                 egui::Stroke::new(
-                    1.0,
+                    1.0_f32,
                     egui::Color32::from_rgba_unmultiplied(
                         bright.r(), bright.g(), bright.b(), (100.0 * visible) as u8,
                     ),
@@ -5583,7 +5585,7 @@ fn paint_environment_dossier(
             wire.line_segment(
                 [hub, rotating_tip],
                 egui::Stroke::new(
-                    1.35,
+                    1.35_f32,
                     egui::Color32::from_rgba_unmultiplied(
                         225, 246, 255, (210.0 * visible) as u8,
                     ),
@@ -5593,7 +5595,7 @@ fn paint_environment_dossier(
                 from,
                 4.5,
                 egui::Stroke::new(
-                    1.2,
+                    1.2_f32,
                     egui::Color32::from_rgba_unmultiplied(
                         bright.r(), bright.g(), bright.b(), (210.0 * visible) as u8,
                     ),
@@ -5636,7 +5638,7 @@ fn paint_environment_dossier(
             let bottom = rect.bottom() - 8.0;
             let bracket = 12.0;
             let bracket_stroke = egui::Stroke::new(
-                1.15,
+                1.15_f32,
                 egui::Color32::from_rgba_unmultiplied(
                     bright.r(), bright.g(), bright.b(), (205.0 * visible) as u8,
                 ),
@@ -5661,7 +5663,7 @@ fn paint_environment_dossier(
                     egui::pos2(scan_x, rect.bottom() - 3.0),
                 ],
                 egui::Stroke::new(
-                    1.0,
+                    1.0_f32,
                     egui::Color32::from_rgba_unmultiplied(
                         bright.r(), bright.g(), bright.b(), (58.0 * visible) as u8,
                     ),
@@ -5690,7 +5692,7 @@ fn paint_environment_dossier(
                     egui::pos2(rect.right() - 14.0, rect.top() + 31.0),
                 ],
                 egui::Stroke::new(
-                    1.1,
+                    1.1_f32,
                     egui::Color32::from_rgba_unmultiplied(
                         accent.r(), accent.g(), accent.b(), (155.0 * visible) as u8,
                     ),
@@ -5756,7 +5758,7 @@ fn paint_environment_dossier(
                     egui::pos2(rect.right() - 14.0, rect.top() + 108.0),
                 ],
                 egui::Stroke::new(
-                    0.65,
+                    0.65_f32,
                     egui::Color32::from_rgba_unmultiplied(98, 124, 145, (92.0 * visible) as u8),
                 ),
             );
@@ -5797,7 +5799,7 @@ fn paint_environment_dossier(
                     chip_rect,
                     4.0,
                     egui::Stroke::new(
-                        0.65,
+                        0.65_f32,
                         egui::Color32::from_rgba_unmultiplied(
                             color[0], color[1], color[2], (105.0 * visible) as u8,
                         ),
@@ -5820,7 +5822,7 @@ fn paint_environment_dossier(
                     egui::pos2(rect.right() - 14.0, rect.bottom() - 25.0),
                 ],
                 egui::Stroke::new(
-                    0.65,
+                    0.65_f32,
                     egui::Color32::from_rgba_unmultiplied(98, 124, 145, (82.0 * visible) as u8),
                 ),
             );

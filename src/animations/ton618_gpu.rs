@@ -613,7 +613,7 @@ fn build_gas_texture() -> Vec<f32> {
     const TEX_R: usize = 48;
     const TEX_PHI: usize = 512;
 
-    let mut waves = [(0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32); 16];
+    let mut waves = [(0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32); 24];
     let mut norm_squared = 0.0_f32;
     for (index, wave) in waves.iter_mut().enumerate() {
         let seed = index as u32 + 7;
@@ -637,8 +637,13 @@ fn build_gas_texture() -> Vec<f32> {
                 modulation += amplitude
                     * (arm_count * angle + radial_twist * radius + phase).sin();
             }
+            let fine_eddies = (angle * 37.0 + radius * 9.0
+                + (angle * 11.0 + radius * 3.0).sin() * 1.7).sin();
+            let hairline_filaments = (angle * 73.0 - radius * 24.0
+                + (angle * 17.0).cos()).cos();
             let gas = ring
-                * (1.0 + 0.38 * modulation / normalization).clamp(0.2, 1.7);
+                * (1.0 + 0.34 * modulation / normalization
+                    + 0.085 * fine_eddies + 0.035 * hairline_filaments).clamp(0.18, 1.8);
             texture.push(gas);
         }
     }

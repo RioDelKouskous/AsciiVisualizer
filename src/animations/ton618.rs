@@ -93,10 +93,12 @@ impl Ton618 {
             .min(1.0)
             .max(0.0)
             * ((DISK_OUTER - radius) / 2.5).min(1.0).max(0.0);
+        let inner_rim = (-((radius - (DISK_INNER + 0.18)).powi(2)) / 0.018).exp();
         let glow = 2.1
             * (DISK_INNER / radius).powf(1.15)
             * g.max(0.0).powf(2.2)
-            * edge;
+            * edge
+            * (1.0 + inner_rim * 0.62);
 
         DiskHit {
             glow,
@@ -219,8 +221,8 @@ impl Ton618 {
         let mut waves = 0.0;
         let mut norm_squared = 0.0;
 
-        for index in 0..16_u32 {
-            let seed = index + 29;
+        for index in 0..24_u32 {
+            let seed = index + 7;
             let arm_count = 1.0 + (Self::hash(seed) % 14) as f32;
             let radial_twist = Self::random01(seed + 101) * 5.0 - 2.5;
             let phase = Self::random01(seed + 211) * std::f32::consts::TAU;
@@ -230,7 +232,12 @@ impl Ton618 {
         }
 
         let normalized_waves = waves / (norm_squared * 0.5).max(0.0001).sqrt();
-        ring * (1.0 + 0.38 * normalized_waves).clamp(0.2, 1.7)
+        let fine_eddies = (angle * 37.0 + radius * 9.0
+            + (angle * 11.0 + radius * 3.0).sin() * 1.7).sin();
+        let hairline_filaments = (angle * 73.0 - radius * 24.0
+            + (angle * 17.0).cos()).cos();
+        ring * (1.0 + 0.34 * normalized_waves
+            + 0.085 * fine_eddies + 0.035 * hairline_filaments).clamp(0.18, 1.8)
     }
 
     fn gas_texture(hit: DiskHit, time: f32) -> f32 {
@@ -275,8 +282,12 @@ impl Ton618 {
             for x in 0..self.width {
                 let path = self.cpu_paths[y * self.width + x];
                 let mut energy = 0.0;
+                let mut inner_rim_energy = 0.0;
                 for hit in path.hits.iter().take(path.hit_count as usize) {
-                    energy += hit.glow * Self::gas_texture(*hit, self.time);
+                    let contribution = hit.glow * Self::gas_texture(*hit, self.time);
+                    energy += contribution;
+                    let rim_profile = (-((hit.row - 0.065).powi(2)) / 0.0030).exp();
+                    inner_rim_energy += contribution * rim_profile;
                 }
 
                 let mut value = 1.0 - (-1.25 * energy).exp();
@@ -313,10 +324,15 @@ impl Ton618 {
                     continue;
                 }
 
-                frame[y][x] = Some(Cell {
-                    character,
-                    color: Self::palette(value),
-                });
+                let base_color = Self::palette(value);
+                let rim_mix = (inner_rim_energy / energy.max(0.0001) * 0.48).clamp(0.0, 0.48);
+                let rim_color = [255.0_f32, 235.0, 205.0];
+                let color = [
+                    (base_color[0] as f32 + (rim_color[0] - base_color[0] as f32) * rim_mix).round() as u8,
+                    (base_color[1] as f32 + (rim_color[1] - base_color[1] as f32) * rim_mix).round() as u8,
+                    (base_color[2] as f32 + (rim_color[2] - base_color[2] as f32) * rim_mix).round() as u8,
+                ];
+                frame[y][x] = Some(Cell { character, color });
             }
         }
 

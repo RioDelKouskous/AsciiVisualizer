@@ -123,6 +123,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     var intensities: array<f32, 24>;
     var total_tone = 0.0;
     var max_tone = 0.0;
+    var inner_rim_energy = 0.0;
     var any_hit = false;
     var any_escape = false;
 
@@ -131,10 +132,14 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         var energy = 0.0;
 
         if ray.flags.x > 0u {
-            energy += ray.hit0.x * sample_rotating_gas(ray.hit0, params.motion.x);
+            let contribution = ray.hit0.x * sample_rotating_gas(ray.hit0, params.motion.x);
+            energy += contribution;
+            inner_rim_energy += contribution * exp(-pow(ray.hit0.y - 0.065, 2.0) / 0.0030);
         }
         if ray.flags.x > 1u {
-            energy += ray.hit1.x * sample_rotating_gas(ray.hit1, params.motion.x);
+            let contribution = ray.hit1.x * sample_rotating_gas(ray.hit1, params.motion.x);
+            energy += contribution;
+            inner_rim_energy += contribution * exp(-pow(ray.hit1.y - 0.065, 2.0) / 0.0030);
         }
 
         let intensity = 1.0 - exp(-1.25 * energy);
@@ -215,6 +220,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
 
-    let color = thermal_color(average_tone);
+    let base_color = thermal_color(average_tone);
+    let inner_rim = clamp(inner_rim_energy / max(total_tone / max(average_tone, 0.0001), 0.0001), 0.0, 1.0);
+    let color = mix(base_color, vec3<f32>(1.0, 0.92, 0.80), inner_rim * 0.42);
     output_buffer.cells[cell_index] = pack_cell(best_glyph, color);
 }

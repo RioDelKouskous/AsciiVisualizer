@@ -1132,6 +1132,7 @@ impl Animation for DeluxeScene {
         if gpu_is_new {
             self.gpu = Some(DeluxeGpu::new());
         }
+        let level_zero_event_mode = self.level_zero_event_mode();
         self.gpu
             .as_mut()
             .expect("Deluxe GPU renderer was initialized")
@@ -1140,7 +1141,7 @@ impl Animation for DeluxeScene {
                 self.height,
                 self.time,
                 self.scene,
-                self.level_zero_event_mode(),
+                level_zero_event_mode,
                 self.flashlight_aim,
                 self.flashlight_on,
                 self.flashlight_on,

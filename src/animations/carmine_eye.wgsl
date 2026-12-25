@@ -149,8 +149,10 @@ fn shade_cell(index: u32, x: u32, y: u32) -> u32 {
                 vec3<f32>(1.0, 0.56, 0.27),
                 clamp(left_sheen * 0.74 + upper_sheen * 0.35, 0.0, 0.88)
             );
+            // Subtle warm mottling instead of nearly black marks that look
+            // like holes in the surface of the eyeball.
             if speckle > 0.87 || scratch {
-                sclera = mix_color(sclera, vec3<f32>(0.025, 0.001, 0.006), 0.75);
+                sclera = mix_color(sclera, vec3<f32>(0.36, 0.035, 0.048), 0.10);
             }
             eye_color = sclera;
         } else if in_pupil {

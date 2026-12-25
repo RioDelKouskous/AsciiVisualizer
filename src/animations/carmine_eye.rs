@@ -16,7 +16,7 @@ use self::gpu::CarmineEyeGpu;
 
 const TEXTURE_SIZE: usize = 256;
 const EYE_APERTURE: f32 = 1.46;
-const SPHERE_RADIUS: f32 = 1.42;
+const SPHERE_RADIUS: f32 = 1.68;
 const ASCII_RAMP: &[char] = &[
     ' ', '.', ',', ':', ';', '!', '|', '/', '\\', '~', '-', '=', '+', '*',
     'x', 'o', 'X', '%', '#', '@',
@@ -415,8 +415,10 @@ impl CarmineEye {
                     [1.0, 0.56, 0.27],
                     (left_sheen * 0.74 + upper_sheen * 0.35).clamp(0.0, 0.88),
                 );
+                // Keep organic surface variation, but avoid the near-black
+                // flecks that read as pinholes in the exposed sclera.
                 if speckle > 0.87 || scratch {
-                    sclera = mix_color(sclera, [0.025, 0.001, 0.006], 0.75);
+                    sclera = mix_color(sclera, [0.36, 0.035, 0.048], 0.10);
                 }
                 sclera
             } else if in_pupil {

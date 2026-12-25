@@ -159,7 +159,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let star_roll = random01(star_hash);
 
     if !any_hit && any_escape {
-        let star_roll = random01(star_hash);
         if star_roll < 0.13 {
             let star_glyph = select(14u, 10u, star_roll < 0.0015);
             let twinkle = 0.82 + 0.18 * sin(params.motion.x * 0.8 + random01(star_hash + 7u) * TAU);

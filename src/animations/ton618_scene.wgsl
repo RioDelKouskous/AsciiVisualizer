@@ -135,12 +135,14 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         if ray.flags.x > 0u {
             let contribution = ray.hit0.x * sample_rotating_gas(ray.hit0, params.motion.x);
             energy += contribution;
-            inner_rim_energy += contribution * exp(-pow(ray.hit0.y - 0.065, 2.0) / 0.0030);
+            let rim_offset = ray.hit0.y - 0.065;
+            inner_rim_energy += contribution * exp(-(rim_offset * rim_offset) / 0.0030);
         }
         if ray.flags.x > 1u {
             let contribution = ray.hit1.x * sample_rotating_gas(ray.hit1, params.motion.x);
             energy += contribution;
-            inner_rim_energy += contribution * exp(-pow(ray.hit1.y - 0.065, 2.0) / 0.0030);
+            let rim_offset = ray.hit1.y - 0.065;
+            inner_rim_energy += contribution * exp(-(rim_offset * rim_offset) / 0.0030);
         }
 
         total_energy += energy;

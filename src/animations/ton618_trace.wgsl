@@ -69,7 +69,8 @@ fn make_disk_hit(
         1.0,
         (params.disk.y - radius) / 2.5,
     );
-    let inner_rim = exp(-pow(radius - (params.disk.x + 0.18), 2.0) / 0.018);
+    let rim_offset = radius - (params.disk.x + 0.18);
+    let inner_rim = exp(-(rim_offset * rim_offset) / 0.018);
     let glow = 2.1 * pow(params.disk.x / radius, 1.15)
         * pow(max(g, 0.0), 2.2) * edge * (1.0 + inner_rim * 0.62);
     let row = clamp((radius - params.disk.x) / max(params.disk.y - params.disk.x, 0.001), 0.0, 1.0);

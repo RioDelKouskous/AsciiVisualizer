@@ -5205,26 +5205,39 @@ fn animation_card(
     // Bring up a floating neon dossier beside the active card. The tiny
     // retained hover target lets the pointer move from the card into the panel.
     let dossier_state_id = egui::Id::new(("nexus_dossier_active", index));
+    let dossier_start_id = egui::Id::new(("nexus_dossier_start", index));
     let dossier_was_active = ctx.data(|data| data.get_temp::<bool>(dossier_state_id).unwrap_or(false));
     let dossier_target = hovered || dossier_was_active;
+    let mut dossier_start = ctx.data(|data| data.get_temp::<f32>(dossier_start_id).unwrap_or(-1.0));
+    if dossier_target && dossier_start < 0.0 {
+        dossier_start = time;
+        ctx.data_mut(|data| data.insert_temp(dossier_start_id, dossier_start));
+    }
+    let flicker_elapsed = if dossier_start >= 0.0 { (time - dossier_start).max(0.0) } else { 1.5 };
     let dossier_opacity = ctx.animate_value_with_time(
         egui::Id::new(("nexus_dossier_opacity", index)),
         if dossier_target { 1.0 } else { 0.0 },
-        0.16,
+        0.22,
     );
     if dossier_opacity > 0.015 {
         let (dossier_rect, panel_hovered) = paint_environment_dossier(
-            &ctx, kind, index, visual_rect, time, dossier_opacity,
+            &ctx, kind, index, visual_rect, time, dossier_opacity, flicker_elapsed,
         );
         let pointer_in_bridge = ctx.input(|input| input.pointer.hover_pos())
             .is_some_and(|pointer| {
-                visual_rect.expand(10.0).union(dossier_rect.expand(10.0)).contains(pointer)
+                visual_rect.expand(14.0).union(dossier_rect.expand(14.0)).contains(pointer)
             });
         let dossier_stays_active = hovered || panel_hovered || pointer_in_bridge;
         ctx.data_mut(|data| data.insert_temp(dossier_state_id, dossier_stays_active));
+        if !dossier_stays_active {
+            ctx.data_mut(|data| data.insert_temp(dossier_start_id, -1.0_f32));
+        }
         ctx.request_repaint();
     } else {
-        ctx.data_mut(|data| data.insert_temp(dossier_state_id, false));
+        ctx.data_mut(|data| {
+            data.insert_temp(dossier_state_id, false);
+            data.insert_temp(dossier_start_id, -1.0_f32);
+        });
     }
 
     if hovered || (hover > 0.001 && hover < 0.999) || pressed > 0.001
@@ -5245,6 +5258,10 @@ fn animation_card(
 }
 
 
+fn bright_wire_color(palette: CardPalette) -> egui::Color32 {
+    egui::Color32::from_rgb(palette.end[0], palette.end[1], palette.end[2])
+}
+
 fn paint_environment_dossier(
     ctx: &egui::Context,
     kind: AnimationKind,
@@ -5252,15 +5269,17 @@ fn paint_environment_dossier(
     card_rect: egui::Rect,
     time: f32,
     opacity: f32,
+    flicker_elapsed: f32,
 ) -> (egui::Rect, bool) {
     let bounds = ctx.content_rect().shrink(12.0);
     let panel_width = if bounds.width() < 1250.0 { 232.0 } else { 286.0 };
     let panel_height = 198.0;
     let open_to_left = card_rect.center().x < bounds.center().x;
+    let connector_gap = if bounds.width() < 900.0 { 34.0 } else { 76.0 };
     let desired_x = if open_to_left {
-        card_rect.left() - panel_width - 12.0
+        card_rect.left() - panel_width - connector_gap
     } else {
-        card_rect.right() + 12.0
+        card_rect.right() + connector_gap
     };
     let min_x = bounds.left() + 6.0;
     let max_x = (bounds.right() - panel_width - 6.0).max(min_x);
@@ -5282,14 +5301,16 @@ fn paint_environment_dossier(
             );
             let painter = ui.painter();
             let palette = palette_for(kind);
-            let flicker = if opacity < 0.82
-                && (time * 47.0 + index as f32 * 2.73).sin() > 0.28
-            {
-                0.34
-            } else {
-                1.0
-            };
-            let visible = (opacity * flicker).clamp(0.0, 1.0);
+            // A longer, staged power-on sequence: partial ignition, brown-outs,
+            // a bright surge, then a stable lock. Each step is deterministic.
+            const BOOT_FLICKER: [f32; 18] = [
+                0.02, 0.20, 0.04, 0.48, 0.10, 0.72,
+                0.18, 0.03, 0.58, 0.24, 0.86, 0.31,
+                0.06, 0.78, 0.42, 1.00, 0.62, 1.00,
+            ];
+            let boot_step = (flicker_elapsed / 0.065).floor() as usize;
+            let boot_gain = BOOT_FLICKER.get(boot_step).copied().unwrap_or(1.0);
+            let visible = (opacity * boot_gain).clamp(0.0, 1.0);
             let accent = egui::Color32::from_rgb(
                 palette.middle[0],
                 palette.middle[1],
@@ -5331,6 +5352,126 @@ fn paint_environment_dossier(
                 egui::StrokeKind::Inside,
             );
 
+            // Draw a circuit-like tether from the card's live-feed window to
+            // the dossier. Orthogonal segments, pulsing nodes and a rotating
+            // scan reticle create the redacted-file connection motif.
+            let wire = painter.with_clip_rect(ctx.content_rect());
+            let card_scale = (card_rect.height() / CARD_HEIGHT).clamp(0.72, 1.0);
+            let feed_size = egui::vec2(98.0 * card_scale, 34.0 * card_scale);
+            let feed_rect = egui::Rect::from_min_size(
+                egui::pos2(
+                    card_rect.right() - feed_size.x - 12.0 * card_scale,
+                    card_rect.top() + card_rect.height() * 0.56,
+                ),
+                feed_size,
+            );
+            let from = if open_to_left {
+                egui::pos2(feed_rect.left(), feed_rect.center().y)
+            } else {
+                egui::pos2(feed_rect.right(), feed_rect.center().y)
+            };
+            let to = if open_to_left {
+                egui::pos2(rect.right(), rect.top() + 55.0)
+            } else {
+                egui::pos2(rect.left(), rect.top() + 55.0)
+            };
+            let elbow_x = (from.x + to.x) * 0.5;
+            let elbow_a = egui::pos2(elbow_x, from.y);
+            let elbow_b = egui::pos2(elbow_x, to.y);
+            let wire_alpha = (190.0 * visible) as u8;
+            let wire_points = [from, elbow_a, elbow_b, to];
+            for segment in wire_points.windows(2) {
+                wire.line_segment(
+                    [segment[0], segment[1]],
+                    egui::Stroke::new(
+                        3.0,
+                        egui::Color32::from_rgba_unmultiplied(
+                            accent.r(), accent.g(), accent.b(), (28.0 * visible) as u8,
+                        ),
+                    ),
+                );
+                wire.line_segment(
+                    [segment[0], segment[1]],
+                    egui::Stroke::new(
+                        1.0,
+                        egui::Color32::from_rgba_unmultiplied(
+                            bright_wire_color(palette).r(),
+                            bright_wire_color(palette).g(),
+                            bright_wire_color(palette).b(),
+                            wire_alpha,
+                        ),
+                    ),
+                );
+            }
+            let hub = egui::pos2(elbow_x, (from.y + to.y) * 0.5);
+            let hub_radius = 8.0;
+            wire.circle_stroke(
+                hub,
+                hub_radius + 2.0,
+                egui::Stroke::new(
+                    1.0,
+                    egui::Color32::from_rgba_unmultiplied(
+                        bright.r(), bright.g(), bright.b(), (100.0 * visible) as u8,
+                    ),
+                ),
+            );
+            wire.circle_filled(
+                hub,
+                2.1,
+                egui::Color32::from_rgba_unmultiplied(
+                    bright.r(), bright.g(), bright.b(), wire_alpha,
+                ),
+            );
+            let rotation = time * 2.2 + index as f32 * 0.37;
+            let rotating_tip = hub + egui::vec2(rotation.cos(), rotation.sin()) * hub_radius;
+            wire.line_segment(
+                [hub, rotating_tip],
+                egui::Stroke::new(
+                    1.35,
+                    egui::Color32::from_rgba_unmultiplied(
+                        225, 246, 255, (210.0 * visible) as u8,
+                    ),
+                ),
+            );
+            wire.circle_stroke(
+                from,
+                4.5,
+                egui::Stroke::new(
+                    1.2,
+                    egui::Color32::from_rgba_unmultiplied(
+                        bright.r(), bright.g(), bright.b(), (210.0 * visible) as u8,
+                    ),
+                ),
+            );
+            wire.circle_filled(
+                to,
+                2.8,
+                egui::Color32::from_rgba_unmultiplied(
+                    bright.r(), bright.g(), bright.b(), (220.0 * visible) as u8,
+                ),
+            );
+
+            // A small signal packet travels along the three straight wire runs.
+            let length_a = (elbow_a.x - from.x).abs();
+            let length_b = (elbow_b.y - elbow_a.y).abs();
+            let length_c = (to.x - elbow_b.x).abs();
+            let wire_length = (length_a + length_b + length_c).max(1.0);
+            let travel = (time * 105.0 + index as f32 * 11.0).rem_euclid(wire_length);
+            let packet = if travel < length_a {
+                egui::pos2(from.x + (elbow_a.x - from.x).signum() * travel, from.y)
+            } else if travel < length_a + length_b {
+                egui::pos2(elbow_a.x, elbow_a.y + (elbow_b.y - elbow_a.y).signum() * (travel - length_a))
+            } else {
+                egui::pos2(elbow_b.x + (to.x - elbow_b.x).signum() * (travel - length_a - length_b), to.y)
+            };
+            wire.circle_filled(
+                packet,
+                2.1,
+                egui::Color32::from_rgba_unmultiplied(
+                    232, 249, 255, (235.0 * visible) as u8,
+                ),
+            );
+
             // Neon corner brackets and a moving scan beam make the dossier
             // feel like a small system panel coming online.
             let left = rect.left() + 9.0;
@@ -5366,7 +5507,7 @@ fn paint_environment_dossier(
                 egui::Stroke::new(
                     1.0,
                     egui::Color32::from_rgba_unmultiplied(
-                        bright.r(), bright.g(), bright.b(), (22.0 * visible) as u8,
+                        bright.r(), bright.g(), bright.b(), (58.0 * visible) as u8,
                     ),
                 ),
             );
@@ -5401,7 +5542,7 @@ fn paint_environment_dossier(
             );
 
             let title_pos = egui::pos2(rect.left() + 15.0, rect.top() + 49.0);
-            let title_jitter = if opacity < 0.8 {
+            let title_jitter = if flicker_elapsed < 1.17 {
                 ((time * 91.0 + index as f32).sin() * 1.1).round()
             } else {
                 0.0

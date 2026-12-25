@@ -1,8 +1,8 @@
 use eframe::egui;
 
-/// A scene-to-scene dissolve made from a field of animated ASCII glyphs.
-/// The field builds over the outgoing view, peaks at the hand-off, then
-/// thins out to reveal the incoming environment.
+/// A low-overhead ASCII scene dissolve. Glyphs are batched into one draw call
+/// per row instead of thousands of individual painter calls. The text grid is
+/// intentionally coarse: at 2560x1600 this stays around a few dozen draw calls.
 pub fn paint_glyph_dissolution(
     painter: &egui::Painter,
     screen: egui::Rect,
@@ -12,120 +12,129 @@ pub fn paint_glyph_dissolution(
     time: f32,
 ) {
     let density = phase.clamp(0.0, 1.0);
-    let eased_density = density * density * (3.0 - 2.0 * density);
+    let eased = density * density * (3.0 - 2.0 * density);
+
+    // Fully mask the outgoing/incoming view at the midpoint without drawing
+    // an opaque black shutter over the entire 0.8-second transition.
+    let veil_alpha = (eased * 238.0) as u8;
     painter.rect_filled(
         screen,
         0.0,
-        egui::Color32::from_rgba_unmultiplied(2, 5, 11, (eased_density * 188.0) as u8),
+        egui::Color32::from_rgba_unmultiplied(2, 5, 11, veil_alpha),
     );
 
-    let cell_width = 26.0_f32;
-    let cell_height = 23.0_f32;
+    let cell_width = 40.0_f32;
+    let cell_height = 39.0_f32;
     let columns = (screen.width() / cell_width).ceil().max(1.0) as usize;
     let rows = (screen.height() / cell_height).ceil().max(1.0) as usize;
     let glyphs = [
-        '0', '1', '/', '\\', '<', '>', '{', '}', '[', ']', '=', ';', ':',
-        '+', '*', '#', '%', '~',
+        '0', '1', '/', '\\', '<', '>', '{', '}', '[', ']',
+        '=', ';', ':', '+', '*', '#', '%', '~',
     ];
-    let frame_phase = (time * 8.0) as usize;
+    let frame_phase = (time * 6.0) as usize;
+    let font = egui::FontId::monospace(9.5);
 
     for row in 0..rows {
+        let mut line = String::with_capacity(columns * 7);
+        let mut visible_count = 0usize;
+
         for column in 0..columns {
+            // Stable integer hash: no per-cell trigonometry, allocation or
+            // painter calls. A diagonal bias gives the reveal a clear sweep.
             let mut seed = (column as u32).wrapping_mul(374_761_393)
                 ^ (row as u32).wrapping_mul(668_265_263);
             seed = (seed ^ (seed >> 13)).wrapping_mul(1_274_126_177);
-            let noise = (seed & 0x00ff_ffff) as f32 / 16_777_215.0;
-            let appearance_delay = 0.08 + noise * 0.72;
-            let visibility = ((density - appearance_delay) / 0.25).clamp(0.0, 1.0);
-            if visibility <= 0.012 {
-                continue;
-            }
+            seed ^= seed >> 16;
+            let noise = (seed & 0xffff) as f32 / 65_535.0;
+            let diagonal = (column as f32 / columns as f32) * 0.72
+                + (row as f32 / rows as f32) * 0.28;
+            let threshold = 0.035 + noise * 0.52 + diagonal * 0.18;
+            let active = density >= threshold;
 
-            let flicker = 0.62
-                + (time * 17.0 + noise * 29.0).sin().abs() * 0.38;
-            let alpha = (visibility * flicker * (94.0 + density * 146.0))
-                .clamp(0.0, 255.0) as u8;
-            let glyph_index = ((seed as usize / 7) + frame_phase
-                + (noise * 13.0) as usize) % glyphs.len();
-            let glyph = glyphs[glyph_index];
-            let drift_x = (time * 1.35 + noise * 23.0).cos() * (1.0 + density * 1.5);
-            let drift_y = (time * 2.2 + noise * 19.0).sin() * (1.5 + density * 3.0);
-            let position = egui::pos2(
-                screen.left() + (column as f32 + 0.5) * cell_width + drift_x,
-                screen.top() + (row as f32 + 0.5) * cell_height + drift_y,
-            );
-
-            let color = if seed % 9 == 0 {
-                egui::Color32::from_rgba_unmultiplied(231, 244, 255, alpha)
+            if active {
+                let glyph_index = ((seed as usize / 11) + frame_phase) % glyphs.len();
+                line.push(glyphs[glyph_index]);
+                visible_count += 1;
             } else {
-                egui::Color32::from_rgba_unmultiplied(
-                    accent.r(), accent.g(), accent.b(), alpha,
-                )
-            };
-            painter.text(
-                position,
-                egui::Align2::CENTER_CENTER,
-                glyph.to_string(),
-                egui::FontId::monospace(11.5 + (noise * 1.5)),
-                color,
-            );
+                line.push(' ');
+            }
+            // One glyph every seven monospace cells creates a readable,
+            // evenly spaced field rather than a wall of dense characters.
+            line.push_str("      ");
         }
+
+        if visible_count == 0 {
+            continue;
+        }
+
+        let stagger = if row % 2 == 0 { 0.0 } else { 13.0 };
+        let drift = (time * 13.0 + row as f32 * 5.7).rem_euclid(12.0) - 6.0;
+        let y = screen.top() + (row as f32 + 0.5) * cell_height;
+        let alpha = (125.0 + eased * 118.0).clamp(0.0, 243.0) as u8;
+        let color = if row % 7 == 0 {
+            egui::Color32::from_rgba_unmultiplied(218, 241, 255, alpha)
+        } else {
+            egui::Color32::from_rgba_unmultiplied(
+                accent.r(), accent.g(), accent.b(), alpha,
+            )
+        };
+        painter.text(
+            egui::pos2(screen.left() + stagger + drift, y),
+            egui::Align2::LEFT_CENTER,
+            line,
+            font.clone(),
+            color,
+        );
     }
 
-    // A slim moving scanline and the bright hand-off seam keep the motion
-    // cinematic without returning to the old solid-black shutter.
-    let scan_y = screen.top() + (time * 390.0).rem_euclid(screen.height().max(1.0));
+    // One luminous scan curtain and a few fine data rails provide motion
+    // without adding a second field of per-glyph effects.
+    let scan_x = screen.left() + (time * 285.0).rem_euclid(screen.width().max(1.0));
     painter.line_segment(
-        [egui::pos2(screen.left(), scan_y), egui::pos2(screen.right(), scan_y)],
+        [egui::pos2(scan_x, screen.top()), egui::pos2(scan_x, screen.bottom())],
         egui::Stroke::new(
-            1.0,
+            14.0,
             egui::Color32::from_rgba_unmultiplied(
-                accent.r(), accent.g(), accent.b(), (26.0 * density) as u8,
+                accent.r(), accent.g(), accent.b(), (13.0 * eased) as u8,
+            ),
+        ),
+    );
+    painter.line_segment(
+        [egui::pos2(scan_x, screen.top()), egui::pos2(scan_x, screen.bottom())],
+        egui::Stroke::new(
+            1.1,
+            egui::Color32::from_rgba_unmultiplied(
+                222, 243, 255, (115.0 * eased) as u8,
             ),
         ),
     );
 
     let seam_strength = (1.0 - ((progress - 0.5).abs() / 0.5)).clamp(0.0, 1.0);
     let center_y = screen.center().y;
-    for (thickness, strength) in [
-        (30.0_f32, 0.035_f32),
-        (18.0_f32, 0.08_f32),
-        (8.0_f32, 0.20_f32),
-        (2.2_f32, 0.72_f32),
-    ] {
-        painter.line_segment(
-            [
-                egui::pos2(screen.left(), center_y),
-                egui::pos2(screen.right(), center_y),
-            ],
-            egui::Stroke::new(
-                thickness,
-                egui::Color32::from_rgba_unmultiplied(
-                    accent.r(), accent.g(), accent.b(),
-                    (seam_strength * strength * 255.0) as u8,
-                ),
+    painter.line_segment(
+        [
+            egui::pos2(screen.left(), center_y),
+            egui::pos2(screen.right(), center_y),
+        ],
+        egui::Stroke::new(
+            22.0,
+            egui::Color32::from_rgba_unmultiplied(
+                accent.r(), accent.g(), accent.b(), (32.0 * seam_strength) as u8,
             ),
-        );
-    }
-
-    for index in 0..36 {
-        let seed = index as f32;
-        let x = screen.left()
-            + (seed * 91.0 + progress * screen.width() * 1.55)
-                .rem_euclid(screen.width().max(1.0));
-        let y = center_y
-            + (seed * 2.17 + time * 8.0).sin() * (8.0 + seam_strength * 30.0);
-        let sparkle = (seam_strength
-            * (0.2 + (seed * 1.43 + time * 19.0).sin().abs() * 0.8)
-            * 190.0) as u8;
-        if sparkle > 5 {
-            painter.circle_filled(
-                egui::pos2(x, y),
-                if index % 6 == 0 { 1.45 } else { 0.75 },
-                egui::Color32::from_rgba_unmultiplied(222, 241, 255, sparkle),
-            );
-        }
-    }
+        ),
+    );
+    painter.line_segment(
+        [
+            egui::pos2(screen.left(), center_y),
+            egui::pos2(screen.right(), center_y),
+        ],
+        egui::Stroke::new(
+            1.4,
+            egui::Color32::from_rgba_unmultiplied(
+                229, 246, 255, (220.0 * seam_strength) as u8,
+            ),
+        ),
+    );
 
     if density > 0.72 {
         let label_alpha = ((density - 0.72) / 0.28 * 195.0) as u8;
@@ -134,9 +143,7 @@ pub fn paint_glyph_dissolution(
             egui::Align2::CENTER_CENTER,
             "NEXUS  //  SCENE RECONSTRUCTION",
             egui::FontId::monospace(8.0),
-            egui::Color32::from_rgba_unmultiplied(
-                207, 231, 244, label_alpha,
-            ),
+            egui::Color32::from_rgba_unmultiplied(207, 231, 244, label_alpha),
         );
         let bar = egui::Rect::from_center_size(
             egui::pos2(screen.center().x, screen.bottom() - 15.0),

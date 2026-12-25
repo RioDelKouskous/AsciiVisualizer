@@ -166,3 +166,75 @@ pub fn paint_glyph_dissolution(
         );
     }
 }
+
+
+/// Redacted data rails collapse into a sealed lock aperture when the restricted
+/// archive is opened or closed. This is separate from the standard environment wipe.
+pub fn paint_archive_transfer(
+    painter: &egui::Painter,
+    screen: egui::Rect,
+    progress: f32,
+    phase: f32,
+    time: f32,
+) {
+    let cover = (1.0 - (progress.clamp(0.0, 1.0) - 0.5).abs() * 2.0).clamp(0.0, 1.0);
+    let eased = phase.clamp(0.0, 1.0).powi(2) * (3.0 - 2.0 * phase.clamp(0.0, 1.0));
+    let alpha = (cover * 242.0) as u8;
+    painter.rect_filled(screen, 0.0, egui::Color32::from_rgba_unmultiplied(5, 2, 8, alpha));
+
+    let center = screen.center();
+    let radius = 20.0 + eased * screen.height().min(screen.width()) * 0.34;
+    for ring in 0..5 {
+        let r = radius * (0.58 + ring as f32 * 0.12);
+        painter.circle_stroke(
+            center,
+            r,
+            egui::Stroke::new(
+                if ring == 4 { 1.8 } else { 0.8 },
+                egui::Color32::from_rgba_unmultiplied(241, 53, 73, (cover * (65.0 + ring as f32 * 30.0)) as u8),
+            ),
+        );
+    }
+
+    for index in 0..18 {
+        let lane = index as f32 / 18.0;
+        let y = screen.top() + lane * screen.height();
+        let travel = (time * (82.0 + index as f32 * 1.7) + index as f32 * 47.0)
+            .rem_euclid(screen.width().max(1.0));
+        let x = if index % 2 == 0 { screen.left() + travel } else { screen.right() - travel };
+        let length = 22.0 + (index % 5) as f32 * 19.0;
+        painter.line_segment(
+            [egui::pos2(x, y), egui::pos2((x + length).min(screen.right()), y)],
+            egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(255, 70, 87, (cover * 165.0) as u8)),
+        );
+    }
+
+    let lock_size = 34.0 + eased * 22.0;
+    let lock_color = egui::Color32::from_rgba_unmultiplied(255, 93, 104, (cover * 235.0) as u8);
+    painter.circle_stroke(
+        center + egui::vec2(0.0, -lock_size * 0.16),
+        lock_size * 0.27,
+        egui::Stroke::new(2.0, lock_color),
+    );
+    let body = egui::Rect::from_center_size(
+        center + egui::vec2(0.0, lock_size * 0.20),
+        egui::vec2(lock_size * 0.68, lock_size * 0.54),
+    );
+    painter.rect_filled(body, 3.0, egui::Color32::from_rgba_unmultiplied(28, 8, 16, (cover * 225.0) as u8));
+    painter.rect_stroke(body, 3.0, egui::Stroke::new(1.6, lock_color), egui::StrokeKind::Inside);
+    painter.circle_filled(center + egui::vec2(0.0, lock_size * 0.16), 2.0, lock_color);
+    painter.text(
+        egui::pos2(center.x, screen.bottom() - 42.0),
+        egui::Align2::CENTER_CENTER,
+        "NEXUS  //  RESTRICTED ARCHIVE",
+        egui::FontId::monospace(8.0),
+        egui::Color32::from_rgba_unmultiplied(255, 126, 135, (cover * 225.0) as u8),
+    );
+    painter.text(
+        egui::pos2(center.x, screen.bottom() - 27.0),
+        egui::Align2::CENTER_CENTER,
+        "AUTHENTICATING DATA SIGNATURE",
+        egui::FontId::monospace(6.5),
+        egui::Color32::from_rgba_unmultiplied(164, 83, 96, (cover * 190.0) as u8),
+    );
+}

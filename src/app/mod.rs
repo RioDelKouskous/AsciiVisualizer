@@ -9,6 +9,7 @@ pub mod menu;
 pub mod nexus_os;
 pub mod player;
 pub mod tag;
+pub mod system_panels;
 pub mod transitions;
 
 use crate::animations::AnimationKind;
@@ -91,6 +92,7 @@ pub struct Visualizer {
     transition: f32,
     transition_active: bool,
     glyph_transition: bool,
+    archive_transition: bool,
 
     audio: Option<crate::audio::AudioEngine>,
 
@@ -187,6 +189,7 @@ impl Visualizer {
             transition: 0.0,
             transition_active: false,
             glyph_transition: false,
+            archive_transition: false,
 
             audio: match crate::audio::AudioEngine::new() {
                 Ok(audio) => Some(audio),
@@ -263,6 +266,7 @@ impl Visualizer {
     }
 
     fn start_transition(&mut self, destination: Screen) {
+        self.archive_transition = destination == Screen::HackArchive || self.screen == Screen::HackArchive;
         self.glyph_transition = destination == Screen::Player || self.screen == Screen::Player;
         self.pending_screen = Some(destination);
         self.transition = 0.0;
@@ -773,6 +777,7 @@ impl eframe::App for Visualizer {
                 self.transition_active = false;
                 self.transition = 0.0;
                 self.glyph_transition = false;
+                self.archive_transition = false;
             }
             ctx.request_repaint();
         }
@@ -820,6 +825,12 @@ impl eframe::App for Visualizer {
                             self.matrix_hack_unlocked,
                             self.matrix_hack_unlocked && !self.matrix_hack_seen,
                             false,
+                            self.nexus_os_unlocked,
+                            self.origin_knowledge_record_unlocked as usize
+                                + self.cityfall_record_unlocked as usize
+                                + self.hollow_record_unlocked as usize
+                                + self.interruption_record_unlocked as usize
+                                + self.singularity_record_unlocked as usize,
                         ) {
                             match action {
                                 menu::MenuAction::Launch(kind) => self.launch(kind),
@@ -982,6 +993,12 @@ impl eframe::App for Visualizer {
                                 self.matrix_hack_unlocked,
                                 self.matrix_hack_unlocked && !self.matrix_hack_seen,
                                 true,
+                                self.nexus_os_unlocked,
+                                self.origin_knowledge_record_unlocked as usize
+                                    + self.cityfall_record_unlocked as usize
+                                    + self.hollow_record_unlocked as usize
+                                    + self.interruption_record_unlocked as usize
+                                    + self.singularity_record_unlocked as usize,
                             )
                         });
                         match self.end_sequence.show(
@@ -1254,7 +1271,16 @@ impl eframe::App for Visualizer {
                 }
             };
 
-            if self.glyph_transition {
+            if self.archive_transition {
+                let transition_time = ctx.input(|input| input.time) as f32;
+                transitions::paint_archive_transfer(
+                    &painter,
+                    screen,
+                    progress,
+                    phase,
+                    transition_time,
+                );
+            } else if self.glyph_transition {
                 let transition_time = ctx.input(|input| input.time) as f32;
                 transitions::paint_glyph_dissolution(
                     &painter,

@@ -161,6 +161,7 @@ impl Rooftops {
 
         self.draw_antenna(&mut c, t);
         self.draw_rooftop_props(&mut c, t);
+        self.draw_arena_details(&mut c, t);
         self.draw_birds(&mut c, t);
 
         self.glows.clear();
@@ -674,6 +675,30 @@ impl Rooftops {
         c.line_n(0.600, 0.681, 0.650, 0.657, '-', [177, 194, 192]);
         c.line_n(0.615, 0.675, 0.615, 0.705, '|', [177, 194, 192]);
         c.line_n(0.637, 0.664, 0.637, 0.694, '|', [177, 194, 192]);
+    }
+
+    fn draw_arena_details(&self, c: &mut Canvas, t: f32) {
+        // Small, bright arena props: playful pickup-like accents, not a
+        // realistic-city makeover. The existing parkour roofs stay untouched.
+        c.rect_n(0.286, 0.705, 0.052, 0.026, '▒', [54, 118, 171]);
+        c.line_n(0.286, 0.705, 0.338, 0.705, '-', [154, 218, 244]);
+        c.text_n(0.293, 0.696, "HOP", [225, 240, 249]);
+
+        c.rect_n(0.692, 0.674, 0.045, 0.031, '▓', [174, 76, 69]);
+        c.line_n(0.692, 0.674, 0.737, 0.674, '-', [255, 157, 117]);
+        c.line_n(0.714, 0.674, 0.714, 0.705, '|', [235, 119, 94]);
+
+        let pulse = (t * 2.7).sin() * 0.5 + 0.5;
+        let glyph = if pulse > 0.72 { '*' } else if pulse > 0.35 { '◆' } else { '◇' };
+        let color = if pulse > 0.72 { [255, 242, 170] } else { [255, 190, 94] };
+        c.put_n(0.435, 0.352 + (t * 2.0).sin() * 0.004, glyph, color);
+        c.put_n(0.765, 0.682, if pulse > 0.5 { '!' } else { ':' }, [255, 205, 111]);
+
+        for stripe in 0..5 {
+            let x = 0.612 + stripe as f32 * 0.010;
+            c.line_n(x, 0.712, x + 0.006, 0.704, '/', [227, 181, 91]);
+        }
+        c.text_n(0.615, 0.690, "ROOF", [224, 231, 220]);
     }
 
     fn draw_birds(&self, c: &mut Canvas, t: f32) {

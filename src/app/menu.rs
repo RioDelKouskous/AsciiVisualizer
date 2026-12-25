@@ -3,6 +3,7 @@ use crate::audio::AudioEngine;
 use crate::engine::{Animation, Frame};
 use eframe::egui;
 use super::tag::{self, Tag};
+use super::system_panels;
 
 const BG: egui::Color32 = egui::Color32::from_rgb(5, 8, 14);
 const PANEL: egui::Color32 = egui::Color32::from_rgb(10, 15, 24);
@@ -126,12 +127,57 @@ pub fn show(
     matrix_hack_unlocked: bool,
     matrix_hack_unseen: bool,
     interaction_locked: bool,
+    nexus_os_unlocked: bool,
+    archive_records_unlocked: usize,
 ) -> Option<MenuAction> {
+    let audio_available = audio.is_some();
     let ctx = ui.ctx().clone();
     let time = ctx.input(|i| i.time) as f32;
     if !*live_preview_enabled {
         live_preview.clear();
     }
+
+    let environment_kinds = {
+        let mut kinds = vec![
+            AnimationKind::Matrix,
+            AnimationKind::Fire,
+            AnimationKind::Waves,
+            AnimationKind::Plasma,
+            AnimationKind::Christmas,
+            AnimationKind::Aurora,
+            AnimationKind::Nebula,
+            AnimationKind::Starfall,
+            AnimationKind::Hollow,
+            AnimationKind::Singularity,
+            AnimationKind::Solstice,
+            AnimationKind::Abyss,
+            AnimationKind::Metropolis,
+            AnimationKind::Cloudspire,
+            AnimationKind::Pressure,
+            AnimationKind::Paleoreef,
+            AnimationKind::Tempest,
+            AnimationKind::Reach,
+            AnimationKind::Bloom,
+            AnimationKind::Yokai,
+            AnimationKind::Rooftops,
+            AnimationKind::Amethyst,
+            AnimationKind::TrainStation,
+            AnimationKind::Balatro,
+            AnimationKind::Eclipse,
+            AnimationKind::Cityfall,
+            AnimationKind::Fallout,
+            AnimationKind::DeadChannel,
+            AnimationKind::Flood,
+            AnimationKind::Rainline,
+            AnimationKind::SunkenCathedral,
+            AnimationKind::Emberfall,
+            AnimationKind::TheLongHour,
+        ];
+        if super::game_2048::origin_is_unlocked() {
+            kinds.push(AnimationKind::Origin);
+        }
+        kinds
+    };
 
     let mut current_page = ctx.data(|data| {
         data.get_temp::<usize>(egui::Id::new("nexus_library_page"))
@@ -189,11 +235,27 @@ pub fn show(
             environment_plus_transition_active = true;
         }
     }
-    let interaction_locked = interaction_locked || environment_plus_transition_active;
     let mut vault_open = ctx.data(|data| {
         data.get_temp::<bool>(egui::Id::new("nexus_vault_open"))
             .unwrap_or(false)
     });
+    let mut vault_transition = ctx.data(|data| {
+        data.get_temp::<Option<(f64, bool)>>(egui::Id::new("nexus_vault_transition"))
+            .unwrap_or(None)
+    });
+    let mut vault_transition_active = false;
+    if let Some((started_at, target_open)) = vault_transition {
+        let elapsed = (time as f64 - started_at).max(0.0) as f32;
+        if elapsed >= 0.35 && vault_open != target_open {
+            vault_open = target_open;
+        }
+        if elapsed >= 0.70 {
+            vault_transition = None;
+        } else {
+            vault_transition_active = true;
+        }
+    }
+    let interaction_locked = interaction_locked || environment_plus_transition_active || vault_transition_active;
     let mut end_prompt_open = ctx.data(|data| {
         data.get_temp::<bool>(egui::Id::new("nexus_end_prompt_open"))
             .unwrap_or(false)
@@ -249,13 +311,20 @@ pub fn show(
     // Keeping it here avoids changing the app's primary screen routing.
     if vault_open {
         let back_requested = show_vault_page(&ctx, screen, time);
-        if !interaction_locked && (back_requested || ctx.input(|input| input.key_pressed(egui::Key::Escape))) {
-            vault_open = false;
+        let escape_requested = ctx.input(|input| input.key_pressed(egui::Key::Escape));
+        if !interaction_locked && (back_requested || escape_requested) && vault_transition.is_none() {
+            vault_transition = Some((time as f64, false));
+            vault_transition_active = true;
         }
         ctx.data_mut(|data| {
             data.insert_temp(egui::Id::new("nexus_vault_open"), vault_open);
+            data.insert_temp(egui::Id::new("nexus_vault_transition"), vault_transition);
             data.insert_temp(egui::Id::new("nexus_system_settings_open"), false);
         });
+        if let Some((started_at, target_open)) = vault_transition {
+            let elapsed = (time as f64 - started_at).max(0.0) as f32;
+            paint_vault_transition(&ctx, screen, elapsed, target_open);
+        }
         ctx.request_repaint();
         return None;
     }
@@ -289,44 +358,7 @@ pub fn show(
                 return;
             }
 
-            let mut kinds = vec![
-                AnimationKind::Matrix,
-                AnimationKind::Fire,
-                AnimationKind::Waves,
-                AnimationKind::Plasma,
-                AnimationKind::Christmas,
-                AnimationKind::Aurora,
-                AnimationKind::Nebula,
-                AnimationKind::Starfall,
-                AnimationKind::Hollow,
-                AnimationKind::Singularity,
-                AnimationKind::Solstice,
-                AnimationKind::Abyss,
-                AnimationKind::Metropolis,
-                AnimationKind::Cloudspire,
-                AnimationKind::Pressure,
-                AnimationKind::Paleoreef,
-                AnimationKind::Tempest,
-                AnimationKind::Reach,
-                AnimationKind::Bloom,
-                AnimationKind::Yokai,
-                AnimationKind::Rooftops,
-                AnimationKind::Amethyst,
-                AnimationKind::TrainStation,
-                AnimationKind::Balatro,
-                AnimationKind::Eclipse,
-                AnimationKind::Cityfall,
-                AnimationKind::Fallout,
-                AnimationKind::DeadChannel,
-                AnimationKind::Flood,
-                AnimationKind::Rainline,
-                AnimationKind::SunkenCathedral,
-                AnimationKind::Emberfall,
-                AnimationKind::TheLongHour,
-            ];
-            if super::game_2048::origin_is_unlocked() {
-                kinds.push(AnimationKind::Origin);
-            }
+            let kinds = environment_kinds.clone();
 
             let query = search_query.trim().to_ascii_lowercase();
             let filtered_kinds: Vec<AnimationKind> = kinds
@@ -1119,8 +1151,9 @@ pub fn show(
                             let _vault_tooltip = vault_response
                                 .clone()
                                 .on_hover_text("Vault of secrets");
-                            if vault_response.clicked() {
-                                vault_open = true;
+                            if vault_response.clicked() && vault_transition.is_none() {
+                                vault_transition = Some((time as f64, true));
+                                vault_transition_active = true;
                                 settings_open = false;
                             }
 
@@ -1685,6 +1718,21 @@ pub fn show(
         }
     }
 
+    if let Some(kind) = system_panels::show_library_hud(
+        &ctx,
+        screen,
+        time,
+        &environment_kinds,
+        *live_preview_enabled,
+        *carmine_eye_gpu_enabled,
+        audio_available,
+        matrix_hack_unlocked,
+        archive_records_unlocked,
+        nexus_os_unlocked,
+    ) {
+        selected = Some(MenuAction::Launch(kind));
+    }
+
     // A horizontal swipe can finish on top of a card; don't also launch it.
     if swipe_direction.is_some() {
         selected = None;
@@ -1702,6 +1750,7 @@ pub fn show(
         data.insert_temp(egui::Id::new("nexus_library_filter_open"), filter_open);
         data.insert_temp(egui::Id::new("nexus_library_filter_search"), filter_search);
         data.insert_temp(egui::Id::new("nexus_vault_open"), vault_open);
+        data.insert_temp(egui::Id::new("nexus_vault_transition"), vault_transition);
         data.insert_temp(egui::Id::new("nexus_end_prompt_open"), end_prompt_open);
         data.insert_temp(egui::Id::new("nexus_end_prompt_closing_at"), end_prompt_closing_at);
         data.insert_temp(egui::Id::new("nexus_end_prompt_confirmed_at"), end_prompt_confirmed_at);
@@ -1710,6 +1759,11 @@ pub fn show(
     if let Some((started_at, to_deluxe)) = environment_plus_transition {
         let elapsed = (time as f64 - started_at).max(0.0) as f32;
         paint_environment_plus_transition(&ctx, screen, elapsed, to_deluxe);
+    }
+
+    if let Some((started_at, target_open)) = vault_transition {
+        let elapsed = (time as f64 - started_at).max(0.0) as f32;
+        paint_vault_transition(&ctx, screen, elapsed, target_open);
     }
 
     show_matrix_access_denied_popup(&ctx, screen, time);
@@ -2271,6 +2325,72 @@ fn show_vault_page(ctx: &egui::Context, screen: egui::Rect, _time: f32) -> bool 
     }
 
     back_requested
+}
+
+
+fn paint_vault_transition(ctx: &egui::Context, screen: egui::Rect, elapsed: f32, entering: bool) {
+    const DURATION: f32 = 0.70;
+    let progress = (elapsed / DURATION).clamp(0.0, 1.0);
+    if progress >= 1.0 { return; }
+    ctx.request_repaint();
+
+    let cover = if progress < 0.5 { progress * 2.0 } else { (1.0 - progress) * 2.0 };
+    let eased = cover * cover * (3.0 - 2.0 * cover);
+    let alpha = (eased * 238.0) as u8;
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new("nexus_vault_iris_transition"),
+    ));
+    painter.rect_filled(
+        screen,
+        0.0,
+        egui::Color32::from_rgba_unmultiplied(3, 5, 10, alpha),
+    );
+
+    let center = screen.center();
+    let max_radius = screen.width().max(screen.height()) * 0.61;
+    let radius = max_radius * (1.0 - eased) + 15.0;
+    let direction = if entering { 1.0 } else { -1.0 };
+    for ring in 0..4 {
+        let ring_radius = radius * (0.62 + ring as f32 * 0.13);
+        let ring_alpha = (eased * (82.0 + ring as f32 * 27.0)).clamp(0.0, 220.0) as u8;
+        painter.circle_stroke(
+            center,
+            ring_radius,
+            egui::Stroke::new(
+                0.9 + ring as f32 * 0.25,
+                egui::Color32::from_rgba_unmultiplied(211, 176, 113, ring_alpha),
+            ),
+        );
+    }
+    for index in 0..36 {
+        let angle = index as f32 * std::f32::consts::TAU / 36.0 + progress * direction * 1.25;
+        let inner = radius * 0.78;
+        let outer = inner + 8.0 + (index % 4) as f32 * 3.0;
+        let point_a = center + egui::vec2(angle.cos() * inner, angle.sin() * inner);
+        let point_b = center + egui::vec2(angle.cos() * outer, angle.sin() * outer);
+        painter.line_segment(
+            [point_a, point_b],
+            egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(222, 193, 139, (eased * 175.0) as u8)),
+        );
+    }
+    painter.circle_filled(
+        center,
+        20.0 + (1.0 - eased) * 27.0,
+        egui::Color32::from_rgba_unmultiplied(178, 135, 76, (eased * 55.0) as u8),
+    );
+    painter.circle_stroke(
+        center,
+        20.0 + (1.0 - eased) * 27.0,
+        egui::Stroke::new(1.4, egui::Color32::from_rgba_unmultiplied(244, 216, 159, (eased * 230.0) as u8)),
+    );
+    painter.text(
+        egui::pos2(center.x, screen.bottom() - 46.0),
+        egui::Align2::CENTER_CENTER,
+        "N X  /  SECURE TRANSFER",
+        egui::FontId::monospace(8.0),
+        egui::Color32::from_rgba_unmultiplied(225, 203, 158, (eased * 220.0) as u8),
+    );
 }
 
 fn egui_lerp_u8(start: u8, end: u8, t: f32) -> u8 {

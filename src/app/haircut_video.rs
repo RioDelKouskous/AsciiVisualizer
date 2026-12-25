@@ -13,7 +13,7 @@ use trend_video::{DecodeLimits, VideoDecoder};
 
 const VIDEO_PATH: &str =
     r"D:\AiFolder\AsciiVisualizer\assets\pictures\PowerOfAHaircut.mp4";
-const PLAYBACK_RATE: f64 = 1.3;
+const PLAYBACK_RATE: f64 = 1.45;
 const AMBIENT_MAX_EDGE: usize = 96;
 
 struct DecodedFrame {

@@ -15,7 +15,6 @@ const PALE: [u8; 3] = [218, 218, 218];
 pub struct WhiteSpace {
     width: usize,
     height: usize,
-    time: f32,
     boil_timer: f32,
     drawing: u32,
     cell_aspect: f32,
@@ -30,7 +29,6 @@ impl WhiteSpace {
         Self {
             width: width.max(1),
             height: height.max(1),
-            time: 0.0,
             boil_timer: 0.0,
             drawing: 0,
             cell_aspect: 0.56,
@@ -1029,7 +1027,6 @@ impl Animation for WhiteSpace {
 
     fn update(&mut self, delta: f32) -> Frame {
         let dt = delta.clamp(0.0, 0.05);
-        self.time += dt;
         self.boil_timer += dt;
         while self.boil_timer >= 0.5 {
             self.boil_timer -= 0.5;

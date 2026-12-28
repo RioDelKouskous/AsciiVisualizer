@@ -13,6 +13,8 @@ pub struct WhiteSpace {
     width: usize,
     height: usize,
     time: f32,
+    sketch_timer: f32,
+    sketch_frame: u32,
     cell_aspect: f32,
     cursor: Option<[f32; 2]>,
     lamp_on: bool,
@@ -26,6 +28,8 @@ impl WhiteSpace {
             width: width.max(1),
             height: height.max(1),
             time: 0.0,
+            sketch_timer: 0.0,
+            sketch_frame: 0,
             cell_aspect: 0.5,
             cursor: None,
             lamp_on: true,
@@ -166,14 +170,22 @@ impl WhiteSpace {
                 let distance = nx * nx + ny * ny;
                 if filled && distance <= 1.0 {
                     let hash = Self::hash(x / 2, y / 2);
-                    let glyph = if distance > 0.78 {
-                        if hash % 3 == 0 { '#' } else { '%' }
-                    } else if hash % 11 == 0 {
-                        '@'
-                    } else {
-                        '█'
+                    // Build dark forms from overlapping graphite marks instead
+                    // of a single solid block character. The varied density is
+                    // closer to pencil fill and keeps the silhouette imperfect.
+                    let glyph = match hash % 9 {
+                        0 | 1 => '#',
+                        2 | 3 => '%',
+                        4 => '@',
+                        5 | 6 => 'x',
+                        7 => '/',
+                        _ => '\\',
                     };
-                    let shade = if distance > 0.78 { color } else { DARK_INK };
+                    let shade = if distance > 0.76 || hash % 7 == 0 {
+                        color
+                    } else {
+                        DARK_INK
+                    };
                     Self::put(frame, x, y, glyph, shade);
                 } else if !filled && (0.82..=1.08).contains(&distance) {
                     let glyph = if (x + y) % 4 == 0 { '_' } else if (x - y) % 3 == 0 { '/' } else { '-' };
@@ -730,6 +742,96 @@ impl WhiteSpace {
         }
     }
 
+
+    fn compact_and_boil(&self, source: &Frame) -> Frame {
+        // Keep the stage deliberately narrower than the monitor. The wide
+        // white margins are part of the empty-space composition, not unused UI.
+        const WIDTH_SCALE: f32 = 0.84;
+        let center = (self.width.saturating_sub(1) as f32) * 0.5;
+        let mut frame = vec![vec![None; self.width]; self.height];
+
+        for (y, row) in source.iter().enumerate() {
+            for (x, cell) in row.iter().enumerate() {
+                let Some(mut cell) = *cell else { continue; };
+                let source_x = x as f32;
+                let target_x = (center + (source_x - center) * WIDTH_SCALE)
+                    .round()
+                    .clamp(0.0, self.width.saturating_sub(1) as f32) as usize;
+
+                let hash = Self::hash(
+                    x as i32 + (self.sketch_frame as i32).wrapping_mul(97),
+                    y as i32 - (self.sketch_frame as i32).wrapping_mul(53),
+                );
+                let sketch_mark = matches!(
+                    cell.character,
+                    '/' | '\\\\' | '_' | '-' | '|' | '!' | ':' | '.' | '\\''
+                        | '#' | '%' | '@' | '~' | '+' | 'x' | '='
+                );
+
+                if sketch_mark {
+                    // Every half second, the same drawing is re-inked with
+                    // slightly different pressure and imperfect line placement.
+                    if hash % 13 == 0 {
+                        cell.character = match cell.character {
+                            '/' => if hash & 1 == 0 { '\\\\' } else { '/' },
+                            '\\\\' => if hash & 1 == 0 { '/' } else { '\\\\' },
+                            '_' | '-' => if hash & 1 == 0 { '_' } else { '-' },
+                            '|' | '!' => if hash & 1 == 0 { '|' } else { '!' },
+                            ':' | '.' => if hash & 1 == 0 { ':' } else { '.' },
+                            '#' | '%' | '@' | 'x' => ['#', '%', '@', 'x'][(hash as usize >> 5) & 3],
+                            '~' => if hash & 1 == 0 { '~' } else { '-' },
+                            other => other,
+                        };
+                    }
+
+                    let tone = if hash % 4 == 0 { 14_i16 } else { -9_i16 };
+                    cell.color = [
+                        (cell.color[0] as i16 + tone).clamp(0, 255) as u8,
+                        (cell.color[1] as i16 + tone).clamp(0, 255) as u8,
+                        (cell.color[2] as i16 + tone).clamp(0, 255) as u8,
+                    ];
+                }
+
+                frame[y][target_x] = Some(cell);
+
+                // A few adjacent dry-pencil echoes make the contour "boil"
+                // without shaking the actual objects or introducing camera jitter.
+                if sketch_mark && hash % 5 == 0 {
+                    let dx = match (hash >> 3) % 3 {
+                        0 => -1_i32,
+                        1 => 0,
+                        _ => 1,
+                    };
+                    let dy = match (hash >> 7) % 3 {
+                        0 => -1_i32,
+                        1 => 0,
+                        _ => 1,
+                    };
+                    let echo_x = target_x as i32 + dx;
+                    let echo_y = y as i32 + dy;
+                    if echo_x >= 0
+                        && echo_y >= 0
+                        && (echo_x as usize) < self.width
+                        && (echo_y as usize) < self.height
+                    {
+                        let slot = &mut frame[echo_y as usize][echo_x as usize];
+                        if slot.is_none() {
+                            let mut echo = cell;
+                            echo.color = [
+                                echo.color[0].saturating_add(16),
+                                echo.color[1].saturating_add(16),
+                                echo.color[2].saturating_add(16),
+                            ];
+                            *slot = Some(echo);
+                        }
+                    }
+                }
+            }
+        }
+
+        frame
+    }
+
     fn toggle_at(&mut self, x: f32, y: f32) {
         let w = self.width as f32;
         let h = self.height as f32;
@@ -760,13 +862,20 @@ impl Animation for WhiteSpace {
     }
 
     fn update(&mut self, delta: f32) -> Frame {
-        self.time += delta.clamp(0.0, 0.05);
+        let dt = delta.clamp(0.0, 0.05);
+        self.time += dt;
+        self.sketch_timer += dt;
+        while self.sketch_timer >= 0.5 {
+            self.sketch_timer -= 0.5;
+            self.sketch_frame = self.sketch_frame.wrapping_add(1);
+        }
+
         let mut frame = vec![vec![None; self.width]; self.height];
         if self.width < 8 || self.height < 8 {
             return frame;
         }
         self.draw_scene(&mut frame);
-        frame
+        self.compact_and_boil(&frame)
     }
 
     fn cell_size_scale(&self) -> f32 {
@@ -778,9 +887,13 @@ impl Animation for WhiteSpace {
     }
 
     fn handle_interaction(&mut self, input: Interaction) {
-        self.cursor = input.cursor;
+        const WIDTH_SCALE: f32 = 0.84;
+        let center = (self.width.saturating_sub(1) as f32) * 0.5;
+        self.cursor = input.cursor.map(|[x, y]| {
+            [center + (x - center) / WIDTH_SCALE, y]
+        });
         if input.primary_pressed {
-            if let Some([x, y]) = input.cursor {
+            if let Some([x, y]) = self.cursor {
                 self.toggle_at(x, y);
             }
         }

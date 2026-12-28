@@ -5128,7 +5128,14 @@ fn paint_white_space_preview(painter: &egui::Painter, rect: egui::Rect, time: f3
 
     // Small black cat on the floor.
     let cat = egui::pos2(rect.left() + w * 0.48, rect.top() + h * 0.80);
-    clipped.ellipse_filled(cat + egui::vec2(w * 0.045, 0.0), egui::vec2(w * 0.095, h * 0.065), egui::Color32::from_rgb(20, 20, 21));
+    clipped.rect_filled(
+        egui::Rect::from_center_size(
+            cat + egui::vec2(w * 0.045, 0.0),
+            egui::vec2(w * 0.19, h * 0.13),
+        ),
+        h * 0.065,
+        egui::Color32::from_rgb(20, 20, 21),
+    );
     clipped.circle_filled(cat, h * 0.075, egui::Color32::from_rgb(20, 20, 21));
     clipped.add(egui::Shape::convex_polygon(
         vec![
@@ -5152,7 +5159,7 @@ fn paint_white_space_preview(painter: &egui::Painter, rect: egui::Rect, time: f3
     clipped.text(
         laptop.center(),
         egui::Align2::CENTER_CENTER,
-        " /\_/\\\\\n( o.o )\n > ^ <",
+        " NEXUS\n ( o.o )\n  > ^ <",
         egui::FontId::monospace(5.0),
         egui::Color32::from_rgb(248, 248, 248),
     );

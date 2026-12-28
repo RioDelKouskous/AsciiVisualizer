@@ -225,7 +225,8 @@ impl WhiteSpace {
         let sway = (self.time * 0.12).sin() * 0.7;
 
         // A broad, nearly solid scribble canopy hangs into the white void.
-        Self::ellipse(frame, w * 0.055, h * 0.065, w * 0.20, h * 0.21, true, INK);
+        let aspect_adjust = (0.5 / self.cell_aspect).clamp(0.82, 1.18);
+        Self::ellipse(frame, w * 0.055, h * 0.065, w * 0.20 * aspect_adjust, h * 0.21, true, INK);
         Self::ellipse(frame, w * 0.225, h * 0.095, w * 0.145, h * 0.145, true, INK);
         Self::ellipse(frame, w * 0.015, h * 0.27, w * 0.105, h * 0.145, true, INK);
 
@@ -309,7 +310,8 @@ impl WhiteSpace {
             }
 
             // Barely-there graphite dust suggests a cone of light on white paper.
-            for y in (bulb_y as i32 + 8)..(h * 0.69) as i32 {
+            let ray_end = (h * 0.69) as i32;
+            for y in (bulb_y as i32 + 8)..ray_end {
                 let t = ((y as f32 - bulb_y) / (h * 0.69 - bulb_y).max(1.0)).clamp(0.0, 1.0);
                 let half_width = 3.0 + t * w * 0.13;
                 let center = bulb_x + (self.time * 0.12).sin() * t * 1.4;
@@ -602,7 +604,7 @@ impl WhiteSpace {
         Self::ellipse(frame, toy_x, toy_y - h * 0.035, w * 0.027, h * 0.028, false, MID_INK);
         Self::line(frame, toy_x - w * 0.022, toy_y + 2.0, toy_x - w * 0.055, toy_y + 5.0, '\\', INK);
         Self::line(frame, toy_x + w * 0.022, toy_y + 2.0, toy_x + w * 0.055, toy_y + 5.0, '/', INK);
-        Self::put(frame, toy_x as i32, toy_y - h * 0.035 as i32, '•', INK);
+        Self::put(frame, toy_x as i32, (toy_y - h * 0.035) as i32, '•', INK);
 
         let flower_x = w * 0.715;
         let flower_y = h * 0.875;

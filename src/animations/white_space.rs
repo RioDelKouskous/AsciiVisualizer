@@ -76,25 +76,55 @@ impl WhiteSpace {
         ]
     }
 
-    fn line_glyph(dx: f32, dy: f32, seed: u32) -> char {
-        let ax = dx.abs();
-        let ay = dy.abs();
-        if ay < ax * 0.24 {
-            if seed % 4 == 0 { '-' } else { '_' }
-        } else if ax < ay * 0.24 {
-            if seed % 5 == 0 { '!' } else { '|' }
-        } else if dx * dy >= 0.0 {
-            if seed % 4 == 0 { '/' } else { '\\' }
-        } else if seed % 4 == 0 {
-            '\\'
+    fn ink_core(color: [u8; 3]) -> [u8; 3] {
+        [color[0].min(92), color[1].min(92), color[2].min(92)]
+    }
+
+    fn ink_edge(color: [u8; 3]) -> [u8; 3] {
+        [color[0].min(142), color[1].min(142), color[2].min(142)]
+    }
+
+    /// The main pencil mark is deliberately wider than one character cell.
+    /// A solid core plus two graphite shoulders makes contours read as joined
+    /// drawing strokes, while a few broken outer marks retain a hand-inked edge.
+    fn brush_stamp(
+        frame: &mut Frame,
+        x: i32,
+        y: i32,
+        normal: (f32, f32),
+        core: [u8; 3],
+        edge: [u8; 3],
+        seed: u32,
+        loose: bool,
+    ) {
+        Self::put(frame, x, y, if loose { '▓' } else { '█' }, if loose { edge } else { core });
+
+        let nx = if normal.0.abs() > 0.30 { normal.0.signum() as i32 } else { 0 };
+        let ny = if normal.1.abs() > 0.30 { normal.1.signum() as i32 } else { 0 };
+        if nx == 0 && ny == 0 {
+            return;
+        }
+
+        if loose {
+            let side = if seed & 1 == 0 { 1 } else { -1 };
+            Self::put(
+                frame,
+                x + nx * side,
+                y + ny * side,
+                '▒',
+                Self::lighten(edge, 18),
+            );
         } else {
-            '/'
+            // Fill both sides of the centreline. Adjacent samples overlap, so
+            // corners and joins become continuous strokes instead of dotted lines.
+            Self::put(frame, x + nx, y + ny, '▓', edge);
+            Self::put(frame, x - nx, y - ny, '▓', edge);
         }
     }
 
-    /// Draws a line as two imperfect pencil passes. The noise is spatially
-    /// coherent (it changes every few cells), so the stroke bends like a hand
-    /// rather than turning into disconnected random pixels.
+    /// A thick, connected pencil stroke with two deliberately imperfect passes.
+    /// The first pass establishes a dark three-cell-wide contour. The second
+    /// adds a slightly displaced graphite echo so it still feels hand-drawn.
     fn stroke_segment(
         &self,
         frame: &mut Frame,
@@ -107,43 +137,59 @@ impl WhiteSpace {
         let dx = b.0 - a.0;
         let dy = b.1 - a.1;
         let length = dx.abs().max(dy.abs()).max(1.0);
-        let steps = (length * 1.35).ceil().max(1.0) as usize;
+        let steps = (length * 1.55).ceil().max(1.0) as usize;
         let normal_length = (dx * dx + dy * dy).sqrt().max(1.0);
-        let nx = -dy / normal_length;
-        let ny = dx / normal_length;
+        let normal = (-dy / normal_length, dx / normal_length);
+        let core = Self::ink_core(color);
+        let edge = Self::ink_edge(color);
 
-        for pass in 0..2_u32 {
-            for step in 0..=steps {
-                let t = step as f32 / steps as f32;
-                let noise_index = (step as u32 / 3).wrapping_add(pass * 41);
-                let random = Self::noise(
-                    seed.wrapping_add(self.drawing.wrapping_mul(7919)),
-                    noise_index,
+        for step in 0..=steps {
+            let t = step as f32 / steps as f32;
+            let base_x = a.0 + dx * t;
+            let base_y = a.1 + dy * t;
+            let noise_index = (step as u32 / 3).wrapping_add(seed.rotate_left(5));
+            let random = Self::noise(
+                seed.wrapping_add(self.drawing.wrapping_mul(7919)),
+                noise_index,
+            );
+            let wave = (t * std::f32::consts::TAU * 1.35
+                + (seed % 97) as f32 * 0.071)
+                .sin()
+                * 0.22;
+
+            // Main line: keep the jitter small enough that neighbouring brush
+            // stamps overlap and the silhouette never breaks apart.
+            let main_offset = random * roughness * 0.34 + wave;
+            let main_x = (base_x + normal.0 * main_offset).round() as i32;
+            let main_y = (base_y + normal.1 * main_offset).round() as i32;
+            let glyph_seed = Self::hash(step as i32, main_y, seed);
+            Self::brush_stamp(
+                frame,
+                main_x,
+                main_y,
+                normal,
+                core,
+                edge,
+                glyph_seed,
+                false,
+            );
+
+            // Loose second pass: a nearby, lighter graphite trace that varies
+            // across held drawings, never a disconnected substitute for the core.
+            let echo_offset = random * roughness * 0.72 + wave + 0.62;
+            let echo_x = (base_x + normal.0 * echo_offset).round() as i32;
+            let echo_y = (base_y + normal.1 * echo_offset).round() as i32;
+            if glyph_seed % 5 != 0 {
+                Self::brush_stamp(
+                    frame,
+                    echo_x,
+                    echo_y,
+                    normal,
+                    edge,
+                    Self::lighten(edge, 10),
+                    glyph_seed.rotate_left(9),
+                    true,
                 );
-                let wave = (t * std::f32::consts::TAU * 1.35
-                    + (seed % 97) as f32 * 0.071)
-                    .sin()
-                    * 0.22;
-                let pass_offset = if pass == 0 { -0.16 } else { 0.48 };
-                let displacement = random * roughness + wave + pass_offset;
-                let x = a.0 + dx * t + nx * displacement;
-                let y = a.1 + dy * t + ny * displacement;
-                let glyph_seed = Self::hash(step as i32, pass as i32, seed);
-                let glyph = Self::line_glyph(dx, dy, glyph_seed);
-                let ink = if pass == 0 { color } else { Self::lighten(color, 39) };
-                Self::put(frame, x.round() as i32, y.round() as i32, glyph, ink);
-
-                // Occasional dry-brush skips keep long strokes from looking
-                // like perfect computer-drawn rails.
-                if pass == 0 && glyph_seed % 37 == 0 && step % 4 == 0 {
-                    Self::put(
-                        frame,
-                        x.round() as i32,
-                        y.round() as i32,
-                        '.',
-                        Self::lighten(color, 65),
-                    );
-                }
             }
         }
     }

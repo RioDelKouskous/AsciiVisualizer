@@ -421,7 +421,7 @@ impl Animation for SunkenCathedral {
         let width = self.width.max(1);
         let height = self.height.max(1);
         let mut frame = vec![vec![None; width]; height];
-        let cx = width as f32 * 0.5;
+        let _cx = width as f32 * 0.5;
         let floor_y = (height as f32 * 0.82) as isize;
         let mut rng = rand::rng();
 

@@ -5045,6 +5045,55 @@ fn paint_environment_icon(
             }
             icon_dot(painter, center, -2.0, -3.0, 1.0, scale, main);
         }
+        AnimationKind::WhiteSpace => {
+            // A hanging bulb above a simple cat silhouette, drawn in graphite.
+            icon_polyline(
+                painter,
+                center,
+                &[(0.0, -13.0), (0.0, -6.0)],
+                scale,
+                thin,
+            );
+            icon_circle(painter, center, 0.0, -2.0, 4.2, scale, bold);
+            icon_polyline(
+                painter,
+                center,
+                &[(-2.2, 1.0), (2.2, 1.0)],
+                scale,
+                stroke,
+            );
+            for i in 0..6 {
+                let angle = i as f32 * std::f32::consts::TAU / 6.0;
+                let inner = 6.0;
+                let outer = if i % 2 == 0 { 9.0 } else { 7.5 };
+                icon_polyline(
+                    painter,
+                    center,
+                    &[
+                        (angle.cos() * inner, -2.0 + angle.sin() * inner),
+                        (angle.cos() * outer, -2.0 + angle.sin() * outer),
+                    ],
+                    scale,
+                    thin,
+                );
+            }
+            icon_polyline(
+                painter,
+                center,
+                &[(-11.0, 12.0), (-9.0, 6.0), (-5.0, 5.0), (0.0, 7.0), (5.0, 5.0), (9.0, 6.0), (11.0, 12.0)],
+                scale,
+                bold,
+            );
+            icon_polyline(
+                painter,
+                center,
+                &[(-8.0, 6.0), (-8.0, 0.0), (-4.0, -5.0), (0.0, 0.0), (4.0, -5.0), (8.0, 0.0), (8.0, 6.0)],
+                scale,
+                stroke,
+            );
+            icon_dot(painter, center, -3.0, 2.0, 0.8, scale, main);
+            icon_dot(painter, center, 3.0, 2.0, 0.8, scale, main);
+        }
     }
 }
 
@@ -5165,7 +5214,7 @@ fn paint_white_space_preview(painter: &egui::Painter, rect: egui::Rect, time: f3
     );
     clipped.line_segment(
         [egui::pos2(laptop.left() - 5.0, laptop.bottom() + 2.0), egui::pos2(laptop.right() + 6.0, laptop.bottom() + 2.0)],
-        egui::Stroke::new(2.2, ink),
+        egui::Stroke::new(2.2_f32, ink),
     );
 
     // Rough pencil marks and a small framed memory at the edge.
@@ -5174,7 +5223,7 @@ fn paint_white_space_preview(painter: &egui::Painter, rect: egui::Rect, time: f3
         egui::pos2(rect.left() + w * 0.22, rect.bottom() - h * 0.035),
     );
     clipped.rect_filled(photo, 1.0, egui::Color32::from_rgb(238, 238, 238));
-    clipped.rect_stroke(photo, 1.0, egui::Stroke::new(1.2, ink), egui::StrokeKind::Outside);
+    clipped.rect_stroke(photo, 1.0, egui::Stroke::new(1.2_f32, ink), egui::StrokeKind::Outside);
     for index in 0..3 {
         clipped.circle_filled(
             egui::pos2(photo.left() + photo.width() * (0.27 + index as f32 * 0.23), photo.center().y - h * 0.015),
@@ -5187,7 +5236,7 @@ fn paint_white_space_preview(painter: &egui::Painter, rect: egui::Rect, time: f3
         let y = rect.top() + h * (0.90 + (index as f32 * 0.71).sin() * 0.008);
         clipped.line_segment(
             [egui::pos2(x, y), egui::pos2(x + w * 0.018, y - 1.5)],
-            egui::Stroke::new(0.6, if index % 3 == 0 { mid } else { soft }),
+            egui::Stroke::new(0.6_f32, if index % 3 == 0 { mid } else { soft }),
         );
     }
 }
@@ -5223,7 +5272,7 @@ fn paint_long_hour_preview(painter: &egui::Painter, rect: egui::Rect, time: f32)
         let angle = i as f32 * std::f32::consts::TAU / 12.0;
         let outer = egui::pos2(cx + angle.cos() * radius * 0.82, cy + angle.sin() * radius * 0.82);
         let inner = egui::pos2(cx + angle.cos() * radius * 0.70, cy + angle.sin() * radius * 0.70);
-        clipped.line_segment([inner, outer], egui::Stroke::new(if i % 3 == 0 { 1.3 } else { 0.6 }, bronze));
+        clipped.line_segment([inner, outer], egui::Stroke::new(if i % 3 == 0 { 1.3_f32 } else { 0.6_f32 }, bronze));
     }
     let minute = time * 0.014 - std::f32::consts::FRAC_PI_2;
     let hour = time * 0.0012 - std::f32::consts::FRAC_PI_2;

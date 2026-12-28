@@ -764,7 +764,7 @@ impl WhiteSpace {
                 );
                 let sketch_mark = matches!(
                     cell.character,
-                    '/' | '\\\\' | '_' | '-' | '|' | '!' | ':' | '.' | '\\''
+                    '/' | '\\' | '_' | '-' | '|' | '!' | ':' | '.' | '\\''
                         | '#' | '%' | '@' | '~' | '+' | 'x' | '='
                 );
 
@@ -773,8 +773,8 @@ impl WhiteSpace {
                     // slightly different pressure and imperfect line placement.
                     if hash % 13 == 0 {
                         cell.character = match cell.character {
-                            '/' => if hash & 1 == 0 { '\\\\' } else { '/' },
-                            '\\\\' => if hash & 1 == 0 { '/' } else { '\\\\' },
+                            '/' => if hash & 1 == 0 { '\\' } else { '/' },
+                            '\\' => if hash & 1 == 0 { '/' } else { '\\' },
                             '_' | '-' => if hash & 1 == 0 { '_' } else { '-' },
                             '|' | '!' => if hash & 1 == 0 { '|' } else { '!' },
                             ':' | '.' => if hash & 1 == 0 { ':' } else { '.' },

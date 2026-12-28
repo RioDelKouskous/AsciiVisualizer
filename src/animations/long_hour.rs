@@ -225,6 +225,32 @@ impl LongHour {
         for (dx,dy,ch) in [(-1,-n,'X'),(0,-n,'I'),(1,-n,'I'),((n as f32 / self.cell_aspect) as i32,0,'I'),(-((n as f32 / self.cell_aspect) as i32),0,'I'),(-1,n,'V'),(0,n,'I')] {
             Self::put(frame,cx as i32+dx,cy as i32+dy,ch,[76,48,39]);
         }
+
+        // Twelve inset hour marks make the face read as a clock at ASCII scale.
+        for mark in 0..12 {
+            let angle = mark as f32 * std::f32::consts::TAU / 12.0 - std::f32::consts::FRAC_PI_2;
+            let outer = r * 0.76;
+            let inner = r * if mark % 3 == 0 { 0.66 } else { 0.70 };
+            let a = (cx + angle.cos() * inner / self.cell_aspect, cy + angle.sin() * inner);
+            let b = (cx + angle.cos() * outer / self.cell_aspect, cy + angle.sin() * outer);
+            Self::line(frame, a, b, if mark % 3 == 0 { '|' } else { '.' },
+                if mark % 3 == 0 { [94, 58, 44] } else { [151, 109, 72] });
+        }
+        // Hairline fractures catch the warm clock glow as the hands move.
+        Self::line(
+            frame,
+            (cx - r * 0.47 / self.cell_aspect, cy - r * 0.58),
+            (cx - r * 0.23 / self.cell_aspect, cy - r * 0.29),
+            '/',
+            [126, 82, 61],
+        );
+        Self::line(
+            frame,
+            (cx - r * 0.23 / self.cell_aspect, cy - r * 0.29),
+            (cx - r * 0.12 / self.cell_aspect, cy - r * 0.08),
+            '\\',
+            [126, 82, 61],
+        );
         let hand=|a:f32,len:f32| (cx+a.sin()*len/self.cell_aspect,cy-a.cos()*len);
         let center=(cx,cy);
         Self::line(frame,center,hand(self.time*0.0012,r*0.47),'-',[77,42,34]);
@@ -270,8 +296,8 @@ impl LongHour {
 
     fn update_glows(&mut self) {
         self.glows.clear(); let w=self.width as f32; let h=self.height as f32; let pulse=0.5+0.5*(self.time*0.22).sin();
-        self.glows.push(Glow{x:w*0.62,y:h*0.385,radius:(h*0.23).max(5.0),color:[209,147,88],intensity:0.075+pulse*0.035});
-        self.glows.push(Glow{x:w*0.20,y:h*0.43,radius:(w*0.14).max(6.0),color:[226,112,68],intensity:0.09});
+        self.glows.push(Glow{x:w*0.62,y:h*0.385,radius:(h*0.23).max(5.0),color:[209,147,88],intensity:0.105+pulse*0.045});
+        self.glows.push(Glow{x:w*0.20,y:h*0.43,radius:(w*0.14).max(6.0),color:[226,112,68],intensity:0.12});
         self.glows.push(Glow{x:w*0.62,y:h*0.70,radius:(w*0.10).max(4.0),color:[170,104,66],intensity:0.045});
     }
 }

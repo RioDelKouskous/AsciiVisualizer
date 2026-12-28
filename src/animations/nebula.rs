@@ -40,7 +40,7 @@ impl Nebula {
 
     fn seed_stars(&mut self) {
         let mut rng = rand::rng();
-        self.stars = (0..112)
+        self.stars = (0..156)
             .map(|_| {
                 let tint = match rng.random_range(0..5) {
                     0 => [164, 184, 255],
@@ -97,17 +97,18 @@ impl Nebula {
 
     #[inline]
     fn sample_cloud(x: f32, y: f32, time: f32) -> f32 {
-        let nx = x * 2.8;
-        let ny = y * 2.1;
-        let warp = Self::smooth_noise(nx * 0.55 + time * 0.018, ny * 0.55 - time * 0.011);
-        let warp_y = Self::smooth_noise(nx * 0.55 - 8.4, ny * 0.55 + time * 0.014 + 4.2);
-        let px = nx + (warp - 0.5) * 1.25;
-        let py = ny + (warp_y - 0.5) * 1.05;
-        let broad = Self::fbm(px + time * 0.009, py - time * 0.006);
-        let filament = (px * 5.1 + (py * 2.6 + time * 0.035).sin() * 1.15).sin()
-            * (py * 3.4 - time * 0.025).cos();
-        let ribbon = 1.0 - (((y - (0.49 + (x - 0.5) * 0.19)) / 0.30).powi(2)).min(1.0);
-        (broad * 0.78 + filament * 0.045 + ribbon * 0.16).clamp(0.0, 1.0)
+        let nx = x * 3.05 + time * 0.012;
+        let ny = y * 2.35 + time * 0.004;
+        let warp = Self::smooth_noise(nx * 0.52 + time * 0.018, ny * 0.52 - time * 0.011);
+        let warp_y = Self::smooth_noise(nx * 0.52 - 8.4, ny * 0.52 + time * 0.014 + 4.2);
+        let px = nx + (warp - 0.5) * 1.42;
+        let py = ny + (warp_y - 0.5) * 1.18;
+        let broad = Self::fbm(px + time * 0.010, py - time * 0.007);
+        let filament = (px * 5.7 + (py * 2.9 + time * 0.038).sin() * 1.25).sin()
+            * (py * 3.8 - time * 0.028).cos();
+        let ribbon = 1.0 - (((y - (0.46 + (x - 0.5) * 0.24)) / 0.27).powi(2)).min(1.0);
+        let secondary_ribbon = 1.0 - (((y - (0.67 - (x - 0.5) * 0.18)) / 0.19).powi(2)).min(1.0);
+        (broad * 0.76 + filament * 0.052 + ribbon * 0.16 + secondary_ribbon * 0.075).clamp(0.0, 1.0)
     }
 
     fn rebuild_cloud_field(&mut self) {
@@ -149,15 +150,16 @@ impl Nebula {
 
     #[inline]
     fn ramp(value: f32) -> [u8; 3] {
-        const STOPS: [(f32, [u8; 3]); 8] = [
-            (0.00, [8, 8, 28]),
-            (0.16, [24, 19, 70]),
-            (0.30, [58, 39, 133]),
-            (0.43, [115, 59, 181]),
-            (0.56, [190, 75, 190]),
-            (0.68, [244, 125, 210]),
-            (0.82, [134, 184, 255]),
-            (1.00, [255, 232, 255]),
+        const STOPS: [(f32, [u8; 3]); 9] = [
+            (0.00, [3, 5, 19]),
+            (0.13, [13, 14, 48]),
+            (0.27, [35, 29, 103]),
+            (0.40, [76, 43, 149]),
+            (0.53, [143, 49, 174]),
+            (0.65, [218, 72, 183]),
+            (0.77, [255, 139, 199]),
+            (0.89, [142, 204, 255]),
+            (1.00, [255, 248, 255]),
         ];
         let value = value.clamp(0.0, 1.0);
         for pair in STOPS.windows(2) {
@@ -196,16 +198,21 @@ impl Nebula {
                 let nx = x as f32 / width.max(1) as f32;
                 let field = self.sample_cached_field(x, y);
 
-                let cloud_a = (-(((nx - 0.34) / 0.28).powi(2)
-                    + ((ny - 0.43) / 0.34).powi(2)) * 0.75).exp();
-                let cloud_b = (-(((nx - 0.72) / 0.22).powi(2)
-                    + ((ny - 0.61) / 0.25).powi(2)) * 0.85).exp();
-                let filament = ((field * 18.0 + ny * 7.0 - self.time * 0.09).sin() * 0.5 + 0.5);
-                let density = (field * 0.72 + cloud_a * 0.19 + cloud_b * 0.17
-                    + filament * 0.065 - 0.18).clamp(0.0, 0.82);
-                // Lift the overall cloud field so the nebula reads clearly
-                // at the standard player brightness without relying on glow.
-                let intensity = ((density / 0.82) * 1.22 + 0.06).clamp(0.0, 1.0);
+                let cloud_a = (-(((nx - 0.34) / 0.30).powi(2)
+                    + ((ny - 0.43) / 0.34).powi(2)) * 0.78).exp();
+                let cloud_b = (-(((nx - 0.73) / 0.24).powi(2)
+                    + ((ny - 0.62) / 0.27).powi(2)) * 0.92).exp();
+                let bright_core = (-(((nx - 0.46) / 0.14).powi(2)
+                    + ((ny - 0.48) / 0.22).powi(2)) * 1.55).exp();
+                let distant_knot = (-(((nx - 0.78) / 0.105).powi(2)
+                    + ((ny - 0.63) / 0.13).powi(2)) * 1.9).exp();
+                let dust_lane = (-(((ny - (0.50 + (nx - 0.5) * 0.22)) / 0.035).powi(2))).exp();
+                let filament = ((field * 21.0 + ny * 8.0 - self.time * 0.105).sin() * 0.5 + 0.5);
+                let density = (field * 0.72 + cloud_a * 0.16 + cloud_b * 0.15
+                    + bright_core * 0.19 + distant_knot * 0.14 + filament * 0.075
+                    - dust_lane * 0.105 - 0.17).clamp(0.0, 0.90);
+                // Preserve deep negative space while making bright gas knots read as separate structures.
+                let intensity = ((density / 0.90) * 1.27 + 0.025).clamp(0.0, 1.0);
 
                 if intensity > 0.045 {
                     let bright_knot = ((intensity - 0.58) / 0.42).clamp(0.0, 1.0);
@@ -237,15 +244,28 @@ impl Nebula {
             let x = star.x as usize;
             let y = star.y as usize;
             if x < width && y < height && twinkle > 0.34 {
-                let scale = if twinkle > 0.82 { 1.0 } else { 0.62 };
+                let scale = if twinkle > 0.82 { 1.0 } else { 0.68 };
+                let color = [
+                    (star.tint[0] as f32 * scale).min(255.0) as u8,
+                    (star.tint[1] as f32 * scale).min(255.0) as u8,
+                    (star.tint[2] as f32 * scale).min(255.0) as u8,
+                ];
                 frame[y][x] = Some(Cell {
-                    character: if twinkle > 0.86 { '*' } else if twinkle > 0.58 { '+' } else { '.' },
-                    color: [
-                        (star.tint[0] as f32 * scale) as u8,
-                        (star.tint[1] as f32 * scale) as u8,
-                        (star.tint[2] as f32 * scale) as u8,
-                    ],
+                    character: if twinkle > 0.90 { '*' } else if twinkle > 0.58 { '+' } else { '.' },
+                    color,
                 });
+                if twinkle > 0.96 {
+                    for (dx, dy) in [(-1_i32, 0_i32), (1, 0), (0, -1), (0, 1)] {
+                        let sx = x as i32 + dx;
+                        let sy = y as i32 + dy;
+                        if sx >= 0 && sy >= 0 && (sx as usize) < width && (sy as usize) < height {
+                            frame[sy as usize][sx as usize] = Some(Cell {
+                                character: if dx == 0 { '|' } else { '-' },
+                                color: [color[0] / 2, color[1] / 2, color[2] / 2],
+                            });
+                        }
+                    }
+                }
             }
         }
 

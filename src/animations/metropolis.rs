@@ -404,7 +404,40 @@ impl Metropolis {
             return;
         }
 
-        let sky_height = (self.height as f32 * 0.22).round() as usize;
+        let sky_height = (self.height as f32 * 0.25).round().max(1.0) as usize;
+        for y in 0..sky_height {
+            for x in (0..self.width).step_by(3) {
+                let hash = (x as u32).wrapping_mul(374_761_393)
+                    ^ (y as u32).wrapping_mul(668_265_263)
+                    ^ 0x5f31_a2d7;
+                if hash % 127 == 0 {
+                    Self::put(frame, x as i32, y as i32, '.', [90, 106, 133]);
+                } else if hash % 311 == 0 {
+                    Self::put(frame, x as i32, y as i32, '+', [122, 138, 165]);
+                }
+            }
+        }
+
+        let moon_x = self.width as f32 * 0.82;
+        let moon_y = self.height as f32 * 0.115;
+        let radius = (self.height as f32 * 0.052).max(2.0);
+        for y in (moon_y - radius * 1.8).floor() as i32..=(moon_y + radius * 1.8).ceil() as i32 {
+            for x in (moon_x - radius * 1.8).floor() as i32..=(moon_x + radius * 1.8).ceil() as i32 {
+                let distance = ((x as f32 - moon_x).powi(2) + (y as f32 - moon_y).powi(2)).sqrt();
+                if distance <= radius {
+                    let edge = (distance / radius).clamp(0.0, 1.0);
+                    let color = [
+                        (174.0 - edge * 20.0) as u8,
+                        (190.0 - edge * 17.0) as u8,
+                        (218.0 - edge * 12.0) as u8,
+                    ];
+                    Self::put(frame, x, y, if edge > 0.78 { 'o' } else if edge > 0.42 { ':' } else { '.' }, color);
+                } else if distance < radius * 1.8 && (x + y).rem_euclid(5) == 0 {
+                    Self::put(frame, x, y, '.', [43, 54, 74]);
+                }
+            }
+        }
+
         for band in 0..3 {
             let y = (sky_height as f32 * (0.28 + band as f32 * 0.24)).round() as i32;
             let start = (band * 19 + self.width / 8) % self.width;
@@ -760,6 +793,24 @@ impl Metropolis {
         }
     }
 
+    fn draw_road_reflections(&self, frame: &mut Frame) {
+        for (index, road) in self.roads.iter().enumerate() {
+            if !road.major {
+                continue;
+            }
+            for x in (0..self.width).step_by(4) {
+                let xf = x as f32;
+                let road_y = self.road_y(road, xf);
+                let shimmer = (xf * 0.047 + self.time * (0.75 + index as f32 * 0.08)).sin();
+                if shimmer > 0.35 {
+                    let y = (road_y + 1.0 + shimmer * 1.8) as i32;
+                    let color = if index % 2 == 0 { [65, 151, 185] } else { [168, 91, 151] };
+                    Self::put(frame, x as i32, y, if shimmer > 0.78 { '=' } else { '.' }, color);
+                }
+            }
+        }
+    }
+
     fn draw_traffic(&self, frame: &mut Frame) {
         for vehicle in &self.traffic {
             let Some(road) = self.roads.get(vehicle.road) else {
@@ -889,6 +940,7 @@ impl Animation for Metropolis {
         self.draw_buildings(&mut frame);
         self.apply_distant_haze(&mut frame);
         self.draw_roads(&mut frame);
+        self.draw_road_reflections(&mut frame);
         self.draw_traffic(&mut frame);
         self.draw_hill(&mut frame);
         self.update_glows();

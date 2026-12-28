@@ -2813,7 +2813,7 @@ fn show_environment_plus_page(ui: &mut egui::Ui, time: f32) -> (bool, Option<Ani
     ui.add_space(7.0);
     ui.label(
         egui::RichText::new(
-            "FIVE CURATED EXPERIENCES     /     LIVE ATMOSPHERIC PREVIEWS     /     BUILT FOR NEXUS",
+            "SIX CURATED EXPERIENCES     /     LIVE ATMOSPHERIC PREVIEWS     /     BUILT FOR NEXUS",
         )
         .size(8.0)
         .color(egui::Color32::from_rgb(160, 139, 111)),
@@ -2842,6 +2842,7 @@ fn show_environment_plus_page(ui: &mut egui::Ui, time: f32) -> (bool, Option<Ani
         AnimationKind::MilkyWay,
         AnimationKind::Ton618,
         AnimationKind::FairyFountain,
+        AnimationKind::WhiteSpace,
     ];
 
     // Two spacious columns on desktop make each world feel like a showcase
@@ -3060,6 +3061,7 @@ fn deluxe_environment_card(
         AnimationKind::MilkyWay => paint_milky_way_preview(painter, preview_rect, time),
         AnimationKind::Ton618 => paint_ton618_preview(painter, preview_rect, time),
         AnimationKind::FairyFountain => paint_fairy_fountain_preview(painter, preview_rect, time),
+        AnimationKind::WhiteSpace => paint_white_space_preview(painter, preview_rect, time),
         AnimationKind::TheLongHour => paint_long_hour_preview(painter, preview_rect, time),
         _ => {}
     }
@@ -3099,6 +3101,7 @@ fn deluxe_environment_card(
         2 => "03   /   DEEP SPACE",
         3 => "04   /   COSMIC PHENOMENON",
         4 => "05   /   FANTASY SANCTUARY",
+        5 => "06   /   MONOCHROME DREAM",
         _ => "SIGNATURE EXPERIENCE",
     };
     let (description_a, description_b) = match kind {
@@ -3122,6 +3125,10 @@ fn deluxe_environment_card(
             "A sunlit meadow surrounds an ancient shrine,",
             "with drifting fairies and a golden Triforce.",
         ),
+        AnimationKind::WhiteSpace => (
+            "A blank white world drawn in restless graphite,",
+            "where a cat keeps watch over forgotten things.",
+        ),
         AnimationKind::TheLongHour => (
             "A colossal clock tower watches over",
             "an endless rust-red desert.",
@@ -3134,6 +3141,7 @@ fn deluxe_environment_card(
         AnimationKind::MilkyWay => "CLICK TO PAUSE  /  RESUME ROTATION",
         AnimationKind::Ton618 => "GRAVITATIONAL LENSING  ·  PHOTON RING",
         AnimationKind::FairyFountain => "FAIRY LIGHTS  ·  GILDED SHRINE  ·  TRIFORCE",
+        AnimationKind::WhiteSpace => "CLICK THE BULB  ·  WAKE THE LAPTOP  ·  OPEN THE DOOR",
         AnimationKind::TheLongHour => "MOVING HANDS  ·  GEARS  ·  PENDULUM",
         _ => "A DISTINCTIVE NEXUS EXPERIENCE",
     };
@@ -4307,6 +4315,7 @@ fn environment_key(kind: AnimationKind) -> &'static str {
         AnimationKind::Ton618 => "ton618",
         AnimationKind::FairyFountain => "fairy_fountain",
         AnimationKind::TheLongHour => "the_long_hour",
+        AnimationKind::WhiteSpace => "white_space",
     }
 }
 
@@ -4351,6 +4360,7 @@ fn palette_for(kind: AnimationKind) -> CardPalette {
         AnimationKind::Ton618 => CardPalette { start: [8, 10, 23], middle: [156, 80, 46], end: [255, 224, 172] },
         AnimationKind::FairyFountain => CardPalette { start: [27, 73, 132], middle: [83, 151, 115], end: [255, 215, 144] },
         AnimationKind::TheLongHour => CardPalette { start: [50, 29, 34], middle: [154, 91, 61], end: [231, 183, 118] },
+        AnimationKind::WhiteSpace => CardPalette { start: [63, 63, 66], middle: [148, 148, 151], end: [238, 238, 240] },
     }
 }
 
@@ -5038,6 +5048,143 @@ fn paint_environment_icon(
     }
 }
 
+fn paint_white_space_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
+    let clipped = painter.with_clip_rect(rect);
+    clipped.rect_filled(rect, 9.0, egui::Color32::from_rgb(250, 250, 250));
+
+    let ink = egui::Color32::from_rgb(24, 24, 26);
+    let mid = egui::Color32::from_rgb(115, 115, 118);
+    let soft = egui::Color32::from_rgb(195, 195, 197);
+    let w = rect.width();
+    let h = rect.height();
+
+    // Ink-heavy tree and swing to establish the White Space silhouette.
+    clipped.circle_filled(
+        egui::pos2(rect.left() + w * 0.10, rect.top() + h * 0.17),
+        w * 0.30,
+        ink,
+    );
+    clipped.circle_filled(
+        egui::pos2(rect.left() + w * 0.29, rect.top() + h * 0.12),
+        w * 0.18,
+        ink,
+    );
+    clipped.rect_filled(
+        egui::Rect::from_min_max(
+            egui::pos2(rect.left() + w * 0.08, rect.top() + h * 0.19),
+            egui::pos2(rect.left() + w * 0.15, rect.bottom()),
+        ),
+        2.0,
+        ink,
+    );
+    let swing_x = rect.left() + w * 0.31;
+    clipped.line_segment(
+        [egui::pos2(swing_x, rect.top() + h * 0.26), egui::pos2(swing_x, rect.top() + h * 0.57)],
+        egui::Stroke::new(1.3, ink),
+    );
+    clipped.line_segment(
+        [egui::pos2(swing_x + w * 0.08, rect.top() + h * 0.26), egui::pos2(swing_x + w * 0.08, rect.top() + h * 0.57)],
+        egui::Stroke::new(1.3, ink),
+    );
+    clipped.line_segment(
+        [egui::pos2(swing_x - w * 0.02, rect.top() + h * 0.58), egui::pos2(swing_x + w * 0.10, rect.top() + h * 0.58)],
+        egui::Stroke::new(2.0, ink),
+    );
+
+    // Hanging bulb, drawn with a tiny pulse in the surrounding pencil rays.
+    let bulb = egui::pos2(rect.left() + w * 0.53, rect.top() + h * 0.20);
+    clipped.line_segment(
+        [egui::pos2(bulb.x, rect.top()), egui::pos2(bulb.x, bulb.y - h * 0.035)],
+        egui::Stroke::new(1.0, ink),
+    );
+    clipped.circle_stroke(bulb, h * 0.045, egui::Stroke::new(1.4, ink));
+    clipped.circle_filled(
+        bulb,
+        h * 0.025,
+        egui::Color32::from_rgba_unmultiplied(235, 235, 235, (80.0 + 25.0 * (time * 1.3).sin().abs()) as u8),
+    );
+    for index in 0..7 {
+        let angle = index as f32 * std::f32::consts::TAU / 7.0;
+        let a = egui::pos2(bulb.x + angle.cos() * h * 0.06, bulb.y + angle.sin() * h * 0.06);
+        let b = egui::pos2(bulb.x + angle.cos() * h * 0.09, bulb.y + angle.sin() * h * 0.09);
+        clipped.line_segment([a, b], egui::Stroke::new(0.8, mid));
+    }
+
+    // Door and stairs fade into the white field.
+    let door = egui::Rect::from_min_max(
+        egui::pos2(rect.left() + w * 0.55, rect.top() + h * 0.43),
+        egui::pos2(rect.left() + w * 0.66, rect.top() + h * 0.81),
+    );
+    clipped.rect_stroke(door, 1.0, egui::Stroke::new(1.5, ink), egui::StrokeKind::Outside);
+    clipped.circle_filled(egui::pos2(door.right() - 4.0, door.center().y), 1.5, ink);
+    for step in 0..7 {
+        let x = door.right() + step as f32 * w * 0.025;
+        let y = door.center().y + h * 0.03 - step as f32 * h * 0.025;
+        clipped.line_segment(
+            [egui::pos2(x, y), egui::pos2(x + w * 0.04, y)],
+            egui::Stroke::new(1.0, mid),
+        );
+    }
+
+    // Small black cat on the floor.
+    let cat = egui::pos2(rect.left() + w * 0.48, rect.top() + h * 0.80);
+    clipped.ellipse_filled(cat + egui::vec2(w * 0.045, 0.0), egui::vec2(w * 0.095, h * 0.065), egui::Color32::from_rgb(20, 20, 21));
+    clipped.circle_filled(cat, h * 0.075, egui::Color32::from_rgb(20, 20, 21));
+    clipped.add(egui::Shape::convex_polygon(
+        vec![
+            cat + egui::vec2(-h * 0.065, -h * 0.025),
+            cat + egui::vec2(-h * 0.035, -h * 0.14),
+            cat + egui::vec2(-h * 0.005, -h * 0.025),
+        ],
+        egui::Color32::from_rgb(20, 20, 21),
+        egui::Stroke::NONE,
+    ));
+    clipped.circle_filled(cat + egui::vec2(h * 0.035, 0.0), h * 0.008, egui::Color32::WHITE);
+    clipped.circle_filled(cat + egui::vec2(h * 0.075, 0.0), h * 0.008, egui::Color32::WHITE);
+
+    // Laptop on the right, with a bright little cat glyph on its dark display.
+    let laptop = egui::Rect::from_min_max(
+        egui::pos2(rect.left() + w * 0.76, rect.top() + h * 0.60),
+        egui::pos2(rect.left() + w * 0.96, rect.top() + h * 0.81),
+    );
+    clipped.rect_filled(laptop, 2.0, egui::Color32::from_rgb(17, 17, 19));
+    clipped.rect_stroke(laptop, 2.0, egui::Stroke::new(1.0, ink), egui::StrokeKind::Outside);
+    clipped.text(
+        laptop.center(),
+        egui::Align2::CENTER_CENTER,
+        " /\_/\\\\\n( o.o )\n > ^ <",
+        egui::FontId::monospace(5.0),
+        egui::Color32::from_rgb(248, 248, 248),
+    );
+    clipped.line_segment(
+        [egui::pos2(laptop.left() - 5.0, laptop.bottom() + 2.0), egui::pos2(laptop.right() + 6.0, laptop.bottom() + 2.0)],
+        egui::Stroke::new(2.2, ink),
+    );
+
+    // Rough pencil marks and a small framed memory at the edge.
+    let photo = egui::Rect::from_min_max(
+        egui::pos2(rect.left() + w * 0.04, rect.top() + h * 0.77),
+        egui::pos2(rect.left() + w * 0.22, rect.bottom() - h * 0.035),
+    );
+    clipped.rect_filled(photo, 1.0, egui::Color32::from_rgb(238, 238, 238));
+    clipped.rect_stroke(photo, 1.0, egui::Stroke::new(1.2, ink), egui::StrokeKind::Outside);
+    for index in 0..3 {
+        clipped.circle_filled(
+            egui::pos2(photo.left() + photo.width() * (0.27 + index as f32 * 0.23), photo.center().y - h * 0.015),
+            h * 0.018,
+            ink,
+        );
+    }
+    for index in 0..24 {
+        let x = rect.left() + w * (index as f32 / 24.0);
+        let y = rect.top() + h * (0.90 + (index as f32 * 0.71).sin() * 0.008);
+        clipped.line_segment(
+            [egui::pos2(x, y), egui::pos2(x + w * 0.018, y - 1.5)],
+            egui::Stroke::new(0.6, if index % 3 == 0 { mid } else { soft }),
+        );
+    }
+}
+
 fn paint_long_hour_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
     let clipped = painter.with_clip_rect(rect);
     let w = rect.width();
@@ -5661,7 +5808,7 @@ fn animation_card(
 fn environment_index_classification(kind: AnimationKind) -> (&'static str, [u8; 3]) {
     use AnimationKind::*;
     match kind {
-        Cityfall | DeadChannel | Flood | LiminalArchive | TrainStation | TheLongHour =>
+        Cityfall | DeadChannel | Flood | LiminalArchive | TrainStation | TheLongHour | WhiteSpace =>
             ("UNSTABLE", [238, 177, 105]),
         Origin | CarmineEye | Ton618 | FairyFountain | SunkenCathedral =>
             ("RESTRICTED", [239, 107, 121]),

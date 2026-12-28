@@ -372,6 +372,8 @@ impl Visualizer {
             AnimationKind::MilkyWay => Some("milky_way"),
             AnimationKind::Ton618 => Some("ton618"),
             AnimationKind::FairyFountain => Some("fairy_fountain"),
+            // White Space is deliberately silent: the empty room is part of its atmosphere.
+            AnimationKind::WhiteSpace => None,
         };
 
         if let Some(audio) = &mut self.audio {
@@ -1267,6 +1269,7 @@ impl eframe::App for Visualizer {
                     Some(AnimationKind::Ton618) => egui::Color32::from_rgb(255, 190, 105),
                     Some(AnimationKind::FairyFountain) => egui::Color32::from_rgb(255, 214, 143),
                     Some(AnimationKind::TheLongHour) => egui::Color32::from_rgb(205, 151, 93),
+                    Some(AnimationKind::WhiteSpace) => egui::Color32::from_rgb(226, 226, 226),
                     None => egui::Color32::from_rgb(65, 220, 255),
                 }
             };

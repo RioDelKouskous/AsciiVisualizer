@@ -175,5 +175,6 @@ pub fn tags_for(kind: AnimationKind) -> &'static [Tag] {
         AnimationKind::Ton618 => &[Space, SciFi, Intense, Mystery, Dark],
         AnimationKind::FairyFountain => &[Nature, Calm, Bright, Dreamlike, Water, Flowers],
         AnimationKind::TheLongHour => &[Atmospheric, Warm, Mystery, Night],
+        AnimationKind::WhiteSpace => &[Monochrome, Artistic, Dreamlike, Eerie, Emotional, Mystery],
     }
 }

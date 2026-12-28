@@ -33,6 +33,7 @@ pub mod new_worlds;
 pub mod deluxe;
 pub mod ton618;
 pub mod long_hour;
+pub mod white_space;
 
 use crate::engine::Animation;
 
@@ -77,6 +78,7 @@ pub enum AnimationKind {
     Ton618,
     FairyFountain,
     TheLongHour,
+    WhiteSpace,
 }
 
 impl AnimationKind {
@@ -121,6 +123,7 @@ impl AnimationKind {
             Self::Ton618 => "TON 618",
             Self::FairyFountain => "Fairy Fountain",
             Self::TheLongHour => "The Long Hour",
+            Self::WhiteSpace => "WHITE SPACE",
         }
     }
 
@@ -165,6 +168,7 @@ impl AnimationKind {
             Self::Ton618 => "An ultramassive quasar with a gravitationally lensed accretion disk",
             Self::FairyFountain => "A sunlit meadow hides an ancient fountain blooming with fairy light",
             Self::TheLongHour => "A colossal clock tower keeps time over an endless rust-red desert",
+            Self::WhiteSpace => "A silent monochrome dreamscape of graphite, memories and familiar objects",
         }
     }
 
@@ -209,6 +213,7 @@ impl AnimationKind {
             Self::Ton618 => Box::new(ton618::Ton618::new()),
             Self::FairyFountain => Box::new(deluxe::DeluxeScene::new(2)),
             Self::TheLongHour => Box::new(long_hour::LongHour::new(80, 40)),
+            Self::WhiteSpace => Box::new(white_space::WhiteSpace::new(160, 90)),
         }
     }
 }

@@ -1283,6 +1283,20 @@ pub fn show(
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
+                                    if ui.small_button(
+                                        egui::RichText::new("DIAGNOSTICS")
+                                            .monospace()
+                                            .size(7.0)
+                                            .color(CYAN),
+                                    ).clicked() {
+                                        ctx.data_mut(|data| {
+                                            data.insert_temp(
+                                                egui::Id::new("nexus_system_diagnostics_open"),
+                                                true,
+                                            );
+                                        });
+                                        settings_open = false;
+                                    }
                                     let close = ui.add(
                                         egui::Button::new(
                                             egui::RichText::new("X")
@@ -1510,6 +1524,19 @@ pub fn show(
         });
     }
 
+    system_panels::show_diagnostics(
+        &ctx,
+        screen,
+        time,
+        environment_kinds.len(),
+        *live_preview_enabled,
+        *carmine_eye_gpu_enabled,
+        audio_available,
+        matrix_hack_unlocked,
+        archive_records_unlocked,
+        nexus_os_unlocked,
+    );
+
     // Animate the tag picker as a compact foreground popover. Because this
     // Area is drawn after the library, it floats over the cards below instead
     // of taking space in the page layout.
@@ -1716,23 +1743,6 @@ pub fn show(
         }
     }
 
-    if !interaction_locked && !environment_plus_open {
-        if let Some(kind) = system_panels::show_library_hud(
-            &ctx,
-            screen,
-            time,
-            &environment_kinds,
-            *live_preview_enabled,
-            *carmine_eye_gpu_enabled,
-            audio_available,
-            matrix_hack_unlocked,
-            archive_records_unlocked,
-            nexus_os_unlocked,
-        ) {
-            selected = Some(MenuAction::Launch(kind));
-        }
-    
-    }
     // A horizontal swipe can finish on top of a card; don't also launch it.
     if swipe_direction.is_some() {
         selected = None;
@@ -5418,6 +5428,17 @@ fn animation_card(
 }
 
 
+fn environment_index_classification(kind: AnimationKind) -> (&'static str, [u8; 3]) {
+    use AnimationKind::*;
+    match kind {
+        Cityfall | DeadChannel | Flood | LiminalArchive | TrainStation | TheLongHour =>
+            ("UNSTABLE", [238, 177, 105]),
+        Origin | CarmineEye | Ton618 | FairyFountain | SunkenCathedral =>
+            ("RESTRICTED", [239, 107, 121]),
+        _ => ("STABLE", [91, 205, 231]),
+    }
+}
+
 fn paint_environment_dossier(
     ctx: &egui::Context,
     kind: AnimationKind,
@@ -5429,7 +5450,7 @@ fn paint_environment_dossier(
 ) -> (egui::Rect, bool) {
     let bounds = ctx.content_rect().shrink(12.0);
     let panel_width = if bounds.width() < 1250.0 { 232.0 } else { 286.0 };
-    let panel_height = 198.0;
+    let panel_height = 208.0;
     let open_to_left = card_rect.center().x < bounds.center().x;
     let connector_gap = if bounds.width() < 900.0 { 34.0 } else { 76.0 };
     let desired_x = if open_to_left {
@@ -5671,7 +5692,7 @@ fn paint_environment_dossier(
             painter.text(
                 egui::pos2(rect.left() + 15.0, rect.top() + 18.0),
                 egui::Align2::LEFT_CENTER,
-                "NEXUS  /  ENVIRONMENT DOSSIER",
+                "NEXUS  /  ENVIRONMENT INDEX",
                 egui::FontId::monospace(6.7),
                 egui::Color32::from_rgba_unmultiplied(
                     bright.r(), bright.g(), bright.b(), (220.0 * visible) as u8,
@@ -5680,7 +5701,7 @@ fn paint_environment_dossier(
             painter.text(
                 egui::pos2(rect.right() - 15.0, rect.top() + 18.0),
                 egui::Align2::RIGHT_CENTER,
-                format!("MOD {:02}", index + 1),
+                format!("ENTRY {:02}", index + 1),
                 egui::FontId::monospace(6.4),
                 egui::Color32::from_rgba_unmultiplied(148, 174, 193, (190.0 * visible) as u8),
             );
@@ -5720,6 +5741,24 @@ fn paint_environment_dossier(
                 egui::Color32::from_rgba_unmultiplied(232, 243, 249, (245.0 * visible) as u8),
             );
 
+            let (index_class, index_rgb) = environment_index_classification(kind);
+            painter.text(
+                egui::pos2(rect.left() + 15.0, rect.top() + 64.0),
+                egui::Align2::LEFT_CENTER,
+                "INDEX CLASSIFICATION",
+                egui::FontId::monospace(5.8),
+                egui::Color32::from_rgba_unmultiplied(126, 151, 171, (190.0 * visible) as u8),
+            );
+            painter.text(
+                egui::pos2(rect.right() - 15.0, rect.top() + 64.0),
+                egui::Align2::RIGHT_CENTER,
+                index_class,
+                egui::FontId::monospace(6.2),
+                egui::Color32::from_rgba_unmultiplied(
+                    index_rgb[0], index_rgb[1], index_rgb[2], (225.0 * visible) as u8,
+                ),
+            );
+
             // Wrap the environment description to keep long names and lore
             // text readable at both standard and compact window sizes.
             let max_chars = ((panel_width - 32.0) / 4.25).floor().max(24.0) as usize;
@@ -5741,7 +5780,7 @@ fn paint_environment_dossier(
                 painter.text(
                     egui::pos2(
                         rect.left() + 15.0,
-                        rect.top() + 68.0 + line_index as f32 * 10.5,
+                        rect.top() + 82.0 + line_index as f32 * 10.5,
                     ),
                     egui::Align2::LEFT_CENTER,
                     description_line,
@@ -5752,8 +5791,8 @@ fn paint_environment_dossier(
 
             painter.line_segment(
                 [
-                    egui::pos2(rect.left() + 14.0, rect.top() + 108.0),
-                    egui::pos2(rect.right() - 14.0, rect.top() + 108.0),
+                    egui::pos2(rect.left() + 14.0, rect.top() + 118.0),
+                    egui::pos2(rect.right() - 14.0, rect.top() + 118.0),
                 ],
                 egui::Stroke::new(
                     0.65_f32,
@@ -5761,7 +5800,7 @@ fn paint_environment_dossier(
                 ),
             );
             painter.text(
-                egui::pos2(rect.left() + 15.0, rect.top() + 121.0),
+                egui::pos2(rect.left() + 15.0, rect.top() + 131.0),
                 egui::Align2::LEFT_CENTER,
                 "ATMOSPHERIC SIGNATURE  /  TAG CLASSIFICATION",
                 egui::FontId::monospace(5.9),
@@ -5769,7 +5808,7 @@ fn paint_environment_dossier(
             );
 
             let mut chip_x = rect.left() + 15.0;
-            let mut chip_y = rect.top() + 132.0;
+            let mut chip_y = rect.top() + 142.0;
             let chip_right = rect.right() - 14.0;
             for tag in tag::tags_for(kind) {
                 let label = tag.label();
@@ -5778,7 +5817,7 @@ fn paint_environment_dossier(
                     chip_x = rect.left() + 15.0;
                     chip_y += 16.0;
                 }
-                if chip_y > rect.top() + 164.0 {
+                if chip_y > rect.top() + 174.0 {
                     break;
                 }
                 let chip_rect = egui::Rect::from_min_size(

@@ -41,10 +41,10 @@ impl HaircutVideo {
     pub fn roll() -> Option<Self> {
         let path = resolve_video_path()?;
         let mut rng = rand::rng();
-        if rng.random_range(0_u8..10_u8) != 0 {
+        if rng.random_range(0_u8..3_u8) != 0 {
             return None;
         }
-
+        
         Some(Self {
             path,
             latest_frame: Arc::new(Mutex::new(None)),

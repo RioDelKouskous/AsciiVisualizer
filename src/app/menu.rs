@@ -2746,56 +2746,96 @@ fn paint_environment_plus_transition(
 }
 
 fn show_environment_plus_page(ui: &mut egui::Ui, time: f32) -> (bool, Option<AnimationKind>) {
-    ui.add_space(12.0);
-    let back_width = 206.0_f32.min(ui.available_width());
+    // A quieter, more deliberate entrance: the collection should feel curated,
+    // with generous negative space instead of another dense environment grid.
+    ui.add_space(18.0);
+
+    let back_width = 194.0_f32.min(ui.available_width());
     let (back_rect, back_response) = ui.allocate_exact_size(
-        egui::vec2(back_width, 34.0),
+        egui::vec2(back_width, 38.0),
         egui::Sense::click(),
     );
+    let back_hover = ui.ctx().animate_value_with_time(
+        egui::Id::new("nexus_deluxe_back_hover"),
+        if back_response.hovered() { 1.0 } else { 0.0 },
+        0.18,
+    );
     let back_painter = ui.painter();
-    back_painter.rect_filled(back_rect, 8.0, egui::Color32::from_rgb(22, 16, 11));
+    back_painter.rect_filled(
+        back_rect.expand(back_hover * 1.5),
+        10.0,
+        egui::Color32::from_rgba_unmultiplied(205, 151, 81, (12.0 + back_hover * 22.0) as u8),
+    );
+    back_painter.rect_filled(
+        back_rect,
+        9.0,
+        egui::Color32::from_rgb(18, 15, 13),
+    );
     back_painter.rect_stroke(
         back_rect,
-        8.0,
-        egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(166, 119, 62)),
+        9.0,
+        egui::Stroke::new(
+            1.0_f32 + back_hover * 0.7,
+            egui::Color32::from_rgb(
+                (145.0 + back_hover * 85.0) as u8,
+                (105.0 + back_hover * 72.0) as u8,
+                (58.0 + back_hover * 26.0) as u8,
+            ),
+        ),
         egui::StrokeKind::Outside,
     );
     back_painter.text(
         back_rect.center(),
         egui::Align2::CENTER_CENTER,
-        "‹  BACK TO LIBRARY",
+        "‹   RETURN TO LIBRARY",
         egui::FontId::monospace(8.5),
-        egui::Color32::from_rgb(235, 197, 131),
+        egui::Color32::from_rgb(235, 203, 151),
     );
     if back_response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         ui.ctx().request_repaint();
     }
 
-    ui.add_space(24.0);
+    ui.add_space(29.0);
     ui.label(
-        egui::RichText::new("N E X U S   /   D E L U X E   C O L L E C T I O N")
+        egui::RichText::new("N E X U S   /   S I G N A T U R E   S E R I E S")
             .size(9.0)
             .strong()
-            .color(egui::Color32::from_rgb(206, 164, 100)),
+            .color(egui::Color32::from_rgb(208, 166, 105)),
+    );
+    ui.add_space(8.0);
+    ui.label(
+        egui::RichText::new("Worlds beyond the ordinary.")
+            .size(31.0)
+            .strong()
+            .color(egui::Color32::from_rgb(247, 235, 215)),
     );
     ui.add_space(7.0);
     ui.label(
-        egui::RichText::new("WORLDS BEYOND THE ORDINARY")
-            .size(29.0)
-            .strong()
-            .color(egui::Color32::from_rgb(250, 229, 193)),
+        egui::RichText::new(
+            "FIVE CURATED EXPERIENCES     /     LIVE ATMOSPHERIC PREVIEWS     /     BUILT FOR NEXUS",
+        )
+        .size(8.0)
+        .color(egui::Color32::from_rgb(160, 139, 111)),
     );
-    ui.add_space(5.0);
-    ui.label(
-        egui::RichText::new("FIVE SIGNATURE EXPERIENCES  ·  GPU-ACCELERATED DETAIL  ·  NO PAYWALL")
-            .size(8.0)
-            .color(egui::Color32::from_rgb(171, 137, 91)),
-    );
-    ui.add_space(22.0);
 
-    const MAX_COLUMNS: usize = 3;
-    const MAX_ROWS: usize = 3;
+    // A restrained gold rule gives the header a visual endpoint and a little
+    // breathing room before the worlds begin.
+    ui.add_space(20.0);
+    let rule_width = ui.available_width().min(1450.0);
+    let (rule_rect, _) = ui.allocate_exact_size(
+        egui::vec2(rule_width, 1.0),
+        egui::Sense::hover(),
+    );
+    ui.painter().line_segment(
+        [rule_rect.left_center(), rule_rect.right_center()],
+        egui::Stroke::new(
+            1.0_f32,
+            egui::Color32::from_rgba_unmultiplied(177, 133, 74, 105),
+        ),
+    );
+    ui.add_space(23.0);
+
     let worlds = [
         AnimationKind::CarmineEye,
         AnimationKind::LiminalArchive,
@@ -2803,27 +2843,35 @@ fn show_environment_plus_page(ui: &mut egui::Ui, time: f32) -> (bool, Option<Ani
         AnimationKind::Ton618,
         AnimationKind::FairyFountain,
     ];
+
+    // Two spacious columns on desktop make each world feel like a showcase
+    // rather than a tile in a wall. Compact windows gracefully become a list.
     let available = ui.available_width();
-    let columns = if available >= 900.0 {
-        MAX_COLUMNS
-    } else if available >= 590.0 {
-        2
+    let content_width = available.min(1500.0);
+    let columns = if content_width >= 1000.0 { 2 } else { 1 };
+    let gap = if columns == 2 { 28.0_f32 } else { 0.0_f32 };
+    let card_width = if columns == 2 {
+        ((content_width - gap) / 2.0).clamp(460.0, 700.0)
     } else {
-        1
+        content_width.min(920.0)
     };
-    let gap = 14.0;
-    let card_width = ((available - gap * (columns - 1) as f32) / columns as f32)
-        .clamp(250.0, 480.0);
-    let card_height = if card_width < 390.0 { 212.0 } else { 238.0 };
-    let visible_count = worlds.len().min(MAX_COLUMNS * MAX_ROWS);
+    let card_height = if card_width >= 560.0 {
+        278.0
+    } else if card_width >= 420.0 {
+        262.0
+    } else {
+        246.0
+    };
+    let row_gap = if columns == 2 { 25.0 } else { 20.0 };
     let mut launch = None;
 
-    for start in (0..visible_count).step_by(columns) {
-        let row_end = (start + columns).min(visible_count);
+    for start in (0..worlds.len()).step_by(columns) {
+        let row_end = (start + columns).min(worlds.len());
         let row_count = row_end - start;
         let row_width = row_count as f32 * card_width
             + row_count.saturating_sub(1) as f32 * gap;
         let left_pad = ((available - row_width) * 0.5).max(0.0);
+
         ui.horizontal(|row_ui| {
             row_ui.spacing_mut().item_spacing.x = 0.0;
             row_ui.add_space(left_pad);
@@ -2843,14 +2891,32 @@ fn show_environment_plus_page(ui: &mut egui::Ui, time: f32) -> (bool, Option<Ani
                 }
             }
         });
-        ui.add_space(12.0);
+        ui.add_space(row_gap);
     }
 
-    ui.add_space(12.0);
-    ui.label(
-        egui::RichText::new("THE DELUXE COLLECTION IS BUILT FOR THE FULL NEXUS EXPERIENCE.")
-            .size(7.5)
-            .color(egui::Color32::from_rgb(125, 102, 74)),
+    ui.add_space(5.0);
+    let footer_width = ui.available_width().min(1450.0);
+    let (footer_rect, _) = ui.allocate_exact_size(
+        egui::vec2(footer_width, 34.0),
+        egui::Sense::hover(),
+    );
+    let footer_painter = ui.painter();
+    footer_painter.line_segment(
+        [
+            egui::pos2(footer_rect.left(), footer_rect.top() + 1.0),
+            egui::pos2(footer_rect.right(), footer_rect.top() + 1.0),
+        ],
+        egui::Stroke::new(
+            1.0_f32,
+            egui::Color32::from_rgba_unmultiplied(177, 133, 74, 75),
+        ),
+    );
+    footer_painter.text(
+        footer_rect.center(),
+        egui::Align2::CENTER_CENTER,
+        "THE DELUXE COLLECTION   ·   FIVE WORLDS, EACH WITH ITS OWN ATMOSPHERE",
+        egui::FontId::monospace(7.5),
+        egui::Color32::from_rgb(135, 113, 87),
     );
 
     (back_response.clicked(), launch)
@@ -2864,54 +2930,130 @@ fn deluxe_environment_card(
     height: f32,
     time: f32,
 ) -> Option<AnimationKind> {
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
+    let (slot_rect, response) =
+        ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
     let hover = ui.ctx().animate_value_with_time(
         egui::Id::new(format!("nexus_deluxe_hover_{}", environment_key(kind))),
         if response.hovered() { 1.0 } else { 0.0 },
-        0.2,
+        0.19,
     );
     let palette = palette_for(kind);
     let painter = ui.painter();
 
+    // The card itself lifts, while its shadow and ambient tint deepen smoothly.
+    let lift = hover * 5.0;
+    let rect = slot_rect.translate(egui::vec2(0.0, -lift));
+    let shadow_rect = rect.translate(egui::vec2(0.0, 7.0 + hover * 2.0));
     painter.rect_filled(
-        rect.expand(2.0 + hover * 3.0),
-        14.0,
+        shadow_rect.expand(2.0 + hover * 3.0),
+        18.0,
+        egui::Color32::from_rgba_unmultiplied(0, 0, 0, (92.0 + hover * 38.0) as u8),
+    );
+    painter.rect_filled(
+        rect.expand(3.0 + hover * 5.0),
+        19.0,
         egui::Color32::from_rgba_unmultiplied(
             palette.middle[0],
             palette.middle[1],
             palette.middle[2],
-            (5.0 + hover * 17.0) as u8,
+            (8.0 + hover * 30.0) as u8,
         ),
     );
-    painter.rect_filled(rect, 13.0, egui::Color32::from_rgb(12, 12, 17));
+    painter.rect_filled(
+        rect,
+        17.0,
+        egui::Color32::from_rgb(11, 13, 19),
+    );
+    painter.rect_filled(
+        rect.shrink(1.0),
+        16.0,
+        egui::Color32::from_rgba_unmultiplied(17, 19, 26, 245),
+    );
     painter.rect_stroke(
         rect,
-        13.0,
+        17.0,
         egui::Stroke::new(
-            0.9_f32 + hover * 1.1,
-            egui::Color32::from_rgb(
-                (palette.end[0] as f32 * (0.34 + hover * 0.38)) as u8,
-                (palette.end[1] as f32 * (0.34 + hover * 0.38)) as u8,
-                (palette.end[2] as f32 * (0.34 + hover * 0.38)) as u8,
+            1.0_f32 + hover * 1.0,
+            egui::Color32::from_rgba_unmultiplied(
+                (palette.end[0] as f32 * (0.50 + hover * 0.35)) as u8,
+                (palette.end[1] as f32 * (0.50 + hover * 0.35)) as u8,
+                (palette.end[2] as f32 * (0.50 + hover * 0.35)) as u8,
+                (125.0 + hover * 100.0) as u8,
             ),
         ),
         egui::StrokeKind::Outside,
     );
+
+    // Fine gold/cyan edgework and a travelling highlight make hover state visible
+    // without turning the whole collection into a flashing neon panel.
     painter.line_segment(
-        [rect.left_top() + egui::vec2(16.0, 1.0), rect.right_top() + egui::vec2(-16.0, 1.0)],
+        [
+            rect.left_top() + egui::vec2(22.0, 1.0),
+            rect.right_top() + egui::vec2(-22.0, 1.0),
+        ],
         egui::Stroke::new(
-            1.1_f32 + hover * 0.7,
-            egui::Color32::from_rgba_unmultiplied(palette.end[0], palette.end[1], palette.end[2], (95.0 + hover * 105.0) as u8),
+            1.2_f32 + hover * 0.8,
+            egui::Color32::from_rgba_unmultiplied(
+                palette.end[0],
+                palette.end[1],
+                palette.end[2],
+                (100.0 + hover * 130.0) as u8,
+            ),
         ),
     );
+    if hover > 0.04 {
+        let travel = (time * 0.32 + index as f32 * 0.21).rem_euclid(1.0);
+        let sweep_x = rect.left() + 24.0 + travel * (rect.width() - 48.0);
+        painter.line_segment(
+            [
+                egui::pos2(sweep_x - 27.0, rect.top() + 2.0),
+                egui::pos2(sweep_x + 27.0, rect.top() + 2.0),
+            ],
+            egui::Stroke::new(
+                1.7_f32,
+                egui::Color32::from_rgba_unmultiplied(255, 231, 190, (65.0 + hover * 165.0) as u8),
+            ),
+        );
+    }
 
-    let compact = width < 390.0;
-    let preview_width = if compact { width * 0.43 } else { width * 0.47 };
-    let preview_height = (height * 0.75).min(186.0);
-    let preview_rect = egui::Rect::from_center_size(
-        egui::pos2(rect.right() - preview_width * 0.52 - 12.0, rect.center().y + 3.0),
-        egui::vec2(preview_width, preview_height),
+    // Right-hand preview window: larger, clearly framed, and treated like a
+    // live exhibit instead of a small illustration floating on the card.
+    let compact = width < 500.0;
+    let preview_width = if compact { width * 0.43 } else { width * 0.43 };
+    let preview_panel = egui::Rect::from_min_max(
+        egui::pos2(rect.right() - preview_width - 20.0, rect.top() + 22.0),
+        egui::pos2(rect.right() - 18.0, rect.bottom() - 21.0),
     );
+    painter.rect_filled(
+        preview_panel.expand(2.0 + hover * 2.0),
+        13.0,
+        egui::Color32::from_rgba_unmultiplied(
+            palette.end[0],
+            palette.end[1],
+            palette.end[2],
+            (8.0 + hover * 23.0) as u8,
+        ),
+    );
+    painter.rect_filled(
+        preview_panel,
+        12.0,
+        egui::Color32::from_rgb(5, 8, 13),
+    );
+    painter.rect_stroke(
+        preview_panel,
+        12.0,
+        egui::Stroke::new(
+            0.9_f32 + hover * 0.65,
+            egui::Color32::from_rgba_unmultiplied(
+                palette.end[0],
+                palette.end[1],
+                palette.end[2],
+                (80.0 + hover * 100.0) as u8,
+            ),
+        ),
+        egui::StrokeKind::Inside,
+    );
+    let preview_rect = preview_panel.shrink(6.0).translate(egui::vec2(0.0, -hover * 1.3));
     match kind {
         AnimationKind::CarmineEye => paint_carmine_preview(painter, preview_rect, time),
         AnimationKind::LiminalArchive => paint_liminal_preview(painter, preview_rect, time),
@@ -2921,81 +3063,169 @@ fn deluxe_environment_card(
         AnimationKind::TheLongHour => paint_long_hour_preview(painter, preview_rect, time),
         _ => {}
     }
+    painter.text(
+        preview_panel.left_top() + egui::vec2(9.0, 9.0),
+        egui::Align2::LEFT_TOP,
+        "LIVE PREVIEW",
+        egui::FontId::monospace(6.2),
+        egui::Color32::from_rgba_unmultiplied(235, 220, 193, (150.0 + hover * 85.0) as u8),
+    );
+    painter.circle_filled(
+        preview_panel.right_top() + egui::vec2(-10.0, 11.0),
+        2.2,
+        egui::Color32::from_rgb(113, 218, 164),
+    );
 
-    let left = rect.left() + 19.0;
-    let title_size = if compact { 15.0 } else { 18.0 };
-    let title_color = egui::Color32::from_rgb(248, 228, 198);
-    let muted = egui::Color32::from_rgb(176, 150, 117);
+    // A subtle separator keeps the text and the artwork from competing.
+    let content_right = preview_panel.left() - 18.0;
+    painter.line_segment(
+        [
+            egui::pos2(content_right, rect.top() + 29.0),
+            egui::pos2(content_right, rect.bottom() - 28.0),
+        ],
+        egui::Stroke::new(
+            1.0_f32,
+            egui::Color32::from_rgba_unmultiplied(palette.end[0], palette.end[1], palette.end[2], 62),
+        ),
+    );
+
+    let left = rect.left() + 24.0;
+    let title_size = if compact { 16.0 } else { 19.0 };
+    let title_color = egui::Color32::from_rgb(248, 238, 219);
+    let muted = egui::Color32::from_rgb(175, 164, 146);
     let index_label = match index {
-        0 => "01 / SIGNATURE",
-        1 => "02 / LIMINAL HORROR",
-        2 => "03 / DEEP SPACE",
-        3 => "04 / QUASAR",
-        4 => "05 / FAIRY FOUNTAIN",
-        5 => "06 / THE LONG HOUR",
-        _ => "DELUXE EXPERIENCE",
+        0 => "01   /   SIGNATURE EXPERIENCE",
+        1 => "02   /   LIMINAL HORROR",
+        2 => "03   /   DEEP SPACE",
+        3 => "04   /   COSMIC PHENOMENON",
+        4 => "05   /   FANTASY SANCTUARY",
+        _ => "SIGNATURE EXPERIENCE",
     };
-    let description = match kind {
-        AnimationKind::CarmineEye => "A LIVING EYE THAT TRACKS YOUR GAZE.",
-        AnimationKind::LiminalArchive => "LEVEL 0: AN EMPTY, ENDLESS MAZE OF YELLOW OFFICE ROOMS.",
-        AnimationKind::MilkyWay => "A DETAILED BARRED SPIRAL WITH DUST LANES AND STAR-FORMING ARMS.",
-        AnimationKind::Ton618 => "AN ULTRAMASSIVE QUASAR WITH A WARPED, LUMINOUS ACCRETION DISK.",
-        AnimationKind::FairyFountain => "A SUNLIT MEADOW LEADS TO AN ANCIENT, GILDED FAIRY SHRINE.",
-        AnimationKind::TheLongHour => "A COLOSSAL CLOCK TOWER KEEPS TIME OVER AN ENDLESS RUST-RED DESERT.",
-        _ => "",
+    let (description_a, description_b) = match kind {
+        AnimationKind::CarmineEye => (
+            "An organic crimson iris reacts to your cursor.",
+            "A living eye rendered with shifting detail.",
+        ),
+        AnimationKind::LiminalArchive => (
+            "An endless maze of yellow office rooms,",
+            "where the fluorescent lights never feel safe.",
+        ),
+        AnimationKind::MilkyWay => (
+            "A barred spiral galaxy with luminous arms,",
+            "dense star fields and intricate dust lanes.",
+        ),
+        AnimationKind::Ton618 => (
+            "An ultramassive black hole bends its disk",
+            "into a brilliant gravitational halo.",
+        ),
+        AnimationKind::FairyFountain => (
+            "A sunlit meadow surrounds an ancient shrine,",
+            "with drifting fairies and a golden Triforce.",
+        ),
+        AnimationKind::TheLongHour => (
+            "A colossal clock tower watches over",
+            "an endless rust-red desert.",
+        ),
+        _ => ("A signature world from the NEXUS collection.", "Explore its unique atmosphere."),
     };
     let feature = match kind {
-        AnimationKind::CarmineEye => "POINTER GAZE  ·  MORPHING IRIS  ·  CRIMSON GLOW",
-        AnimationKind::LiminalArchive => "HOLD LEFT CLICK  ·  MOVE CURSOR TO AIM FLASHLIGHT",
-        AnimationKind::MilkyWay => "LEFT CLICK  ·  PAUSE / RESUME SLOW ROTATION",
-        AnimationKind::Ton618 => "LENSING  ·  PHOTON RING  ·  HOT DISK",
-        AnimationKind::FairyFountain => "FLOWER SHRINE  ·  FAIRY LIGHTS  ·  GOLDEN TRIAD",
-        AnimationKind::TheLongHour => "MOVING CLOCK HANDS  ·  EXPOSED GEARS  ·  SWINGING PENDULUM",
-        _ => "",
+        AnimationKind::CarmineEye => "POINTER-TRACKING IRIS  ·  GPU RENDER",
+        AnimationKind::LiminalArchive => "HOLD CLICK TO AIM YOUR FLASHLIGHT",
+        AnimationKind::MilkyWay => "CLICK TO PAUSE  /  RESUME ROTATION",
+        AnimationKind::Ton618 => "GRAVITATIONAL LENSING  ·  PHOTON RING",
+        AnimationKind::FairyFountain => "FAIRY LIGHTS  ·  GILDED SHRINE  ·  TRIFORCE",
+        AnimationKind::TheLongHour => "MOVING HANDS  ·  GEARS  ·  PENDULUM",
+        _ => "A DISTINCTIVE NEXUS EXPERIENCE",
     };
+
     painter.text(
-        egui::pos2(left, rect.top() + 27.0),
+        egui::pos2(left, rect.top() + 31.0),
         egui::Align2::LEFT_CENTER,
         index_label,
-        egui::FontId::monospace(7.2),
+        egui::FontId::monospace(7.4),
         muted,
     );
     painter.text(
-        egui::pos2(left, rect.top() + 61.0),
+        egui::pos2(left, rect.top() + 72.0 - hover * 1.0),
         egui::Align2::LEFT_CENTER,
         kind.name().to_ascii_uppercase(),
         egui::FontId::monospace(title_size),
         title_color,
     );
     painter.text(
-        egui::pos2(left, rect.top() + 91.0),
+        egui::pos2(left, rect.top() + 111.0),
         egui::Align2::LEFT_CENTER,
-        description,
-        egui::FontId::monospace(if compact { 5.3 } else { 6.2 }),
+        description_a,
+        egui::FontId::proportional(9.8),
         muted,
     );
     painter.text(
-        egui::pos2(left, rect.bottom() - 34.0),
+        egui::pos2(left, rect.top() + 128.0),
         egui::Align2::LEFT_CENTER,
-        feature,
-        egui::FontId::monospace(if compact { 4.8 } else { 5.6 }),
-        egui::Color32::from_rgb(palette.end[0], palette.end[1], palette.end[2]),
+        description_b,
+        egui::FontId::proportional(9.8),
+        muted,
+    );
+    painter.line_segment(
+        [
+            egui::pos2(left, rect.top() + 157.0),
+            egui::pos2(content_right - 12.0, rect.top() + 157.0),
+        ],
+        egui::Stroke::new(
+            1.0_f32,
+            egui::Color32::from_rgba_unmultiplied(194, 164, 119, 54),
+        ),
     );
     painter.text(
-        egui::pos2(rect.right() - 15.0, rect.bottom() - 15.0),
-        egui::Align2::RIGHT_CENTER,
-        "ENTER  ›",
-        egui::FontId::monospace(6.5),
-        egui::Color32::from_rgb(237, 199, 144),
+        egui::pos2(left, rect.top() + 179.0),
+        egui::Align2::LEFT_CENTER,
+        "SIGNATURE INTERACTION",
+        egui::FontId::monospace(6.7),
+        egui::Color32::from_rgb(139, 125, 105),
+    );
+    painter.text(
+        egui::pos2(left, rect.top() + 201.0),
+        egui::Align2::LEFT_CENTER,
+        feature,
+        egui::FontId::monospace(if compact { 5.6 } else { 6.5 }),
+        egui::Color32::from_rgb(palette.end[0], palette.end[1], palette.end[2]),
+    );
+
+    let cta_rect = egui::Rect::from_min_size(
+        egui::pos2(left, rect.bottom() - 42.0),
+        egui::vec2(if compact { 142.0 } else { 158.0 }, 25.0),
+    );
+    painter.rect_filled(
+        cta_rect,
+        7.0,
+        egui::Color32::from_rgba_unmultiplied(190, 143, 77, (12.0 + hover * 36.0) as u8),
+    );
+    painter.rect_stroke(
+        cta_rect,
+        7.0,
+        egui::Stroke::new(
+            0.9_f32 + hover * 0.7,
+            egui::Color32::from_rgba_unmultiplied(211, 171, 111, (95.0 + hover * 115.0) as u8),
+        ),
+        egui::StrokeKind::Outside,
+    );
+    painter.text(
+        cta_rect.center(),
+        egui::Align2::CENTER_CENTER,
+        "OPEN EXPERIENCE   ›",
+        egui::FontId::monospace(7.0),
+        egui::Color32::from_rgb(240, 216, 177),
     );
 
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if hover > 0.001 && hover < 0.999 {
         ui.ctx().request_repaint();
     }
+
     if response.clicked() { Some(kind) } else { None }
 }
-
 
 fn paint_ton618_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
     painter.rect_filled(rect, 5.0, egui::Color32::from_rgb(4, 6, 13));

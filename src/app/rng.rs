@@ -238,7 +238,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut RngPage) -> bool {
     }
 
     let panel_width = screen.width().min(940.0).max(300.0);
-    let panel_height = screen.height().sub(68.0).max(390.0).min(690.0);
+    let panel_height = (screen.height() - 68.0).max(390.0).min(690.0);
     let panel = egui::Rect::from_center_size(
         egui::pos2(screen.center().x, screen.center().y + 8.0),
         egui::vec2(panel_width, panel_height),

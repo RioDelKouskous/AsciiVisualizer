@@ -170,7 +170,7 @@ impl Visualizer {
             carmine_eye_gpu_enabled: saved_settings.carmine_eye_gpu_enabled,
             discord_rpc,
             game_2048: game_2048::Game2048::new(),
-            rng_page: rng::RngPage::default(),
+            rng_page: rng::RngPage::new(saved_settings.rng_aura_counts, saved_settings.rng_discoveries),
             matrix_hack_unlocked: saved_settings.matrix_hack_unlocked,
             matrix_hack_seen: saved_settings.matrix_hack_seen,
             origin_knowledge_record_unlocked: saved_settings.archive_origin_knowledge_unlocked,

@@ -46,6 +46,9 @@ pub struct Settings {
     pub nexus_os_unlocked: bool,
     pub nexus_os_icon_seen: bool,
     pub nexus_os_lore_progress: u8,
+    /// Per-aura discovery counts, persisted locally in the user's AppData/NEXUS/settings.txt.
+    pub rng_aura_counts: [u32; 6],
+    pub rng_discoveries: u64,
 }
 
 impl Default for Settings {
@@ -80,6 +83,8 @@ impl Default for Settings {
             nexus_os_unlocked: false,
             nexus_os_icon_seen: false,
             nexus_os_lore_progress: 0,
+            rng_aura_counts: [0; 6],
+            rng_discoveries: 0,
         }
     }
 }
@@ -291,6 +296,18 @@ fn parse_contents(contents: &str) -> Settings {
                     settings.nexus_os_lore_progress = progress.min(2);
                 }
             }
+            "rng_aura_counts" => {
+                for (index, part) in value.split(',').take(6).enumerate() {
+                    if let Ok(count) = part.trim().parse::<u32>() {
+                        settings.rng_aura_counts[index] = count.min(1_000_000);
+                    }
+                }
+            }
+            "rng_discoveries" => {
+                if let Ok(discoveries) = value.parse::<u64>() {
+                    settings.rng_discoveries = discoveries;
+                }
+            }
             _ => {
                 if let Some(environment) = key.strip_prefix("muffled.") {
                     if !environment.is_empty() {
@@ -361,6 +378,8 @@ fn looks_like_nexus_settings(contents: &str) -> bool {
                 | "nexus_os_unlocked"
                 | "nexus_os_icon_seen"
                 | "nexus_os_lore_progress"
+                | "rng_aura_counts"
+                | "rng_discoveries"
         ) || key.starts_with("muffled.")
             || key.starts_with("vault_code.")
     })
@@ -487,6 +506,17 @@ pub fn save(settings: Settings) {
         settings.nexus_os_lore_progress.min(2),
     );
 
+    contents.push_str(&format!(
+        "rng_aura_counts={},{},{},{},{},{}\\nrng_discoveries={}\\n",
+        settings.rng_aura_counts[0],
+        settings.rng_aura_counts[1],
+        settings.rng_aura_counts[2],
+        settings.rng_aura_counts[3],
+        settings.rng_aura_counts[4],
+        settings.rng_aura_counts[5],
+        settings.rng_discoveries,
+    ));
+
     for (environment, enabled) in settings.muffled_environments {
         if environment
             .chars()
@@ -508,6 +538,18 @@ pub fn save(settings: Settings) {
     if let Err(error) = fs::write(&path, contents) {
         eprintln!("Could not save NEXUS settings: {error}");
     }
+}
+
+/// Record one completed aura discovery in the local NEXUS datastore.
+/// Returns the updated collection snapshot so the UI can stay in sync.
+pub fn record_rng_aura(index: usize) -> Option<([u32; 6], u64)> {
+    let mut settings = load();
+    let count = settings.rng_aura_counts.get_mut(index)?;
+    *count = count.saturating_add(1);
+    settings.rng_discoveries = settings.rng_discoveries.saturating_add(1);
+    let snapshot = (settings.rng_aura_counts, settings.rng_discoveries);
+    save(settings);
+    Some(snapshot)
 }
 
 pub fn redeem_vault_code(code: &str) -> VaultRedeemResult {

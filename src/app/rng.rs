@@ -1,139 +1,162 @@
 use eframe::egui;
-use rand::Rng;
 
 const BG: egui::Color32 = egui::Color32::from_rgb(5, 8, 15);
-const PANEL: egui::Color32 = egui::Color32::from_rgb(9, 15, 25);
-const TEXT: egui::Color32 = egui::Color32::from_rgb(229, 239, 247);
-const MUTED: egui::Color32 = egui::Color32::from_rgb(112, 132, 151);
-const VIOLET: egui::Color32 = egui::Color32::from_rgb(183, 142, 255);
+const TEXT: egui::Color32 = egui::Color32::from_rgb(231, 240, 247);
+const MUTED: egui::Color32 = egui::Color32::from_rgb(132, 151, 169);
+const ACCENT: egui::Color32 = egui::Color32::from_rgb(129, 188, 236);
+const AURA_COUNT: usize = 6;
+const REVEAL_DURATION: f64 = 1.35;
 
 #[derive(Clone, Copy)]
 struct Aura {
     name: &'static str,
     rarity: &'static str,
-    chance: &'static str,
     color: [u8; 3],
     subtitle: &'static str,
-    weight: u32,
 }
 
-const AURAS: [Aura; 6] = [
+const AURAS: [Aura; AURA_COUNT] = [
     Aura {
         name: "STATIC",
         rarity: "COMMON",
-        chance: "1 IN 2",
         color: [151, 174, 193],
         subtitle: "A quiet shimmer in the signal noise.",
-        weight: 500_000,
     },
     Aura {
         name: "EMBER",
         rarity: "UNCOMMON",
-        chance: "1 IN 4",
         color: [244, 139, 76],
         subtitle: "A warm spark that refuses to fade.",
-        weight: 250_000,
     },
     Aura {
         name: "TIDAL",
         rarity: "RARE",
-        chance: "1 IN 7",
         color: [78, 198, 211],
         subtitle: "A slow current suspended in the air.",
-        weight: 150_000,
     },
     Aura {
         name: "RIFT",
         rarity: "EPIC",
-        chance: "1 IN 14",
         color: [169, 112, 255],
         subtitle: "A fracture in the space around you.",
-        weight: 70_000,
     },
     Aura {
         name: "SOLAR CROWN",
         rarity: "LEGENDARY",
-        chance: "1 IN 40",
         color: [255, 202, 105],
         subtitle: "A miniature sunrise with a will of its own.",
-        weight: 25_000,
     },
     Aura {
         name: "NULL//STAR",
         rarity: "MYTHIC",
-        chance: "1 IN 200",
         color: [247, 113, 192],
         subtitle: "A signal from somewhere outside the index.",
-        weight: 5_000,
     },
 ];
 
-#[derive(Default)]
+const UNKNOWN_AURA: Aura = Aura {
+    name: "UNKNOWN",
+    rarity: "UNRESOLVED",
+    color: [138, 158, 180],
+    subtitle: "An unclassified signature is forming.",
+};
+
 pub struct RngPage {
+    counts: [u32; AURA_COUNT],
+    discoveries: u64,
     latest: Option<usize>,
+    selected: Option<usize>,
     pending: Option<usize>,
     roll_started_at: Option<f64>,
-    rolls: u64,
+    inventory_open: bool,
 }
 
-fn pick_aura() -> usize {
-    let value = rand::rng().random_range(0_u32..1_000_000_u32);
-    let mut cumulative = 0_u32;
-    for (index, aura) in AURAS.iter().enumerate() {
-        cumulative += aura.weight;
-        if value < cumulative {
-            return index;
+impl Default for RngPage {
+    fn default() -> Self {
+        Self::new([0; AURA_COUNT], 0)
+    }
+}
+
+impl RngPage {
+    pub fn new(counts: [u32; AURA_COUNT], discoveries: u64) -> Self {
+        let latest = counts.iter().rposition(|count| *count > 0);
+        Self {
+            counts,
+            discoveries,
+            latest,
+            selected: latest,
+            pending: None,
+            roll_started_at: None,
+            inventory_open: false,
         }
     }
-    AURAS.len() - 1
+
+    fn next_undiscovered(&self) -> Option<usize> {
+        self.counts.iter().position(|count| *count == 0)
+    }
+
+    fn collection_size(&self) -> usize {
+        self.counts.iter().filter(|count| **count > 0).count()
+    }
+
+    fn complete_pending(&mut self) {
+        let Some(index) = self.pending.take() else {
+            return;
+        };
+        if let Some((counts, discoveries)) = crate::settings::record_rng_aura(index) {
+            self.counts = counts;
+            self.discoveries = discoveries;
+            self.latest = Some(index);
+            self.selected = Some(index);
+        }
+        self.roll_started_at = None;
+    }
 }
 
-fn rarity_color(aura: Aura) -> egui::Color32 {
+fn aura_color(aura: Aura) -> egui::Color32 {
     egui::Color32::from_rgb(aura.color[0], aura.color[1], aura.color[2])
 }
 
-fn paint_aura(painter: &egui::Painter, center: egui::Pos2, radius: f32, aura: Aura, time: f32, rolling: bool) {
-    let color = rarity_color(aura);
-    let pulse = 0.5 + 0.5 * (time * if rolling { 8.0 } else { 1.8 }).sin();
-    let halo = radius * (1.25 + pulse * 0.18);
+fn paint_aura(painter: &egui::Painter, center: egui::Pos2, radius: f32, aura: Aura, time: f32, active: bool) {
+    let color = aura_color(aura);
+    let pulse = 0.5 + 0.5 * (time * if active { 5.2 } else { 1.45 }).sin();
+    let alpha = if active { 32 } else { 24 };
 
     painter.circle_filled(
         center,
-        halo,
+        radius * (1.72 + pulse * 0.10),
         egui::Color32::from_rgba_unmultiplied(
-            aura.color[0], aura.color[1], aura.color[2],
-            if rolling { 19 } else { 29 },
+            aura.color[0], aura.color[1], aura.color[2], alpha,
         ),
     );
-    painter.circle_stroke(
-        center,
-        radius * 1.48,
-        egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(
-            aura.color[0], aura.color[1], aura.color[2], 95,
-        )),
-    );
-    painter.circle_stroke(
-        center,
-        radius * 1.23,
-        egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(
-            aura.color[0], aura.color[1], aura.color[2], 150,
-        )),
-    );
-
-    for index in 0..12 {
-        let angle = index as f32 * std::f32::consts::TAU / 12.0
-            + time * if rolling { 1.3 } else { 0.12 };
-        let inner = radius * 1.34;
-        let outer = radius * if index % 3 == 0 { 1.66 } else { 1.53 };
-        let start = center + egui::vec2(angle.cos() * inner, angle.sin() * inner);
-        let end = center + egui::vec2(angle.cos() * outer, angle.sin() * outer);
-        painter.line_segment(
-            [start, end],
+    for (scale, opacity) in [(1.48, 62), (1.22, 104), (0.96, 178)] {
+        painter.circle_stroke(
+            center,
+            radius * scale,
             egui::Stroke::new(
-                if index % 3 == 0 { 1.7 } else { 0.9 },
+                if scale > 1.3 { 0.8 } else { 1.15 },
+                egui::Color32::from_rgba_unmultiplied(
+                    aura.color[0], aura.color[1], aura.color[2], opacity,
+                ),
+            ),
+        );
+    }
+
+    for index in 0..8 {
+        let angle = index as f32 * std::f32::consts::TAU / 8.0
+            + time * if active { 0.72 } else { 0.10 };
+        let inner = radius * 1.28;
+        let outer = radius * if index % 2 == 0 { 1.52 } else { 1.42 };
+        painter.line_segment(
+            [
+                center + egui::vec2(angle.cos() * inner, angle.sin() * inner),
+                center + egui::vec2(angle.cos() * outer, angle.sin() * outer),
+            ],
+            egui::Stroke::new(
+                if index % 2 == 0 { 1.4 } else { 0.8 },
                 egui::Color32::from_rgba_unmultiplied(
                     aura.color[0], aura.color[1], aura.color[2],
-                    if index % 3 == 0 { 205 } else { 115 },
+                    if index % 2 == 0 { 190 } else { 95 },
                 ),
             ),
         );
@@ -141,37 +164,238 @@ fn paint_aura(painter: &egui::Painter, center: egui::Pos2, radius: f32, aura: Au
 
     painter.circle_filled(
         center,
-        radius,
+        radius * 0.69,
         egui::Color32::from_rgba_unmultiplied(
-            aura.color[0], aura.color[1], aura.color[2], 37,
+            aura.color[0], aura.color[1], aura.color[2], 36,
         ),
     );
     painter.circle_stroke(
         center,
-        radius * 0.72,
-        egui::Stroke::new(1.2, color),
+        radius * 0.62,
+        egui::Stroke::new(1.0, color),
     );
     painter.circle_filled(
         center,
-        radius * 0.43,
+        radius * (0.27 + pulse * 0.035),
         egui::Color32::from_rgba_unmultiplied(
-            aura.color[0], aura.color[1], aura.color[2], (105.0 + pulse * 80.0) as u8,
+            aura.color[0], aura.color[1], aura.color[2], 170,
         ),
     );
-    painter.circle_filled(center, radius * 0.19, egui::Color32::WHITE);
+    painter.circle_filled(center, radius * 0.11, egui::Color32::WHITE);
 
-    // Small orbiting points make each aura read as an energy signature.
-    for index in 0..4 {
-        let angle = time * (if index % 2 == 0 { 0.7 } else { -0.5 })
-            + index as f32 * std::f32::consts::FRAC_PI_2;
-        let orbit = radius * 1.10;
-        let point = center + egui::vec2(angle.cos() * orbit, angle.sin() * orbit);
+    for index in 0..3 {
+        let angle = time * (0.34 + index as f32 * 0.12)
+            + index as f32 * std::f32::consts::TAU / 3.0;
+        let orbit = radius * 1.06;
         painter.circle_filled(
-            point,
-            if index % 2 == 0 { 3.0 } else { 2.0 },
+            center + egui::vec2(angle.cos() * orbit, angle.sin() * orbit),
+            2.2 + (index % 2) as f32,
             color,
         );
     }
+}
+
+fn glass_panel(painter: &egui::Painter, rect: egui::Rect, fill_alpha: u8) {
+    painter.rect_filled(
+        rect,
+        9.0,
+        egui::Color32::from_rgba_unmultiplied(10, 17, 28, fill_alpha),
+    );
+    painter.rect_stroke(
+        rect,
+        9.0,
+        egui::Stroke::new(
+            0.85,
+            egui::Color32::from_rgba_unmultiplied(123, 164, 198, 105),
+        ),
+        egui::StrokeKind::Inside,
+    );
+}
+
+fn small_button(
+    ui: &mut egui::Ui,
+    rect: egui::Rect,
+    id: &'static str,
+    label: &str,
+    accent: egui::Color32,
+) -> egui::Response {
+    let response = ui.interact(rect, egui::Id::new(id), egui::Sense::click());
+    let painter = ui.painter();
+    let fill_alpha = if response.hovered() { 205 } else { 150 };
+    painter.rect_filled(
+        rect,
+        7.0,
+        egui::Color32::from_rgba_unmultiplied(17, 27, 41, fill_alpha),
+    );
+    painter.rect_stroke(
+        rect,
+        7.0,
+        egui::Stroke::new(
+            if response.hovered() { 1.15 } else { 0.75 },
+            egui::Color32::from_rgba_unmultiplied(
+                accent.r(), accent.g(), accent.b(),
+                if response.hovered() { 220 } else { 120 },
+            ),
+        ),
+        egui::StrokeKind::Inside,
+    );
+    painter.text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        label,
+        egui::FontId::monospace(8.5),
+        if response.hovered() { TEXT } else { accent },
+    );
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    response
+}
+
+fn show_inventory(ui: &mut egui::Ui, state: &mut RngPage, screen: egui::Rect, time: f32) {
+    let width = screen.width().min(390.0).max(250.0);
+    let height = (screen.height() - 112.0).max(330.0).min(540.0);
+    let panel = egui::Rect::from_min_size(
+        egui::pos2(screen.right() - width - 18.0, screen.top() + 76.0),
+        egui::vec2(width, height),
+    );
+    let painter = ui.painter_at(panel);
+    glass_panel(&painter, panel, 226);
+
+    painter.text(
+        panel.left_top() + egui::vec2(20.0, 25.0),
+        egui::Align2::LEFT_CENTER,
+        "AURA STORAGE",
+        egui::FontId::monospace(12.0),
+        TEXT,
+    );
+    painter.text(
+        panel.left_top() + egui::vec2(20.0, 47.0),
+        egui::Align2::LEFT_CENTER,
+        format!("{}/{} DISCOVERED", state.collection_size(), AURA_COUNT),
+        egui::FontId::monospace(7.5),
+        MUTED,
+    );
+
+    let close_rect = egui::Rect::from_center_size(
+        panel.right_top() + egui::vec2(-24.0, 25.0),
+        egui::vec2(30.0, 28.0),
+    );
+    if small_button(ui, close_rect, "nexus_rng_inventory_close", "×", MUTED).clicked() {
+        state.inventory_open = false;
+        return;
+    }
+
+    let mut row_y = panel.top() + 78.0;
+    let row_height = 54.0;
+    let mut any = false;
+    for (index, aura) in AURAS.iter().enumerate() {
+        let count = state.counts[index];
+        if count == 0 {
+            continue;
+        }
+        any = true;
+        let row = egui::Rect::from_min_size(
+            egui::pos2(panel.left() + 12.0, row_y),
+            egui::vec2(panel.width() - 24.0, row_height - 5.0),
+        );
+        let selected = state.selected == Some(index);
+        painter.rect_filled(
+            row,
+            6.0,
+            egui::Color32::from_rgba_unmultiplied(
+                aura.color[0], aura.color[1], aura.color[2],
+                if selected { 37 } else { 17 },
+            ),
+        );
+        painter.rect_stroke(
+            row,
+            6.0,
+            egui::Stroke::new(
+                if selected { 1.0 } else { 0.6 },
+                egui::Color32::from_rgba_unmultiplied(
+                    aura.color[0], aura.color[1], aura.color[2],
+                    if selected { 150 } else { 65 },
+                ),
+            ),
+            egui::StrokeKind::Inside,
+        );
+        painter.circle_filled(
+            row.left_center() + egui::vec2(19.0, 0.0),
+            7.0,
+            egui::Color32::from_rgba_unmultiplied(
+                aura.color[0], aura.color[1], aura.color[2], 205,
+            ),
+        );
+        painter.circle_stroke(
+            row.left_center() + egui::vec2(19.0, 0.0),
+            10.0,
+            egui::Stroke::new(0.8, egui::Color32::from_rgba_unmultiplied(
+                aura.color[0], aura.color[1], aura.color[2], 115,
+            )),
+        );
+        painter.text(
+            row.left_top() + egui::vec2(42.0, 14.0),
+            egui::Align2::LEFT_CENTER,
+            aura.name,
+            egui::FontId::proportional(13.0),
+            aura_color(*aura),
+        );
+        painter.text(
+            row.left_top() + egui::vec2(42.0, 34.0),
+            egui::Align2::LEFT_CENTER,
+            aura.rarity,
+            egui::FontId::monospace(7.0),
+            MUTED,
+        );
+        painter.text(
+            row.right_center() - egui::vec2(12.0, 0.0),
+            egui::Align2::RIGHT_CENTER,
+            format!("×{count}"),
+            egui::FontId::monospace(9.0),
+            TEXT,
+        );
+
+        let response = ui.interact(
+            row,
+            egui::Id::new(("nexus_rng_inventory_item", index)),
+            egui::Sense::click(),
+        );
+        if response.clicked() {
+            state.selected = Some(index);
+        }
+        if response.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        row_y += row_height;
+    }
+
+    if !any {
+        painter.text(
+            panel.center() + egui::vec2(0.0, -9.0),
+            egui::Align2::CENTER_CENTER,
+            "NO AURAS DISCOVERED",
+            egui::FontId::monospace(9.0),
+            MUTED,
+        );
+        painter.text(
+            panel.center() + egui::vec2(0.0, 15.0),
+            egui::Align2::CENTER_CENTER,
+            "Your discoveries will appear here.",
+            egui::FontId::proportional(10.0),
+            MUTED,
+        );
+    }
+
+    painter.text(
+        egui::pos2(panel.center().x, panel.bottom() - 22.0),
+        egui::Align2::CENTER_CENTER,
+        format!("{} TOTAL DISCOVERIES", state.discoveries),
+        egui::FontId::monospace(7.0),
+        MUTED,
+    );
+
+    let _ = time;
 }
 
 pub fn show(ui: &mut egui::Ui, state: &mut RngPage) -> bool {
@@ -180,293 +404,229 @@ pub fn show(ui: &mut egui::Ui, state: &mut RngPage) -> bool {
     let time = ui.ctx().input(|input| input.time) as f32;
 
     painter.rect_filled(screen, 0.0, BG);
-    // Faint technical grid; it keeps the page grounded in the NEXUS visual language.
-    let grid = egui::Color32::from_rgba_unmultiplied(73, 100, 130, 17);
-    let spacing = 54.0;
-    let offset = (time * 3.0).rem_euclid(spacing);
-    let mut x = screen.left() - spacing + offset;
-    while x < screen.right() {
-        painter.line_segment(
-            [egui::pos2(x, screen.top()), egui::pos2(x, screen.bottom())],
-            egui::Stroke::new(0.6, grid),
+
+    // Low-contrast moving specks and a very soft radial atmosphere.
+    let center = screen.center();
+    for index in 0..72 {
+        let seed = index as f32;
+        let x_mix = ((seed * 71.7 + 19.0).sin() * 0.5 + 0.5).clamp(0.0, 1.0);
+        let y_mix = ((seed * 37.9 + 7.0).cos() * 0.5 + 0.5).clamp(0.0, 1.0);
+        let twinkle = 0.45 + 0.55 * (time * 0.55 + seed).sin().abs();
+        let point = egui::pos2(
+            screen.left() + x_mix * screen.width(),
+            screen.top() + y_mix * screen.height(),
         );
-        x += spacing;
-    }
-    let mut y = screen.top() - spacing + offset;
-    while y < screen.bottom() {
-        painter.line_segment(
-            [egui::pos2(screen.left(), y), egui::pos2(screen.right(), y)],
-            egui::Stroke::new(0.6, grid),
+        painter.circle_filled(
+            point,
+            if index % 9 == 0 { 1.35 } else { 0.7 },
+            egui::Color32::from_rgba_unmultiplied(140, 180, 218, (28.0 + twinkle * 36.0) as u8),
         );
-        y += spacing;
     }
+    painter.circle_filled(
+        egui::pos2(center.x, center.y - 20.0),
+        screen.height().min(screen.width()) * 0.34,
+        egui::Color32::from_rgba_unmultiplied(49, 80, 129, 10),
+    );
+
+    // Floating top HUD.
+    let top_bar = egui::Rect::from_min_size(
+        egui::pos2(screen.left() + 18.0, screen.top() + 16.0),
+        egui::vec2((screen.width() - 36.0).max(200.0), 48.0),
+    );
+    glass_panel(&painter, top_bar, 142);
 
     let back_rect = egui::Rect::from_min_size(
-        screen.left_top() + egui::vec2(24.0, 22.0),
-        egui::vec2(112.0, 34.0),
+        top_bar.left_top() + egui::vec2(10.0, 8.0),
+        egui::vec2(94.0, 32.0),
     );
-    let back_response = ui.interact(
-        back_rect,
-        egui::Id::new("nexus_rng_back"),
-        egui::Sense::click(),
-    );
-    let back_color = if back_response.hovered() {
-        egui::Color32::from_rgb(190, 215, 232)
-    } else {
-        MUTED
-    };
-    painter.rect_filled(
-        back_rect,
-        6.0,
-        egui::Color32::from_rgba_unmultiplied(23, 34, 48, if back_response.hovered() { 230 } else { 165 }),
-    );
-    painter.rect_stroke(
-        back_rect,
-        6.0,
-        egui::Stroke::new(0.8, egui::Color32::from_rgba_unmultiplied(112, 151, 179, 125)),
-        egui::StrokeKind::Inside,
-    );
+    let back_response = small_button(ui, back_rect, "nexus_rng_back", "←  LIBRARY", MUTED);
+
     painter.text(
-        back_rect.center(),
+        egui::pos2(screen.center().x, top_bar.center().y),
         egui::Align2::CENTER_CENTER,
-        "←  LIBRARY",
-        egui::FontId::monospace(9.0),
-        back_color,
+        "N E X U S   /   A U R A   S T O R A G E",
+        egui::FontId::monospace(8.5),
+        egui::Color32::from_rgb(149, 174, 198),
     );
-    if back_response.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+
+    let inventory_rect = egui::Rect::from_min_size(
+        top_bar.right_top() + egui::vec2(-140.0, 8.0),
+        egui::vec2(128.0, 32.0),
+    );
+    let inventory_response = small_button(
+        ui,
+        inventory_rect,
+        "nexus_rng_inventory",
+        &format!("INVENTORY  {}", state.collection_size()),
+        ACCENT,
+    );
+    if inventory_response.clicked() {
+        state.inventory_open = !state.inventory_open;
     }
 
-    let panel_width = screen.width().min(940.0).max(300.0);
-    let panel_height = (screen.height() - 68.0).max(390.0).min(690.0);
-    let panel = egui::Rect::from_center_size(
-        egui::pos2(screen.center().x, screen.center().y + 8.0),
-        egui::vec2(panel_width, panel_height),
-    );
-    painter.rect_filled(panel, 15.0, PANEL);
-    painter.rect_stroke(
-        panel,
-        15.0,
-        egui::Stroke::new(1.0, egui::Color32::from_rgb(37, 57, 78)),
-        egui::StrokeKind::Inside,
-    );
-
-    // Corner brackets and header strip.
-    let bracket = 18.0;
-    let bracket_color = egui::Color32::from_rgb(111, 154, 187);
-    for (a, b) in [
-        (panel.left_top() + egui::vec2(12.0, 0.0), panel.left_top() + egui::vec2(12.0 + bracket, 0.0)),
-        (panel.left_top() + egui::vec2(0.0, 12.0), panel.left_top() + egui::vec2(0.0, 12.0 + bracket)),
-        (panel.right_top() + egui::vec2(-12.0, 0.0), panel.right_top() + egui::vec2(-12.0 - bracket, 0.0)),
-        (panel.right_bottom() + egui::vec2(-12.0, 0.0), panel.right_bottom() + egui::vec2(-12.0 - bracket, 0.0)),
-    ] {
-        painter.line_segment([a, b], egui::Stroke::new(1.2, bracket_color));
-    }
-
-    let scale = (panel.height() / 690.0).clamp(0.62, 1.0);
-    let center_x = panel.center().x;
-    painter.text(
-        egui::pos2(center_x, panel.top() + 38.0 * scale),
-        egui::Align2::CENTER_CENTER,
-        "N E X U S   /   A U R A   S Y N T H E S I S",
-        egui::FontId::monospace(10.0 * scale),
-        egui::Color32::from_rgb(111, 147, 174),
-    );
-    painter.text(
-        egui::pos2(center_x, panel.top() + 66.0 * scale),
-        egui::Align2::CENTER_CENTER,
-        "RNG CHAMBER",
-        egui::FontId::proportional(27.0 * scale),
-        TEXT,
-    );
-    painter.line_segment(
-        [
-            egui::pos2(panel.left() + 38.0, panel.top() + 91.0 * scale),
-            egui::pos2(panel.right() - 38.0, panel.top() + 91.0 * scale),
-        ],
-        egui::Stroke::new(0.8, egui::Color32::from_rgb(36, 57, 78)),
-    );
-
-    let mut rolling_elapsed = None;
+    // Resolve the held reveal only after the presentation has had time to play.
+    let mut rolling = false;
     if let Some(started_at) = state.roll_started_at {
         let elapsed = (ui.ctx().input(|input| input.time) - started_at).max(0.0);
-        if elapsed >= 1.75 {
-            state.latest = state.pending.take();
-            state.roll_started_at = None;
+        if elapsed >= REVEAL_DURATION {
+            state.complete_pending();
         } else {
-            rolling_elapsed = Some(elapsed as f32);
+            rolling = true;
         }
     }
-    let rolling = rolling_elapsed.is_some();
 
-    let preview_index = if rolling {
-        ((time * 16.0).floor() as usize) % AURAS.len()
+    let selected_index = state.selected.or(state.latest);
+    let aura = if rolling {
+        UNKNOWN_AURA
     } else {
-        state.latest.unwrap_or(0)
+        selected_index.map(|index| AURAS[index]).unwrap_or(UNKNOWN_AURA)
     };
-    let aura = AURAS[preview_index];
-    let orb_center = egui::pos2(center_x, panel.top() + 222.0 * scale);
-    let orb_radius = 59.0 * scale;
+
+    let orb_center = egui::pos2(
+        screen.center().x,
+        screen.top() + screen.height() * 0.405,
+    );
+    let orb_radius = (screen.height().min(screen.width()) * 0.105).clamp(42.0, 78.0);
     paint_aura(&painter, orb_center, orb_radius, aura, time, rolling);
 
     let title = if rolling {
-        "SEARCHING THE FIELD..."
-    } else if let Some(index) = state.latest {
+        "DECODING SIGNAL"
+    } else if let Some(index) = selected_index {
         AURAS[index].name
     } else {
-        "NO AURA DETECTED"
+        "NO SIGNAL RECORDED"
     };
-    let title_color = if rolling { rarity_color(aura) } else if state.latest.is_some() {
-        rarity_color(aura)
-    } else {
+    let title_color = if rolling || selected_index.is_none() {
         MUTED
+    } else {
+        aura_color(aura)
     };
     painter.text(
-        egui::pos2(center_x, panel.top() + 318.0 * scale),
+        egui::pos2(screen.center().x, orb_center.y + orb_radius * 1.88),
         egui::Align2::CENTER_CENTER,
         title,
-        egui::FontId::proportional(23.0 * scale),
+        egui::FontId::proportional(25.0),
         title_color,
     );
 
-    let detail = if rolling {
-        "Decoding an unknown signature"
-    } else if let Some(index) = state.latest {
+    let subtitle = if rolling {
+        "A new signature is being resolved..."
+    } else if let Some(index) = selected_index {
         AURAS[index].subtitle
     } else {
-        "Press ROLL to discover your first aura"
+        "Press ROLL to make your first discovery."
     };
     painter.text(
-        egui::pos2(center_x, panel.top() + 347.0 * scale),
+        egui::pos2(screen.center().x, orb_center.y + orb_radius * 2.25),
         egui::Align2::CENTER_CENTER,
-        detail,
-        egui::FontId::proportional(11.0 * scale),
+        subtitle,
+        egui::FontId::proportional(11.0),
         MUTED,
     );
 
-    if let Some(index) = state.latest.filter(|_| !rolling) {
+    if let Some(index) = selected_index.filter(|_| !rolling) {
         let result = AURAS[index];
-        let badge_rect = egui::Rect::from_center_size(
-            egui::pos2(center_x, panel.top() + 378.0 * scale),
-            egui::vec2(156.0 * scale, 23.0 * scale),
-        );
-        painter.rect_filled(
-            badge_rect,
-            11.0,
-            egui::Color32::from_rgba_unmultiplied(
-                result.color[0], result.color[1], result.color[2], 28,
-            ),
-        );
-        painter.rect_stroke(
-            badge_rect,
-            11.0,
-            egui::Stroke::new(0.8, egui::Color32::from_rgba_unmultiplied(
-                result.color[0], result.color[1], result.color[2], 115,
-            )),
-            egui::StrokeKind::Inside,
-        );
         painter.text(
-            badge_rect.center(),
+            egui::pos2(screen.center().x, orb_center.y + orb_radius * 2.62),
             egui::Align2::CENTER_CENTER,
-            format!("{}  ·  {}", result.rarity, result.chance),
-            egui::FontId::monospace(8.0 * scale),
-            rarity_color(result),
+            result.rarity,
+            egui::FontId::monospace(8.0),
+            aura_color(result),
         );
     }
 
+    // The primary action is intentionally a regular bottom-centre HUD button.
+    let roll_width = 250.0_f32.min((screen.width() - 48.0).max(180.0));
     let roll_rect = egui::Rect::from_center_size(
-        egui::pos2(center_x, panel.top() + 438.0 * scale),
-        egui::vec2(252.0 * scale, 52.0 * scale),
+        egui::pos2(screen.center().x, screen.bottom() - 82.0),
+        egui::vec2(roll_width, 52.0),
     );
+    let next = state.next_undiscovered();
+    let can_roll = !rolling && next.is_some();
     let roll_response = ui.interact(
         roll_rect,
         egui::Id::new("nexus_rng_roll"),
-        if rolling { egui::Sense::hover() } else { egui::Sense::click() },
+        if can_roll { egui::Sense::click() } else { egui::Sense::hover() },
     );
     let roll_fill = if rolling {
-        egui::Color32::from_rgb(46, 39, 67)
-    } else if roll_response.hovered() {
-        egui::Color32::from_rgb(91, 62, 141)
+        egui::Color32::from_rgba_unmultiplied(49, 67, 91, 196)
+    } else if roll_response.hovered() && can_roll {
+        egui::Color32::from_rgba_unmultiplied(61, 104, 151, 224)
+    } else if can_roll {
+        egui::Color32::from_rgba_unmultiplied(31, 65, 103, 194)
     } else {
-        egui::Color32::from_rgb(64, 45, 99)
+        egui::Color32::from_rgba_unmultiplied(24, 37, 51, 160)
     };
-    painter.rect_filled(roll_rect, 9.0, roll_fill);
+    painter.rect_filled(roll_rect, 8.0, roll_fill);
     painter.rect_stroke(
         roll_rect,
-        9.0,
+        8.0,
         egui::Stroke::new(
-            if roll_response.hovered() { 1.5 } else { 1.0 },
-            egui::Color32::from_rgb(177, 139, 247),
+            if roll_response.hovered() && can_roll { 1.35 } else { 0.85 },
+            egui::Color32::from_rgba_unmultiplied(
+                139, 193, 237,
+                if can_roll { 190 } else { 85 },
+            ),
         ),
         egui::StrokeKind::Inside,
     );
     painter.text(
         roll_rect.center(),
         egui::Align2::CENTER_CENTER,
-        if rolling { "ROLLING..." } else { "✦   ROLL AURA   ✦" },
-        egui::FontId::monospace(12.0 * scale),
-        egui::Color32::from_rgb(238, 225, 255),
+        if rolling {
+            "ROLLING..."
+        } else if next.is_some() {
+            "ROLL"
+        } else {
+            "COLLECTION COMPLETE"
+        },
+        egui::FontId::monospace(13.0),
+        if can_roll { TEXT } else { MUTED },
     );
-    if roll_response.hovered() && !rolling {
+    if roll_response.hovered() && can_roll {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
-    if roll_response.clicked() && !rolling {
-        state.pending = Some(pick_aura());
+    if roll_response.clicked() && can_roll {
+        state.pending = next;
         state.roll_started_at = Some(ui.ctx().input(|input| input.time));
-        state.rolls = state.rolls.saturating_add(1);
     }
 
+    // A neutral progress status replaces odds and luck modifiers.
+    let progress = state.collection_size() as f32 / AURA_COUNT as f32;
+    let progress_rect = egui::Rect::from_center_size(
+        egui::pos2(screen.center().x, screen.bottom() - 24.0),
+        egui::vec2(210.0, 4.0),
+    );
+    painter.rect_filled(
+        progress_rect,
+        2.0,
+        egui::Color32::from_rgba_unmultiplied(105, 130, 156, 48),
+    );
+    if progress > 0.0 {
+        painter.rect_filled(
+            egui::Rect::from_min_size(
+                progress_rect.min,
+                egui::vec2(progress_rect.width() * progress, progress_rect.height()),
+            ),
+            2.0,
+            egui::Color32::from_rgba_unmultiplied(129, 188, 236, 205),
+        );
+    }
     painter.text(
-        egui::pos2(center_x, panel.top() + 477.0 * scale),
+        egui::pos2(screen.center().x, screen.bottom() - 38.0),
         egui::Align2::CENTER_CENTER,
-        format!("TOTAL ROLLS  /  {:04}", state.rolls),
-        egui::FontId::monospace(8.0 * scale),
+        format!("COLLECTION  {} / {}", state.collection_size(), AURA_COUNT),
+        egui::FontId::monospace(7.5),
         MUTED,
     );
 
-    painter.line_segment(
-        [
-            egui::pos2(panel.left() + 38.0, panel.top() + 505.0 * scale),
-            egui::pos2(panel.right() - 38.0, panel.top() + 505.0 * scale),
-        ],
-        egui::Stroke::new(0.8, egui::Color32::from_rgb(36, 57, 78)),
-    );
-    painter.text(
-        egui::pos2(center_x, panel.top() + 526.0 * scale),
-        egui::Align2::CENTER_CENTER,
-        "AURA FREQUENCIES",
-        egui::FontId::monospace(8.0 * scale),
-        egui::Color32::from_rgb(117, 142, 165),
-    );
-
-    let odds_width = (panel.width() - 64.0 * scale) / AURAS.len() as f32;
-    let odds_y = panel.top() + 565.0 * scale;
-    for (index, aura) in AURAS.iter().enumerate() {
-        let x = panel.left() + 32.0 * scale + odds_width * (index as f32 + 0.5);
-        let color = rarity_color(*aura);
-        painter.circle_filled(
-            egui::pos2(x, odds_y - 9.0 * scale),
-            3.2 * scale,
-            color,
-        );
-        painter.text(
-            egui::pos2(x, odds_y + 5.0 * scale),
-            egui::Align2::CENTER_CENTER,
-            aura.rarity,
-            egui::FontId::monospace(7.0 * scale),
-            color,
-        );
-        painter.text(
-            egui::pos2(x, odds_y + 20.0 * scale),
-            egui::Align2::CENTER_CENTER,
-            aura.chance,
-            egui::FontId::monospace(7.0 * scale),
-            MUTED,
-        );
+    if state.inventory_open {
+        show_inventory(ui, state, screen, time);
     }
 
     if rolling {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
     }
+
     back_response.clicked()
 }

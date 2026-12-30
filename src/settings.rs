@@ -507,7 +507,7 @@ pub fn save(settings: Settings) {
     );
 
     contents.push_str(&format!(
-        "rng_aura_counts={},{},{},{},{},{}\\nrng_discoveries={}\\n",
+        "rng_aura_counts={},{},{},{},{},{}\nrng_discoveries={}\n",
         settings.rng_aura_counts[0],
         settings.rng_aura_counts[1],
         settings.rng_aura_counts[2],

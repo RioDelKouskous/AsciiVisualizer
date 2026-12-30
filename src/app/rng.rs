@@ -514,7 +514,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut RngPage) -> bool {
     } else if let Some(index) = selected_index {
         AURAS[index].subtitle
     } else {
-        "Press ROLL to make your first discovery."
+        "Press DISCOVER to unlock your first aura."
     };
     painter.text(
         egui::pos2(screen.center().x, orb_center.y + orb_radius * 2.25),
@@ -574,9 +574,9 @@ pub fn show(ui: &mut egui::Ui, state: &mut RngPage) -> bool {
         roll_rect.center(),
         egui::Align2::CENTER_CENTER,
         if rolling {
-            "ROLLING..."
+            "DISCOVERING..."
         } else if next.is_some() {
-            "ROLL"
+            "DISCOVER"
         } else {
             "COLLECTION COMPLETE"
         },

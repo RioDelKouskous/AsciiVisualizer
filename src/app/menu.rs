@@ -998,7 +998,7 @@ pub fn show(
                             ui.painter().text(
                                 rng_rect.center(),
                                 egui::Align2::CENTER_CENTER,
-                                "RNG",
+                                "AURA",
                                 egui::FontId::monospace(8.0),
                                 rng_color,
                             );

@@ -102,6 +102,7 @@ impl LivePreview {
 pub enum MenuAction {
     Launch(AnimationKind),
     Open2048,
+    OpenRng,
     OpenHackArchive,
     StartEndSequence,
 }
@@ -971,6 +972,40 @@ pub fn show(
                                     .size(7.0)
                                     .color(egui::Color32::from_rgb(75, 96, 111)),
                             );
+
+                            // Aura RNG launcher: a compact violet control beside the 2048 shortcut.
+                            let (rng_rect, rng_response) = ui.allocate_exact_size(
+                                egui::vec2(39.0, 20.0),
+                                egui::Sense::click(),
+                            );
+                            let rng_hover = rng_response.hovered();
+                            let rng_color = if rng_hover {
+                                egui::Color32::from_rgb(211, 170, 255)
+                            } else {
+                                egui::Color32::from_rgb(143, 111, 190)
+                            };
+                            ui.painter().rect_filled(
+                                rng_rect.shrink2(egui::vec2(1.0, 2.0)),
+                                4.0,
+                                egui::Color32::from_rgba_unmultiplied(75, 43, 112, if rng_hover { 115 } else { 58 }),
+                            );
+                            ui.painter().rect_stroke(
+                                rng_rect.shrink2(egui::vec2(1.0, 2.0)),
+                                4.0,
+                                egui::Stroke::new(if rng_hover { 1.25 } else { 0.8 }, rng_color),
+                                egui::StrokeKind::Inside,
+                            );
+                            ui.painter().text(
+                                rng_rect.center(),
+                                egui::Align2::CENTER_CENTER,
+                                "RNG",
+                                egui::FontId::monospace(8.0),
+                                rng_color,
+                            );
+                            rng_response.clone().on_hover_text("Aura RNG / discover cosmetic auras");
+                            if rng_response.clicked() {
+                                selected = Some(MenuAction::OpenRng);
+                            }
 
                             // Secret 2048 launcher: a tiny custom 3x3 grid.
                             let (game_rect, game_response) = ui.allocate_exact_size(

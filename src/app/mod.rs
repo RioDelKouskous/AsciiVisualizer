@@ -8,6 +8,7 @@ pub mod hack_archive;
 pub mod menu;
 pub mod nexus_os;
 pub mod player;
+pub mod rng;
 pub mod tag;
 pub mod system_panels;
 pub mod transitions;
@@ -32,6 +33,7 @@ enum Screen {
     Menu,
     Player,
     Game2048,
+    Rng,
     HackArchive,
     Interruption,
     EndSequence,
@@ -70,6 +72,7 @@ pub struct Visualizer {
     carmine_eye_gpu_enabled: bool,
     discord_rpc: DiscordPresence,
     game_2048: game_2048::Game2048,
+    rng_page: rng::RngPage,
     matrix_hack_unlocked: bool,
     matrix_hack_seen: bool,
     origin_knowledge_record_unlocked: bool,
@@ -167,6 +170,7 @@ impl Visualizer {
             carmine_eye_gpu_enabled: saved_settings.carmine_eye_gpu_enabled,
             discord_rpc,
             game_2048: game_2048::Game2048::new(),
+            rng_page: rng::RngPage::default(),
             matrix_hack_unlocked: saved_settings.matrix_hack_unlocked,
             matrix_hack_seen: saved_settings.matrix_hack_seen,
             origin_knowledge_record_unlocked: saved_settings.archive_origin_knowledge_unlocked,
@@ -290,6 +294,10 @@ impl Visualizer {
             Screen::Game2048 => self.discord_rpc.set_activity(
                 "Playing NEXUS 2048",
                 "Trying to reach the 8192 final frontier",
+            ),
+            Screen::Rng => self.discord_rpc.set_activity(
+                "Rolling NEXUS auras",
+                "Discovering cosmetic aura signatures",
             ),
             Screen::HackArchive => self.discord_rpc.set_activity(
                 "Accessing the NEXUS restricted archive",
@@ -695,7 +703,7 @@ impl eframe::App for Visualizer {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
         }
 
-        if matches!(self.screen, Screen::Player | Screen::Game2048)
+        if matches!(self.screen, Screen::Player | Screen::Game2048 | Screen::Rng)
             && !self.transition_active
             && !animation_blocks_escape
             && ctx.input(|i| i.key_pressed(egui::Key::Escape) || i.key_pressed(egui::Key::BrowserBack))
@@ -838,6 +846,16 @@ impl eframe::App for Visualizer {
                                 menu::MenuAction::Launch(kind) => self.launch(kind),
                                 menu::MenuAction::Open2048 => {
                                     self.start_transition(Screen::Game2048);
+                                }
+                                menu::MenuAction::OpenRng => {
+                                    self.selected = None;
+                                    self.animation = None;
+                                    self.frame.clear();
+                                    if let Some(audio) = &mut self.audio {
+                                        audio.stop();
+                                        audio.stop_2048_music();
+                                    }
+                                    self.start_transition(Screen::Rng);
                                 }
                                 menu::MenuAction::StartEndSequence => {
                                     self.end_sequence.start(ctx.input(|input| input.time));
@@ -1029,6 +1047,11 @@ impl eframe::App for Visualizer {
                             }
                             self.fullscreen = self.nexus_os_previous_fullscreen;
                             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
+                            self.start_transition(Screen::Menu);
+                        }
+                    }
+                    Screen::Rng => {
+                        if rng::show(ui, &mut self.rng_page) && !self.transition_active {
                             self.start_transition(Screen::Menu);
                         }
                     }

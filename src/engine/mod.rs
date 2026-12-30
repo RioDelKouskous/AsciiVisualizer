@@ -72,6 +72,18 @@ pub trait Animation {
         false
     }
 
+    /// Per-environment character-size multiplier. Dense showcase scenes can
+    /// request a finer grid without changing the defaults for other worlds.
+    fn cell_size_scale(&self) -> f32 {
+        1.0
+    }
+
+    /// Optional flat canvas colour painted beneath ASCII cells.
+    /// Existing environments retain the renderer's default background.
+    fn background_color(&self) -> Option<[u8; 3]> {
+        None
+    }
+
     /// Receive mouse interaction once per UI frame. Animations opt in by
     /// overriding this method; all existing environments remain unaffected.
     fn set_cell_aspect(&mut self, _aspect: f32) {}

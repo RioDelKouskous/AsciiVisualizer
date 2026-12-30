@@ -72,7 +72,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         discard;
     }
     let coverage = textureSample(glyph_atlas, glyph_sampler, input.uv).r;
-    if coverage < 0.5 {
+    // Linear atlas sampling produces fractional edge coverage; retain it for
+    // antialiased glyph edges instead of hard-clipping at the bitmap boundary.
+    if coverage < 0.015 {
         discard;
     }
 

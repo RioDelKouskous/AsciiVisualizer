@@ -20,8 +20,29 @@ pub fn run_desktop() -> eframe::Result {
     #[cfg(not(target_os = "windows"))]
     let renderer = eframe::Renderer::Glow;
 
+    // Be explicit about the Windows WGPU backend. In particular, do not let
+    // DX12 auto-select an arbitrary dxcompiler.dll from PATH: unrelated SDKs
+    // can install a compiler without the matching dxil.dll, which may cause
+    // the D3D12 device to be lost during the very first window frame.
+    #[cfg(target_os = "windows")]
+    let wgpu_options = {
+        use eframe::egui_wgpu::wgpu;
+        let mut configuration = eframe::egui_wgpu::WgpuConfiguration::default();
+        if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) =
+            &mut configuration.wgpu_setup
+        {
+            setup.instance_descriptor.backends = wgpu::Backends::DX12;
+            setup.instance_descriptor.backend_options.dx12.shader_compiler =
+                wgpu::Dx12Compiler::Fxc;
+        }
+        configuration
+    };
+    #[cfg(not(target_os = "windows"))]
+    let wgpu_options = eframe::egui_wgpu::WgpuConfiguration::default();
+
     let options = eframe::NativeOptions {
         renderer,
+        wgpu_options,
         viewport: eframe::egui::ViewportBuilder::default()
             .with_inner_size([1000.0, 700.0])
             .with_min_inner_size([600.0, 400.0]),

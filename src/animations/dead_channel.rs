@@ -66,9 +66,17 @@ impl DeadChannel {
     }
 
     fn beacon_level(&self) -> f32 {
-        // A slow, rounded pulse instead of abrupt full-brightness flashes.
-        let wave = 0.5 + 0.5 * (self.time * 1.05).sin();
-        0.12 + wave.powf(2.2) * 0.72
+        // A recognisable aviation-style double flash with a short dark pause.
+        let phase = (self.time * 1.15).rem_euclid(1.0);
+        if phase < 0.10 {
+            1.0
+        } else if phase < 0.17 {
+            0.10
+        } else if phase < 0.28 {
+            0.88
+        } else {
+            0.16
+        }
     }
 
     fn draw_sky(&self, frame: &mut Frame) {
@@ -280,26 +288,48 @@ impl DeadChannel {
 
         let level = self.beacon_level();
         let beacon_color = [
-            (119.0 + level * 67.0) as u8,
-            (108.0 + level * 48.0) as u8,
-            (88.0 + level * 31.0) as u8,
+            (76.0 + level * 179.0) as u8,
+            (4.0 + level * 24.0) as u8,
+            (12.0 + level * 28.0) as u8,
         ];
+        let beacon_x = cx.round() as i32;
+        let beacon_y = (top - 7.0).round() as i32;
         Self::put(
             frame,
-            cx.round() as i32,
-            (top - 7.0) as i32,
-            if level > 0.58 { '@' } else if level > 0.18 { '*' } else { '.' },
+            beacon_x,
+            beacon_y,
+            if level > 0.72 { '@' } else if level > 0.30 { '*' } else { '.' },
             beacon_color,
         );
-        Self::put(frame, (cx - 1.0) as i32, (top - 5.0) as i32, '.', [123, 116, 100]);
-        Self::put(frame, (cx + 1.0) as i32, (top - 5.0) as i32, '.', [123, 116, 100]);
+        let red_dim = [104, 22, 34];
+        Self::put(frame, beacon_x - 1, beacon_y + 1, '.', red_dim);
+        Self::put(frame, beacon_x + 1, beacon_y + 1, '.', red_dim);
 
-        // Red obstruction lights on the lower cross-braces.
-        for fraction in [0.42_f32, 0.72] {
-            let y = top + (base - top) * fraction;
-            let half = span * fraction;
-            Self::put(frame, (cx - half).round() as i32, y.round() as i32, '*', [126, 112, 91]);
-            Self::put(frame, (cx + half).round() as i32, y.round() as i32, '*', [126, 112, 91]);
+        // A faint pair of radio arcs flickers around the beacon during each flash.
+        if level > 0.70 {
+            for radius in [2.0_f32, 4.0] {
+                for step in 0..5 {
+                    let t = step as f32 / 4.0;
+                    let dy = -radius * (0.25 + t * 0.75);
+                    let dx = radius * (1.0 - t * 0.55);
+                    Self::put(frame, beacon_x - dx.round() as i32, beacon_y + dy.round() as i32, ')', [111, 28, 43]);
+                    Self::put(frame, beacon_x + dx.round() as i32, beacon_y + dy.round() as i32, '(', [111, 28, 43]);
+                }
+            }
+        }
+
+        // Lower cross-brace warning lamps blink in sync with the red mast beacon.
+        for (index, fraction) in [0.42_f32, 0.72].iter().enumerate() {
+            let y = top + (base - top) * *fraction;
+            let half = span * *fraction;
+            let warning = if index == 0 { level } else { (level * 0.82 + 0.08).clamp(0.0, 1.0) };
+            let lamp = [
+                (45.0 + warning * 192.0) as u8,
+                (3.0 + warning * 16.0) as u8,
+                (12.0 + warning * 24.0) as u8,
+            ];
+            Self::put(frame, (cx - half).round() as i32, y.round() as i32, if warning > 0.3 { '*' } else { '.' }, lamp);
+            Self::put(frame, (cx + half).round() as i32, y.round() as i32, if warning > 0.3 { '*' } else { '.' }, lamp);
         }
     }
 
@@ -480,21 +510,20 @@ impl DeadChannel {
         let h = self.height as f32;
         let beacon = self.beacon_level();
 
-        // The mast is the only warm light source; everything else stays cold
-        // and subdued so the red-heavy look is gone.
+        // Saturated red spill makes the antenna beacon visible against the cold sky.
         self.glows.push(Glow {
             x: w * 0.70,
             y: h * 0.095,
-            radius: (w * (0.12 + beacon * 0.025)).max(5.0),
-            color: [190, 148, 97],
-            intensity: beacon * 0.22,
+            radius: (w * (0.10 + beacon * 0.035)).max(5.0),
+            color: [255, 24, 42],
+            intensity: 0.12 + beacon * 0.34,
         });
         self.glows.push(Glow {
             x: w * 0.70,
             y: h * 0.095,
-            radius: (h * 0.045).max(2.0),
-            color: [218, 183, 132],
-            intensity: beacon * 0.19,
+            radius: (h * 0.055).max(2.5),
+            color: [255, 55, 62],
+            intensity: 0.18 + beacon * 0.42,
         });
         self.glows.push(Glow {
             x: w * 0.57,

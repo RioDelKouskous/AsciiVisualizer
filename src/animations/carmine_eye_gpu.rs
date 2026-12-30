@@ -428,8 +428,8 @@ impl CarmineEyeRenderResources {
         let glyph_atlas_view = glyph_atlas.create_view(&wgpu::TextureViewDescriptor::default());
         let glyph_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("NEXUS nearest-filter ASCII glyph sampler"),
-            mag_filter: wgpu::FilterMode::Nearest,
-            min_filter: wgpu::FilterMode::Nearest,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
             mipmap_filter: wgpu::FilterMode::Nearest,
             ..Default::default()
         });

@@ -259,12 +259,14 @@ checksum = "175571dd1d178ced59193a6fc02dde1b972eb0bc56c892cde9beeceac5bf0f6b"
 
 [[package]]
 name = "ascii_visualizer"
-version = "1.2.0"
+version = "1.3.2"
 dependencies = [
+ "ab_glyph",
  "android_logger",
  "crossterm",
  "discord-rich-presence",
  "eframe",
+ "epaint_default_fonts",
  "kira",
  "log",
  "naga",
@@ -272,6 +274,7 @@ dependencies = [
  "raw-window-handle",
  "serde_json",
  "sha2",
+ "trend-video",
  "ureq",
  "wgpu",
  "winit",
@@ -3741,6 +3744,22 @@ name = "tracing-core"
 version = "0.1.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
+
+[[package]]
+name = "trend"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "670c66679d5f9c1bcc393f8c1bd90ba200b1d4404c157890b407794857a44597"
+
+[[package]]
+name = "trend-video"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3ba05d4e26e72c4bd0b317ae3d2e764391bce37ec87daafb4c8c088db772db71"
+dependencies = [
+ "trend",
+ "windows 0.62.2",
+]
 
 [[package]]
 name = "triple_buffer"

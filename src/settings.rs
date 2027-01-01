@@ -389,6 +389,22 @@ fn looks_like_nexus_settings(contents: &str) -> bool {
 /// If an older build left settings inside the project/executable folder,
 /// migrate it once and remove that project-local copy after the new file is written.
 pub fn load() -> Settings {
+    // The library, 2048 and several worlds ask for settings while drawing, so
+    // serve them from memory. `save` refreshes the copy.
+    let mut cache = CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(settings) = cache.as_ref() {
+        return settings.clone();
+    }
+    drop(cache);
+    let settings = load_from_disk();
+    cache = CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    *cache = Some(settings.clone());
+    settings
+}
+
+static CACHE: std::sync::Mutex<Option<Settings>> = std::sync::Mutex::new(None);
+
+fn load_from_disk() -> Settings {
     let Some(path) = settings_path() else {
         return Settings::default();
     };
@@ -464,6 +480,9 @@ pub fn load() -> Settings {
 
 /// Saves all preferences to the per-user NEXUS data directory.
 pub fn save(settings: Settings) {
+    // Forget the cached copy so the next `load` reads back what reached disk.
+    // `load_from_disk` may call this while migrating, with the lock released.
+    *CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
     let Some(path) = settings_path() else {
         eprintln!("Could not locate a per-user NEXUS data directory; preferences were not saved.");
         return;

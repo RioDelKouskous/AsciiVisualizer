@@ -954,6 +954,7 @@ impl eframe::App for Visualizer {
                                 PLAYER_GLOW_LAYERS,
                                 if eye_detail { 1.22 } else { PLAYER_GLOW_SCALE },
                                 PLAYER_COLOR_SCALE,
+                                self.selected.map_or(crate::engine::renderer::Look::PLAIN, |kind| kind.look()),
                                 self.carmine_eye_gpu_enabled,
                                 _frame.wgpu_render_state(),
                             );
@@ -970,6 +971,7 @@ impl eframe::App for Visualizer {
                             PLAYER_GLOW_LAYERS,
                             if eye_detail { 1.22 } else { PLAYER_GLOW_SCALE },
                             PLAYER_COLOR_SCALE,
+                            self.selected.map_or(crate::engine::renderer::Look::PLAIN, |kind| kind.look()),
                             self.carmine_eye_gpu_enabled,
                         );
                     }

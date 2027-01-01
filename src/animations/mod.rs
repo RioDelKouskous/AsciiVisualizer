@@ -36,6 +36,7 @@ pub mod long_hour;
 pub mod white_space;
 
 use crate::engine::Animation;
+use crate::engine::renderer::Look;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum AnimationKind {
@@ -170,6 +171,45 @@ impl AnimationKind {
             Self::TheLongHour => "A colossal clock tower keeps time over an endless rust-red desert",
             Self::WhiteSpace => "A silent monochrome dreamscape of graphite, memories and familiar objects",
         }
+    }
+
+    /// Backdrop and shadow lift for this world. Worlds that paint their own
+    /// background (or rely on pure black) are left untouched.
+    pub fn look(&self) -> Look {
+        let (top, bottom, lift): ([u8; 3], [u8; 3], f32) = match self {
+            Self::Matrix => ([2, 8, 6], [4, 16, 10], 1.0),
+            Self::Fire => ([6, 6, 12], [34, 12, 6], 1.0),
+            Self::Waves => ([4, 8, 18], [4, 22, 34], 0.9),
+            Self::Plasma => ([10, 6, 20], [16, 7, 28], 0.9),
+            Self::Christmas => ([6, 10, 28], [16, 22, 40], 0.86),
+            Self::Aurora => ([3, 7, 20], [6, 20, 28], 0.9),
+            Self::Nebula => ([6, 4, 18], [14, 6, 24], 0.8),
+            Self::Starfall => ([3, 5, 16], [10, 14, 32], 0.8),
+            Self::Hollow => ([8, 10, 20], [18, 20, 28], 0.68),
+            Self::Solstice => ([24, 10, 30], [40, 18, 22], 0.82),
+            Self::Abyss => ([4, 18, 32], [1, 4, 10], 0.85),
+            Self::Metropolis => ([6, 9, 24], [20, 14, 28], 0.9),
+            Self::Cloudspire => ([8, 18, 40], [30, 28, 42], 0.9),
+            Self::Paleoreef => ([4, 20, 30], [3, 10, 18], 0.88),
+            Self::Tempest => ([16, 18, 26], [6, 9, 16], 0.8),
+            Self::Reach => ([6, 6, 14], [18, 6, 14], 0.9),
+            Self::Bloom => ([8, 6, 18], [8, 16, 14], 0.86),
+            Self::Yokai => ([10, 6, 20], [24, 8, 16], 0.86),
+            Self::Rooftops => ([8, 13, 30], [28, 22, 30], 1.0),
+            Self::Amethyst => ([8, 5, 16], [20, 10, 30], 0.95),
+            Self::Balatro => ([18, 8, 16], [8, 12, 28], 0.68),
+            Self::Eclipse => ([14, 3, 6], [26, 6, 4], 0.95),
+            Self::Cityfall => ([4, 8, 20], [18, 18, 32], 0.62),
+            Self::Fallout => ([16, 18, 10], [26, 28, 12], 0.74),
+            Self::DeadChannel => ([10, 8, 16], [22, 14, 20], 0.78),
+            Self::Flood => ([6, 12, 8], [12, 18, 8], 0.8),
+            Self::Rainline => ([6, 10, 22], [12, 20, 32], 0.9),
+            Self::SunkenCathedral => ([3, 20, 28], [2, 8, 14], 0.92),
+            Self::Emberfall => ([10, 5, 10], [30, 10, 6], 0.85),
+            Self::TheLongHour => ([12, 9, 20], [30, 18, 12], 0.85),
+            _ => return Look::PLAIN,
+        };
+        Look { backdrop: Some((top, bottom)), lift }
     }
 
     pub fn create(&self) -> Box<dyn Animation> {

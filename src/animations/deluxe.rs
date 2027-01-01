@@ -44,6 +44,8 @@ pub struct DeluxeScene {
     galaxy_paused: bool,
     level_zero_event_phase: LevelZeroEventPhase,
     level_zero_event_elapsed: f32,
+    galaxy_cache: Frame,
+    galaxy_cache_time: f32,
     #[cfg(not(target_os = "android"))]
     gpu: Option<DeluxeGpu>,
 }
@@ -63,6 +65,8 @@ impl DeluxeScene {
             galaxy_paused: false,
             level_zero_event_phase: LevelZeroEventPhase::Normal,
             level_zero_event_elapsed: 0.0,
+            galaxy_cache: Vec::new(),
+            galaxy_cache_time: 0.0,
             #[cfg(not(target_os = "android"))]
             gpu: None,
         }
@@ -113,6 +117,26 @@ impl DeluxeScene {
             _ => self.fallback_fairy_fountain(&mut frame),
         }
         frame
+    }
+
+    /// The galaxy turns 0.02 radians a second, so the CPU renderer only needs
+    /// to shade it 20 times a second; in between, the last frame is copied.
+    fn galaxy_into(&mut self, frame: &mut Frame) {
+        const REFRESH_SECONDS: f32 = 0.05;
+        let stale = self.galaxy_cache.len() != self.height
+            || self.galaxy_cache.first().map_or(0, Vec::len) != self.width
+            || self.time - self.galaxy_cache_time >= REFRESH_SECONDS;
+        if stale {
+            let mut cache = std::mem::take(&mut self.galaxy_cache);
+            cache.resize_with(self.height, Vec::new);
+            for row in &mut cache {
+                row.resize(self.width, None);
+            }
+            self.fallback_galaxy(&mut cache);
+            self.galaxy_cache = cache;
+            self.galaxy_cache_time = self.time;
+        }
+        frame.clone_from(&self.galaxy_cache);
     }
 
     #[inline]
@@ -914,7 +938,9 @@ impl DeluxeScene {
         let rotation = self.time * 0.020;
         let (sn, cs) = rotation.sin_cos();
 
-        for y in 0..height {
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8);
+        let rows_per_thread = height.div_ceil(threads).max(1);
+        let shade_row = |y: usize, row: &mut Vec<Option<Cell>>| {
             let screen_y = ((y as f32 + 0.5) / height.max(1) as f32 - 0.5) * 2.0;
             for x in 0..width {
                 let screen_x = ((x as f32 + 0.5) / width.max(1) as f32 - 0.5) * 2.0;
@@ -1074,7 +1100,7 @@ impl DeluxeScene {
 
                 let vignette = (1.0 - (screen_x * screen_x + screen_y * screen_y) * 0.035)
                     .clamp(0.88, 1.0);
-                frame[y][x] = Some(Cell {
+                row[x] = Some(Cell {
                     character,
                     color: [
                         (color[0] * vignette * 255.0).clamp(0.0, 255.0) as u8,
@@ -1083,7 +1109,18 @@ impl DeluxeScene {
                     ],
                 });
             }
-        }
+        };
+
+        std::thread::scope(|scope| {
+            for (band, rows) in frame.chunks_mut(rows_per_thread).enumerate() {
+                let shade_row = &shade_row;
+                scope.spawn(move || {
+                    for (offset, row) in rows.iter_mut().enumerate() {
+                        shade_row(band * rows_per_thread + offset, row);
+                    }
+                });
+            }
+        });
     }
 
 }
@@ -1112,8 +1149,18 @@ impl Animation for DeluxeScene {
     }
 
     fn update(&mut self, delta: f32) -> Frame {
+        let mut frame = Vec::new();
+        self.update_into(delta, &mut frame);
+        frame
+    }
+
+    fn update_into(&mut self, delta: f32, frame: &mut Frame) {
         self.advance(delta);
-        self.fallback_frame()
+        if self.scene == 1 {
+            self.galaxy_into(frame);
+        } else {
+            *frame = self.fallback_frame();
+        }
     }
 
     #[cfg(not(target_os = "android"))]

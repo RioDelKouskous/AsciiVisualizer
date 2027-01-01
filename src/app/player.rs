@@ -13,6 +13,7 @@ pub fn show(
     glow_layers: usize,
     glow_scale: f32,
     color_scale: f32,
+    look: renderer::Look,
     gpu_compute_enabled: bool,
     #[cfg(not(target_os = "android"))]
     render_state: Option<&eframe::egui_wgpu::RenderState>,
@@ -132,6 +133,8 @@ pub fn show(
             0.0,
             egui::Color32::from_rgb(background[0], background[1], background[2]),
         );
+    } else if let Some((top, bottom)) = look.backdrop {
+        renderer::draw_backdrop(&render_ui, rect, top, bottom);
     }
 
     renderer::draw_glows(
@@ -156,6 +159,7 @@ pub fn show(
             height,
             cell_size,
             color_scale,
+            look.lift,
         );
     }
 }

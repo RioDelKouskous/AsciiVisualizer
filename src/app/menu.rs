@@ -5,8 +5,6 @@ use eframe::egui;
 use super::tag::{self, Tag};
 use super::system_panels;
 
-const BG: egui::Color32 = egui::Color32::from_rgb(5, 8, 14);
-const PANEL: egui::Color32 = egui::Color32::from_rgb(10, 15, 24);
 const TEXT: egui::Color32 = egui::Color32::from_rgb(229, 239, 247);
 const MUTED: egui::Color32 = egui::Color32::from_rgb(112, 132, 151);
 const CYAN: egui::Color32 = egui::Color32::from_rgb(91, 220, 245);
@@ -992,7 +990,7 @@ pub fn show(
                             ui.painter().rect_stroke(
                                 rng_rect.shrink2(egui::vec2(1.0, 2.0)),
                                 4.0,
-                                egui::Stroke::new(if rng_hover { 1.25 } else { 0.8 }, rng_color),
+                                egui::Stroke::new(if rng_hover { 1.25 } else { 0.8_f32 }, rng_color),
                                 egui::StrokeKind::Inside,
                             );
                             ui.painter().text(
@@ -3322,7 +3320,7 @@ fn paint_ton618_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
                 egui::pos2(rect.right() - 7.0, center.y + y_offset),
             ],
             egui::Stroke::new(
-                if band == 2 { 2.3 } else { 1.0 },
+                if band == 2 { 2.3 } else { 1.0_f32 },
                 egui::Color32::from_rgba_unmultiplied(255, 171, 106, alpha),
             ),
         );
@@ -3808,7 +3806,7 @@ fn paint_background(ui: &egui::Ui, screen: egui::Rect, time: f32, gold_theme: bo
     let rotation = time * 0.018;
     for (rx, ry, alpha, width, phase) in [
         (screen.width() * 0.35, screen.height() * 0.43, 13, 0.9, 0.0),
-        (screen.width() * 0.43, screen.height() * 0.54, 8, 0.75, 0.17),
+        (screen.width() * 0.43, screen.height() * 0.54, 8, 0.75_f32, 0.17),
         (screen.width() * 0.25, screen.height() * 0.31, 8, 0.65, -0.10),
     ] {
         let mut points = Vec::with_capacity(65);
@@ -3848,7 +3846,7 @@ fn paint_background(ui: &egui::Ui, screen: egui::Rect, time: f32, gold_theme: bo
         painter.line_segment(
             [inner, outer],
             egui::Stroke::new(
-                if index % 4 == 0 { 0.85 } else { 0.55 },
+                if index % 4 == 0 { 0.85 } else { 0.55_f32 },
                 egui::Color32::from_rgba_unmultiplied(
                     star[0], star[1], star[2], alpha,
                 ),
@@ -5164,24 +5162,24 @@ fn paint_white_space_preview(painter: &egui::Painter, rect: egui::Rect, time: f3
     let swing_x = rect.left() + w * 0.31;
     clipped.line_segment(
         [egui::pos2(swing_x, rect.top() + h * 0.26), egui::pos2(swing_x, rect.top() + h * 0.57)],
-        egui::Stroke::new(1.3, ink),
+        egui::Stroke::new(1.3_f32, ink),
     );
     clipped.line_segment(
         [egui::pos2(swing_x + w * 0.08, rect.top() + h * 0.26), egui::pos2(swing_x + w * 0.08, rect.top() + h * 0.57)],
-        egui::Stroke::new(1.3, ink),
+        egui::Stroke::new(1.3_f32, ink),
     );
     clipped.line_segment(
         [egui::pos2(swing_x - w * 0.02, rect.top() + h * 0.58), egui::pos2(swing_x + w * 0.10, rect.top() + h * 0.58)],
-        egui::Stroke::new(2.0, ink),
+        egui::Stroke::new(2.0_f32, ink),
     );
 
     // Hanging bulb, drawn with a tiny pulse in the surrounding pencil rays.
     let bulb = egui::pos2(rect.left() + w * 0.53, rect.top() + h * 0.20);
     clipped.line_segment(
         [egui::pos2(bulb.x, rect.top()), egui::pos2(bulb.x, bulb.y - h * 0.035)],
-        egui::Stroke::new(1.0, ink),
+        egui::Stroke::new(1.0_f32, ink),
     );
-    clipped.circle_stroke(bulb, h * 0.045, egui::Stroke::new(1.4, ink));
+    clipped.circle_stroke(bulb, h * 0.045, egui::Stroke::new(1.4_f32, ink));
     clipped.circle_filled(
         bulb,
         h * 0.025,
@@ -5191,7 +5189,7 @@ fn paint_white_space_preview(painter: &egui::Painter, rect: egui::Rect, time: f3
         let angle = index as f32 * std::f32::consts::TAU / 7.0;
         let a = egui::pos2(bulb.x + angle.cos() * h * 0.06, bulb.y + angle.sin() * h * 0.06);
         let b = egui::pos2(bulb.x + angle.cos() * h * 0.09, bulb.y + angle.sin() * h * 0.09);
-        clipped.line_segment([a, b], egui::Stroke::new(0.8, mid));
+        clipped.line_segment([a, b], egui::Stroke::new(0.8_f32, mid));
     }
 
     // Door and stairs fade into the white field.
@@ -5199,14 +5197,14 @@ fn paint_white_space_preview(painter: &egui::Painter, rect: egui::Rect, time: f3
         egui::pos2(rect.left() + w * 0.55, rect.top() + h * 0.43),
         egui::pos2(rect.left() + w * 0.66, rect.top() + h * 0.81),
     );
-    clipped.rect_stroke(door, 1.0, egui::Stroke::new(1.5, ink), egui::StrokeKind::Outside);
+    clipped.rect_stroke(door, 1.0, egui::Stroke::new(1.5_f32, ink), egui::StrokeKind::Outside);
     clipped.circle_filled(egui::pos2(door.right() - 4.0, door.center().y), 1.5, ink);
     for step in 0..7 {
         let x = door.right() + step as f32 * w * 0.025;
         let y = door.center().y + h * 0.03 - step as f32 * h * 0.025;
         clipped.line_segment(
             [egui::pos2(x, y), egui::pos2(x + w * 0.04, y)],
-            egui::Stroke::new(1.0, mid),
+            egui::Stroke::new(1.0_f32, mid),
         );
     }
 
@@ -5239,7 +5237,7 @@ fn paint_white_space_preview(painter: &egui::Painter, rect: egui::Rect, time: f3
         egui::pos2(rect.left() + w * 0.96, rect.top() + h * 0.81),
     );
     clipped.rect_filled(laptop, 2.0, egui::Color32::from_rgb(17, 17, 19));
-    clipped.rect_stroke(laptop, 2.0, egui::Stroke::new(1.0, ink), egui::StrokeKind::Outside);
+    clipped.rect_stroke(laptop, 2.0, egui::Stroke::new(1.0_f32, ink), egui::StrokeKind::Outside);
     clipped.text(
         laptop.center(),
         egui::Align2::CENTER_CENTER,

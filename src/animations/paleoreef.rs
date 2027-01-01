@@ -7,11 +7,8 @@
 //! The scene is entirely procedural and uses only the NEXUS Animation API.
 
 use crate::engine::{Animation, Cell, Frame, Glow, Interaction};
-use std::f32::consts::TAU;
 
 const DEEP: [u8; 3] = [3, 13, 24];
-const BONE: [u8; 3] = [190, 190, 157];
-const BONE_LIGHT: [u8; 3] = [226, 221, 185];
 
 #[derive(Clone, Copy)]
 struct Fish {
@@ -203,23 +200,6 @@ impl Paleoreef {
     fn polyline(frame: &mut Frame, points: &[(f32, f32)], character: char, color: [u8; 3]) {
         for pair in points.windows(2) {
             Self::line(frame, pair[0], pair[1], character, color);
-        }
-    }
-
-    fn ellipse_outline(
-        frame: &mut Frame,
-        center: (f32, f32),
-        radius: (f32, f32),
-        character: char,
-        color: [u8; 3],
-        phase: f32,
-    ) {
-        let steps = ((radius.0 + radius.1) * 5.0).clamp(48.0, 180.0) as usize;
-        for i in 0..steps {
-            let angle = i as f32 / steps as f32 * TAU + phase;
-            let x = center.0 + angle.cos() * radius.0;
-            let y = center.1 + angle.sin() * radius.1;
-            Self::put(frame, x.round() as i32, y.round() as i32, character, color);
         }
     }
 

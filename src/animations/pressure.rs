@@ -50,16 +50,6 @@ impl Pressure {
     }
 
     #[inline]
-    fn blend(a: [u8; 3], b: [u8; 3], t: f32) -> [u8; 3] {
-        let t = t.clamp(0.0, 1.0);
-        [
-            (a[0] as f32 + (b[0] as f32 - a[0] as f32) * t) as u8,
-            (a[1] as f32 + (b[1] as f32 - a[1] as f32) * t) as u8,
-            (a[2] as f32 + (b[2] as f32 - a[2] as f32) * t) as u8,
-        ]
-    }
-
-    #[inline]
     fn hash(mut value: u32) -> u32 {
         value ^= value >> 16;
         value = value.wrapping_mul(0x7feb_352d);

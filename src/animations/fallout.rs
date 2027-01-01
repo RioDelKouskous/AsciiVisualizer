@@ -82,16 +82,6 @@ impl Fallout {
         ]
     }
 
-    fn ground_y(&self, x: f32) -> f32 {
-        let w = self.width.max(1) as f32;
-        let h = self.height as f32;
-        let nx = x / w;
-        h * (0.735
-            + 0.020 * (nx * 7.0 + 0.8).sin()
-            + 0.012 * (nx * 17.0 - 1.2).sin()
-            + 0.006 * (nx * 31.0).sin())
-    }
-
     fn draw_sky_and_plume(&self, frame: &mut Frame) {
         let w = self.width as f32;
         let h = self.height as f32;

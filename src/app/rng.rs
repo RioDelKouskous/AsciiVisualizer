@@ -134,7 +134,7 @@ fn paint_aura(painter: &egui::Painter, center: egui::Pos2, radius: f32, aura: Au
             center,
             radius * scale,
             egui::Stroke::new(
-                if scale > 1.3 { 0.8 } else { 1.15 },
+                if scale > 1.3 { 0.8 } else { 1.15_f32 },
                 egui::Color32::from_rgba_unmultiplied(
                     aura.color[0], aura.color[1], aura.color[2], opacity,
                 ),
@@ -153,7 +153,7 @@ fn paint_aura(painter: &egui::Painter, center: egui::Pos2, radius: f32, aura: Au
                 center + egui::vec2(angle.cos() * outer, angle.sin() * outer),
             ],
             egui::Stroke::new(
-                if index % 2 == 0 { 1.4 } else { 0.8 },
+                if index % 2 == 0 { 1.4 } else { 0.8_f32 },
                 egui::Color32::from_rgba_unmultiplied(
                     aura.color[0], aura.color[1], aura.color[2],
                     if index % 2 == 0 { 190 } else { 95 },
@@ -172,7 +172,7 @@ fn paint_aura(painter: &egui::Painter, center: egui::Pos2, radius: f32, aura: Au
     painter.circle_stroke(
         center,
         radius * 0.62,
-        egui::Stroke::new(1.0, color),
+        egui::Stroke::new(1.0_f32, color),
     );
     painter.circle_filled(
         center,
@@ -205,7 +205,7 @@ fn glass_panel(painter: &egui::Painter, rect: egui::Rect, fill_alpha: u8) {
         rect,
         9.0,
         egui::Stroke::new(
-            0.85,
+            0.85_f32,
             egui::Color32::from_rgba_unmultiplied(123, 164, 198, 105),
         ),
         egui::StrokeKind::Inside,
@@ -231,7 +231,7 @@ fn small_button(
         rect,
         7.0,
         egui::Stroke::new(
-            if response.hovered() { 1.15 } else { 0.75 },
+            if response.hovered() { 1.15 } else { 0.75_f32 },
             egui::Color32::from_rgba_unmultiplied(
                 accent.r(), accent.g(), accent.b(),
                 if response.hovered() { 220 } else { 120 },
@@ -312,7 +312,7 @@ fn show_inventory(ui: &mut egui::Ui, state: &mut RngPage, screen: egui::Rect, ti
             row,
             6.0,
             egui::Stroke::new(
-                if selected { 1.0 } else { 0.6 },
+                if selected { 1.0 } else { 0.6_f32 },
                 egui::Color32::from_rgba_unmultiplied(
                     aura.color[0], aura.color[1], aura.color[2],
                     if selected { 150 } else { 65 },
@@ -330,7 +330,7 @@ fn show_inventory(ui: &mut egui::Ui, state: &mut RngPage, screen: egui::Rect, ti
         painter.circle_stroke(
             row.left_center() + egui::vec2(19.0, 0.0),
             10.0,
-            egui::Stroke::new(0.8, egui::Color32::from_rgba_unmultiplied(
+            egui::Stroke::new(0.8_f32, egui::Color32::from_rgba_unmultiplied(
                 aura.color[0], aura.color[1], aura.color[2], 115,
             )),
         );
@@ -562,7 +562,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut RngPage) -> bool {
         roll_rect,
         8.0,
         egui::Stroke::new(
-            if roll_response.hovered() && can_roll { 1.35 } else { 0.85 },
+            if roll_response.hovered() && can_roll { 1.35 } else { 0.85_f32 },
             egui::Color32::from_rgba_unmultiplied(
                 139, 193, 237,
                 if can_roll { 190 } else { 85 },

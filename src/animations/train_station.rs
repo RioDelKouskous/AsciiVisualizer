@@ -743,14 +743,6 @@ impl Canvas {
         self.put(self.nx(x), self.ny(y), ch, color);
     }
 
-    fn text_n(&mut self, x: f32, y: f32, text: &str, color: [u8; 3]) {
-        let sx = self.nx(x);
-        let py = self.ny(y);
-        for (i, ch) in text.chars().enumerate() {
-            self.put(sx + i as i32, py, ch, color);
-        }
-    }
-
     fn text_center_n(&mut self, center_x: f32, y: f32, text: &str, color: [u8; 3]) {
         let start = self.nx(center_x) - (text.chars().count() as i32 / 2);
         let py = self.ny(y);

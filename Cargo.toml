@@ -7,7 +7,6 @@ edition = "2024"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-crossterm = "0.29"
 rand = "0.9"
 kira = "0.12.6"
 raw-window-handle = "0.6.2"

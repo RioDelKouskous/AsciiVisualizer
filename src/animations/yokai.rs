@@ -3,7 +3,6 @@ use rand::Rng;
 use crate::engine::{Animation, Cell, Frame, Glow};
 
 const RED: [u8; 3] = [151, 43, 58];
-const RED_LIGHT: [u8; 3] = [204, 76, 82];
 const WOOD_DARK: [u8; 3] = [62, 54, 51];
 const GOLD: [u8; 3] = [226, 164, 91];
 const GOLD_DIM: [u8; 3] = [145, 105, 69];

@@ -2,7 +2,6 @@ use eframe::egui;
 
 const BG: egui::Color32 = egui::Color32::from_rgb(4, 6, 11);
 const PANEL: egui::Color32 = egui::Color32::from_rgba_unmultiplied_const(9, 13, 21, 76);
-const PANEL_HI: egui::Color32 = egui::Color32::from_rgba_unmultiplied_const(17, 18, 29, 94);
 const PANEL_DEEP: egui::Color32 = egui::Color32::from_rgba_unmultiplied_const(6, 8, 15, 82);
 const RED: egui::Color32 = egui::Color32::from_rgb(245, 55, 69);
 const RED_BRIGHT: egui::Color32 = egui::Color32::from_rgb(255, 91, 91);

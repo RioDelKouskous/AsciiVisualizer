@@ -8,9 +8,6 @@ const RETURNING_TOWER_INDEX: usize = 20;
 
 const SKY_TOP: [u8; 3] = [5, 11, 23];
 const SKY_HORIZON: [u8; 3] = [18, 31, 48];
-const GLASS: [u8; 3] = [23, 39, 58];
-const TEXT: [u8; 3] = [154, 183, 207];
-const WARM: [u8; 3] = [255, 190, 122];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum BuildingPhase {

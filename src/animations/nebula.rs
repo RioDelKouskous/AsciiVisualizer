@@ -207,7 +207,7 @@ impl Nebula {
                 let distant_knot = (-(((nx - 0.78) / 0.105).powi(2)
                     + ((ny - 0.63) / 0.13).powi(2)) * 1.9).exp();
                 let dust_lane = (-(((ny - (0.50 + (nx - 0.5) * 0.22)) / 0.035).powi(2))).exp();
-                let filament = ((field * 21.0 + ny * 8.0 - self.time * 0.105).sin() * 0.5 + 0.5);
+                let filament = (field * 21.0 + ny * 8.0 - self.time * 0.105).sin() * 0.5 + 0.5;
                 let density = (field * 0.72 + cloud_a * 0.16 + cloud_b * 0.15
                     + bright_core * 0.19 + distant_knot * 0.14 + filament * 0.075
                     - dust_lane * 0.105 - 0.17).clamp(0.0, 0.90);

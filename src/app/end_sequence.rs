@@ -192,7 +192,7 @@ impl EndSequence {
                     panel,
                     5.0,
                     egui::Stroke::new(
-                        1.0,
+                        1.0_f32,
                         egui::Color32::from_rgba_unmultiplied(102, 35, 44, (230.0 * choice_fade) as u8),
                     ),
                     egui::StrokeKind::Inside,
@@ -372,13 +372,13 @@ fn draw_falling_core(painter: &egui::Painter, screen: egui::Rect, elapsed: f32) 
     painter.add(egui::Shape::convex_polygon(
         points,
         egui::Color32::from_rgb(104, 18, 30),
-        egui::Stroke::new(1.5, egui::Color32::from_rgb(255, 112, 80)),
+        egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(255, 112, 80)),
     ));
     painter.circle_filled(center, 8.0, egui::Color32::from_rgb(255, 238, 205));
     painter.circle_stroke(
         center,
         21.0 + (elapsed * 10.0).sin().abs() * 3.0,
-        egui::Stroke::new(1.2, egui::Color32::from_rgba_unmultiplied(255, 199, 144, 180)),
+        egui::Stroke::new(1.2_f32, egui::Color32::from_rgba_unmultiplied(255, 199, 144, 180)),
     );
 
     if progress < 0.90 {
@@ -417,7 +417,7 @@ fn draw_impact_fractures(painter: &egui::Painter, screen: egui::Rect, elapsed: f
         painter.line_segment(
             [branch_start, branch_start + branch_direction],
             egui::Stroke::new(
-                0.75,
+                0.75_f32,
                 egui::Color32::from_rgba_unmultiplied(125, 205, 222, (alpha as f32 * 0.78) as u8),
             ),
         );
@@ -429,7 +429,7 @@ fn draw_impact_fractures(painter: &egui::Painter, screen: egui::Rect, elapsed: f
                 branch_two + side * ((seed_noise(seed * 6.1) - 0.5) * length * 0.22),
             ],
             egui::Stroke::new(
-                0.65,
+                0.65_f32,
                 egui::Color32::from_rgba_unmultiplied(226, 85, 100, (alpha as f32 * 0.65) as u8),
             ),
         );
@@ -545,7 +545,7 @@ fn draw_library_shatter(painter: &egui::Painter, screen: egui::Rect, elapsed: f3
             } else {
                 egui::Color32::from_rgba_unmultiplied(88, 194, 214, (alpha as f32 * 0.66) as u8)
             };
-            let stroke = egui::Stroke::new(0.75, edge);
+            let stroke = egui::Stroke::new(0.75_f32, edge);
 
             // Two triangular glass pieces per UI tile, independently outlined.
             painter.add(egui::Shape::convex_polygon(
@@ -608,7 +608,7 @@ fn draw_vhs_details(painter: &egui::Painter, screen: egui::Rect, time: f32, stre
         let py = screen.top() + y as f32;
         painter.line_segment(
             [egui::pos2(screen.left(), py), egui::pos2(screen.right(), py)],
-            egui::Stroke::new(1.0, egui::Color32::from_black_alpha((55.0 * strength) as u8)),
+            egui::Stroke::new(1.0_f32, egui::Color32::from_black_alpha((55.0 * strength) as u8)),
         );
     }
     for index in 0..62 {
@@ -694,7 +694,7 @@ fn paint_choice_button(
         rect,
         3.0,
         egui::Stroke::new(
-            0.9,
+            0.9_f32,
             egui::Color32::from_rgba_unmultiplied(stroke[0], stroke[1], stroke[2], (240.0 * opacity) as u8),
         ),
         egui::StrokeKind::Inside,

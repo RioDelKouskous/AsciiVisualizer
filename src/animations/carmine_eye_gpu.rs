@@ -9,7 +9,6 @@ const ATLAS_ROWS: u32 = 4;
 const GLYPH_TILE_WIDTH: u32 = 8;
 const GLYPH_TILE_HEIGHT: u32 = 12;
 const GLYPH_WIDTH: u32 = 5;
-const GLYPH_HEIGHT: u32 = 7;
 
 #[derive(Clone, Copy)]
 struct GpuFrame {

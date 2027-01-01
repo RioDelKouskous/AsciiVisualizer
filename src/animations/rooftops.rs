@@ -58,7 +58,7 @@ impl Rooftops {
     pub fn new() -> Self {
         let mut rng = rand::rng();
 
-        // Roll exactly once per launch: 1 in 20 Rooftops launches becomes Moyai.
+        // Roll exactly once per launch: 1 in 5 Rooftops launches becomes Moyai.
         let moyai_mode = rng.random_range(0..5) == 0;
 
         let clouds = (0..8)

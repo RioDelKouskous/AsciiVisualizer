@@ -166,8 +166,91 @@ impl Default for Game2048 {
 }
 
 impl Game2048 {
+    /// Resumes the saved run, or starts a fresh one when there is none.
     pub fn new() -> Self {
-        Self::default()
+        save_path()
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .and_then(|contents| Self::from_save(&contents))
+            .unwrap_or_default()
+    }
+
+    fn to_save(&self) -> String {
+        let join = |values: Vec<String>| values.join(",");
+        format!(
+            "board={}\nscore={}\nbest={}\nstage={}\ntrace={}\n",
+            join(self.board.iter().map(u32::to_string).collect()),
+            self.score,
+            self.best_score,
+            self.latched_stage_tile(),
+            join(self.constellation_trace.iter().map(|[x, y]| format!("{x:.4}:{y:.4}")).collect()),
+        )
+    }
+
+    /// Rejects anything that is not a plausible board, so a damaged file
+    /// falls back to a new game.
+    fn from_save(contents: &str) -> Option<Self> {
+        let field = |name: &str| {
+            contents
+                .lines()
+                .find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
+        };
+        let board: Vec<u32> = field("board")?
+            .split(',')
+            .map(|value| value.parse().ok())
+            .collect::<Option<_>>()?;
+        let board: [u32; 16] = board.try_into().ok()?;
+        if board.iter().all(|v| *v == 0) || board.iter().any(|v| *v == 1 || (*v != 0 && !v.is_power_of_two())) {
+            return None;
+        }
+
+        let mut game = Self::default();
+        game.board = board;
+        game.score = field("score")?.parse().ok()?;
+        game.best_score = field("best")?.parse::<u32>().ok()?.max(game.score);
+        game.constellation_trace = field("trace")
+            .unwrap_or_default()
+            .split(',')
+            .filter_map(|pair| {
+                let (x, y) = pair.split_once(':')?;
+                Some([x.parse().ok()?, y.parse().ok()?])
+            })
+            .take(720)
+            .collect();
+
+        // Restore latched effects far in the past so intros do not replay.
+        let stage: u32 = field("stage").and_then(|v| v.parse().ok()).unwrap_or(0);
+        game.latch_stages(stage.max(board.into_iter().max().unwrap_or(0)), -1_000.0);
+        Some(game)
+    }
+
+    /// The tile value of the highest stage this run has reached.
+    fn latched_stage_tile(&self) -> u32 {
+        match self.phase() {
+            BoardPhase::Calm => 0,
+            BoardPhase::Surge => 512,
+            BoardPhase::Tension => 1024,
+            BoardPhase::Inferno => 2048,
+            BoardPhase::Ascended => 4096,
+            BoardPhase::Transcendent => 8192,
+        }
+    }
+
+    fn persist(&self) {
+        // Unit tests must never touch the player's real save.
+        if cfg!(test) {
+            return;
+        }
+        let Some(path) = save_path() else { return };
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        // Write then rename, so closing mid-write cannot truncate the save.
+        let temporary = path.with_extension("tmp");
+        if std::fs::write(&temporary, self.to_save()).is_ok() {
+            if let Err(error) = std::fs::rename(&temporary, &path) {
+                eprintln!("Could not save the 2048 run: {error}");
+            }
+        }
     }
 
     fn phase(&self) -> BoardPhase {
@@ -188,7 +271,10 @@ impl Game2048 {
 
     fn refresh_power_stages(&mut self, now: f64) {
         let maximum = self.board.iter().copied().max().unwrap_or(0);
+        self.latch_stages(maximum, now);
+    }
 
+    fn latch_stages(&mut self, maximum: u32, now: f64) {
         if maximum >= 512 && self.surge_started_at.is_none() {
             self.surge_started_at = Some(now);
         }
@@ -269,6 +355,7 @@ impl Game2048 {
         let best_score = self.best_score;
         *self = Self::default();
         self.best_score = best_score;
+        self.persist();
     }
 
     fn spawn_tile(&mut self) -> Option<usize> {
@@ -437,6 +524,7 @@ impl Game2048 {
         if self.phase() == BoardPhase::Transcendent {
             self.record_constellation_step();
         }
+        self.persist();
 
         true
     }
@@ -492,6 +580,10 @@ fn line_indices(direction: Direction, line: usize) -> [usize; 4] {
 // -----------------------------------------------------------------------------
 // Persistent secret unlock
 // -----------------------------------------------------------------------------
+
+fn save_path() -> Option<PathBuf> {
+    crate::settings::user_data_dir().map(|directory| directory.join("2048_run.txt"))
+}
 
 fn origin_unlock_path() -> Option<PathBuf> {
     crate::settings::user_data_dir().map(|directory| directory.join("origin_unlocked.flag"))
@@ -4413,4 +4505,49 @@ fn ease_out_back(value: f32) -> f32 {
     let c1 = 1.70158_f32;
     let c3 = c1 + 1.0;
     1.0 + c3 * (value - 1.0).powi(3) + c1 * (value - 1.0).powi(2)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn game_with(board: [u32; 16]) -> Game2048 {
+        let mut game = Game2048::default();
+        game.board = board;
+        game
+    }
+
+    #[test]
+    fn save_round_trip_keeps_board_scores_and_stage() {
+        let mut board = [0; 16];
+        board[3] = 4096;
+        let mut game = game_with(board);
+        game.score = 900;
+        game.best_score = 1200;
+        game.latch_stages(4096, 5.0);
+        game.constellation_trace = vec![[0.25, 0.5]];
+
+        let loaded = Game2048::from_save(&game.to_save()).expect("valid save");
+        assert_eq!(loaded.board, board);
+        assert_eq!((loaded.score, loaded.best_score), (900, 1200));
+        assert!(loaded.phase() == BoardPhase::Ascended && loaded.has_won);
+        assert_eq!(loaded.constellation_trace, vec![[0.25, 0.5]]);
+    }
+
+    #[test]
+    fn damaged_saves_are_rejected() {
+        for bad in ["", "board=1,2,3", "board=3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0\nscore=0\nbest=0"] {
+            assert!(Game2048::from_save(bad).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_move_merges_each_pair_once() {
+        let mut board = [0; 16];
+        board[..4].copy_from_slice(&[2, 2, 2, 2]);
+        let mut game = game_with(board);
+        assert!(game.apply_move(Direction::Left, 0.0));
+        assert_eq!(&game.board[..2], &[4, 4]);
+        assert_eq!(game.score, 8);
+    }
 }

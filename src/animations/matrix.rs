@@ -334,7 +334,8 @@ impl Animation for Matrix {
                 self.speeds[x] = rng.random_range(8.0..18.0);
                 self.lengths[x] = rng.random_range(8..22);
 
-                // Very rare: approximately one anomaly roll per 3,000 stream resets.
+                // While the secret is armed, each stream reset has a 1-in-2 chance of
+                // sending the red glyph (only one can be on screen at a time).
                 if self.secret_enabled
                     && self.red_signal.is_none()
                     && rng.random_range(0..2_u32) == 0

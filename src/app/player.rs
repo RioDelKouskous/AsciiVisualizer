@@ -144,6 +144,10 @@ pub fn show(
         renderer::draw_backdrop(&render_ui, rect, top, bottom);
     }
 
+    if let Some(paint) = animation.underpaint() {
+        paint.paint(render_ui.painter(), shaken_rect.min, egui::vec2(cw, ch));
+    }
+
     renderer::draw_glows(
         &mut render_ui,
         animation.glows(),

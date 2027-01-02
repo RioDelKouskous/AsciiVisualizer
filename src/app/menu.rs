@@ -109,6 +109,9 @@ impl LivePreview {
         } else {
             art.painter().rect_filled(rect, 0.0, egui::Color32::from_rgb(3, 5, 10));
         }
+        if let Some(paint) = thumbnail.animation.underpaint() {
+            paint.paint(art.painter(), rect.min, egui::vec2(cw, ch));
+        }
         renderer::draw_cells(&mut art, &thumbnail.frame, size.0, size.1, THUMBNAIL_FONT, 1.1, look.lift.min(0.75));
     }
 }

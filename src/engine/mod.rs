@@ -1,3 +1,4 @@
+pub mod paint;
 pub mod renderer;
 pub mod sketch;
 
@@ -32,6 +33,11 @@ pub struct Glow {
 }
 
 pub trait Animation {
+    /// Solid shapes drawn behind the character frame.
+    fn underpaint(&self) -> Option<&paint::Paint> {
+        None
+    }
+
     /// Scenes drawn as vector art return it here and are painted instead of
     /// their character frame.
     fn sketch(&self) -> Option<&sketch::Sketch> {

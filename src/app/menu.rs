@@ -1266,9 +1266,9 @@ pub fn show(
         let base_popup_height = if cfg!(target_os = "android") {
             if has_key_reward { 500.0_f32 } else { 322.0_f32 }
         } else if has_key_reward {
-            540.0_f32
+            560.0_f32
         } else {
-            432.0_f32
+            440.0_f32
         };
         let desired_popup_height = base_popup_height + secret_event_height;
         let popup_height = desired_popup_height.min((screen.height() - 24.0).max(160.0));
@@ -1279,6 +1279,8 @@ pub fn show(
             .fixed_pos(egui::pos2(popup_x, popup_y))
             .show(&ctx, |ui| {
                 ui.set_width(popup_width);
+                // Without this an Area only offers its default height.
+                ui.set_max_height(popup_height);
                 egui::Frame::new()
                     .fill(egui::Color32::from_rgb(8, 15, 25))
                     .stroke(egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(56, 125, 151)))
@@ -1289,6 +1291,7 @@ pub fn show(
                         egui::ScrollArea::vertical()
                             .id_salt("nexus_system_settings_scroll")
                             .max_height((popup_height - 28.0).max(132.0))
+                            .min_scrolled_height((popup_height - 28.0).max(132.0))
                             .auto_shrink([false, false])
                             .show(ui, |ui| {
                                 ui.set_width(popup_width - 28.0);

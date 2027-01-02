@@ -1,6 +1,7 @@
 use crate::animations::AnimationKind;
 use crate::audio::AudioEngine;
-use crate::engine::{Animation, Frame};
+use crate::engine::{Animation, Frame, renderer};
+use super::backdrop;
 use eframe::egui;
 use super::tag::{self, Tag};
 use super::system_panels;
@@ -9,8 +10,9 @@ const TEXT: egui::Color32 = egui::Color32::from_rgb(229, 239, 247);
 const MUTED: egui::Color32 = egui::Color32::from_rgb(112, 132, 151);
 const CYAN: egui::Color32 = egui::Color32::from_rgb(91, 220, 245);
 
-const DESKTOP_PAGE_SIZE: usize = 10;
-const CARD_HEIGHT: f32 = 154.0;
+const CARD_HEIGHT: f32 = 252.0;
+const CARD_MIN_HEIGHT: f32 = 178.0;
+const CARD_MIN_WIDTH: f32 = 300.0;
 const CARD_GAP: f32 = 14.0;
 const PAGE_TRANSITION_DURATION: f32 = 0.42;
 const PAGE_TRANSITION_DISTANCE: f32 = 38.0;
@@ -25,74 +27,89 @@ struct CardPalette {
     end: [u8; 3],
 }
 
+/// A small running copy of each world, used as the artwork of its card.
+#[derive(Default)]
 pub struct LivePreview {
-    active_kind: Option<AnimationKind>,
-    animation: Option<Box<dyn Animation>>,
+    thumbnails: std::collections::HashMap<&'static str, Thumbnail>,
+    /// Frame time of the last thumbnail built, to build at most one per frame.
+    built_at: f32,
+}
+
+struct Thumbnail {
+    animation: Box<dyn Animation>,
     frame: Frame,
+    size: (usize, usize),
     last_time: f32,
 }
-impl Default for LivePreview {
-    fn default() -> Self {
-        Self { active_kind: None, animation: None, frame: Vec::new(), last_time: 0.0 }
-    }
-}
-impl LivePreview {
-    fn update_for(&mut self, kind: AnimationKind, time: f32) {
-        if self.active_kind != Some(kind) {
-            let mut animation = kind.create();
-            animation.set_cell_aspect(0.66);
-            animation.resize(18, 9);
-            self.frame = animation.update(0.0);
-            self.animation = Some(animation);
-            self.active_kind = Some(kind);
-            self.last_time = time;
-        }
-        let delta = (time - self.last_time).clamp(0.0, 0.05);
-        self.last_time = time;
-        if delta > 0.0 {
-            if let Some(animation) = self.animation.as_mut() {
-                self.frame = animation.update(delta);
-            }
-        }
-    }
-    fn clear(&mut self) {
-        self.active_kind = None;
-        self.animation = None;
-        self.frame.clear();
-        self.last_time = 0.0;
-    }
 
-    fn paint(&self, painter: &egui::Painter, rect: egui::Rect, opacity: f32) {
-        if self.frame.is_empty() { return; }
-        let opacity = opacity.clamp(0.0, 1.0);
-        let clipped = painter.with_clip_rect(rect);
-        clipped.rect_filled(rect, 5.0,
-            egui::Color32::from_rgba_unmultiplied(3, 7, 13, (220.0 * opacity) as u8));
-        clipped.rect_stroke(rect, 5.0,
-            egui::Stroke::new(0.8_f32, egui::Color32::from_rgba_unmultiplied(104, 151, 174, (125.0 * opacity) as u8)),
-            egui::StrokeKind::Inside);
-        let rows = self.frame.len().max(1);
-        let columns = self.frame.first().map_or(1, |row| row.len()).max(1);
-        let cell_w = rect.width() / columns as f32;
-        let cell_h = rect.height() / rows as f32;
-        let font_size = (cell_h * 1.12).clamp(4.0, 7.0);
-        for (y, row) in self.frame.iter().enumerate() {
-            for (x, cell) in row.iter().enumerate() {
-                let Some(cell) = cell else { continue; };
-                if cell.character == ' ' { continue; }
-                let color = egui::Color32::from_rgba_unmultiplied(
-                    cell.color[0], cell.color[1], cell.color[2], (255.0 * opacity) as u8,
-                );
-                clipped.text(
-                    egui::pos2(rect.left() + (x as f32 + 0.5) * cell_w,
-                               rect.top() + (y as f32 + 0.5) * cell_h),
-                    egui::Align2::CENTER_CENTER,
-                    cell.character.to_string(),
-                    egui::FontId::monospace(font_size),
-                    color,
-                );
-            }
+const THUMBNAIL_FONT: f32 = 8.0;
+
+impl LivePreview {
+    fn paint(
+        &mut self,
+        ui: &mut egui::Ui,
+        rect: egui::Rect,
+        kind: AnimationKind,
+        time: f32,
+        animate: bool,
+    ) {
+        let font = egui::FontId::monospace(THUMBNAIL_FONT);
+        let (cw, ch) = ui.ctx().fonts_mut(|fonts| (fonts.glyph_width(&font, 'W'), fonts.row_height(&font)));
+        let size = ((rect.width() / cw).ceil() as usize, (rect.height() / ch).ceil() as usize);
+        if size.0 < 4 || size.1 < 4 {
+            return;
         }
+
+        let key = kind.name();
+        if !self.thumbnails.contains_key(key) {
+            if self.built_at == time {
+                ui.ctx().request_repaint();
+                return;
+            }
+            self.built_at = time;
+            let mut animation = kind.create();
+            animation.set_cell_aspect(cw / ch);
+            animation.resize(size.0, size.1);
+            let mut frame = Vec::new();
+            // Run ahead so the still picture is already a developed scene.
+            for _ in 0..75 {
+                animation.update_into(1.0 / 25.0, &mut frame);
+            }
+            self.thumbnails.insert(key, Thumbnail { animation, frame, size, last_time: time });
+            ui.ctx().request_repaint();
+        }
+
+        let Some(thumbnail) = self.thumbnails.get_mut(key) else { return };
+        if thumbnail.size != size {
+            thumbnail.size = size;
+            thumbnail.animation.resize(size.0, size.1);
+            thumbnail.animation.update_into(0.04, &mut thumbnail.frame);
+        }
+        if animate {
+            let delta = (time - thumbnail.last_time).clamp(0.0, 0.05);
+            if delta >= 0.025 {
+                thumbnail.animation.update_into(delta, &mut thumbnail.frame);
+                thumbnail.last_time = time;
+            }
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
+        } else {
+            thumbnail.last_time = time;
+        }
+
+        let look = kind.look();
+        let mut art = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
+            rect.min,
+            egui::vec2(size.0 as f32 * cw + 1.0, size.1 as f32 * ch + 1.0),
+        )));
+        art.shrink_clip_rect(rect);
+        if let Some([r, g, b]) = thumbnail.animation.background_color() {
+            art.painter().rect_filled(rect, 0.0, egui::Color32::from_rgb(r, g, b));
+        } else if let Some((top, bottom)) = look.backdrop {
+            renderer::draw_backdrop(&art, rect, top, bottom);
+        } else {
+            art.painter().rect_filled(rect, 0.0, egui::Color32::from_rgb(3, 5, 10));
+        }
+        renderer::draw_cells(&mut art, &thumbnail.frame, size.0, size.1, THUMBNAIL_FONT, 1.1, look.lift.min(0.75));
     }
 }
 
@@ -132,10 +149,6 @@ pub fn show(
     let audio_available = audio.is_some();
     let ctx = ui.ctx().clone();
     let time = ctx.input(|i| i.time) as f32;
-    if !*live_preview_enabled {
-        live_preview.clear();
-    }
-
     let environment_kinds = {
         let mut kinds = vec![
             AnimationKind::Matrix,
@@ -304,7 +317,13 @@ pub fn show(
     let swipe_direction = if interaction_locked { None } else { detect_library_swipe(&ctx, screen) };
     #[cfg(not(target_os = "android"))]
     let swipe_direction: Option<f32> = None;
-    paint_background(ui, screen, time, environment_plus_open);
+    let backdrop_painter = ui.painter_at(screen);
+    if environment_plus_open {
+        backdrop::deluxe(&backdrop_painter, screen, time);
+    } else {
+        backdrop::library(&backdrop_painter, screen, time);
+    }
+    ctx.request_repaint_after(std::time::Duration::from_millis(33));
 
     // The Vault is a full-page destination inside the library experience.
     // Keeping it here avoids changing the app's primary screen routing.
@@ -373,49 +392,29 @@ pub fn show(
                 })
                 .collect();
 
-            let columns = if ui.available_width() >= 650.0 { 2 } else { 1 };
-            let viewport_height = screen.height();
             let is_android = cfg!(target_os = "android");
-            let compact_layout = is_android || viewport_height < 1120.0;
-            let very_compact_layout = is_android || viewport_height < 780.0;
-
-            // At 1080p with 120% Windows scaling the logical height is usually
-            // around 900 points. Show fewer cards per page and use shorter cards
-            // so pagination remains visible without scrolling in the common case.
-            let page_size = if very_compact_layout {
-                if columns == 2 { 4 } else { 3 }
-            } else if compact_layout {
-                if columns == 2 { 6 } else { 4 }
-            } else {
-                DESKTOP_PAGE_SIZE
-            };
-            let card_height = if very_compact_layout {
-                if is_android { 104.0_f32 } else { 112.0_f32 }
-            } else if compact_layout {
-                124.0_f32
-            } else {
-                CARD_HEIGHT
-            };
-            let card_gap = if is_android { 8.0_f32 } else if compact_layout { 10.0_f32 } else { CARD_GAP };
+            let card_gap = if is_android { 8.0_f32 } else { CARD_GAP };
+            let grid_space = (ui.available_width() - 48.0).min(1560.0);
+            let columns = ((grid_space + card_gap) / (CARD_MIN_WIDTH + card_gap))
+                .floor()
+                .clamp(1.0, 4.0) as usize;
+            let viewport_height = screen.height();
+            // Title, toolbar, pagination, audio controls and footer.
+            let chrome_height = if audio_available { 352.0 } else { 300.0 };
+            let grid_height = (viewport_height - chrome_height).max(CARD_MIN_HEIGHT);
+            let rows = ((grid_height + card_gap) / (CARD_MIN_HEIGHT + card_gap))
+                .floor()
+                .clamp(1.0, 3.0) as usize;
+            let card_height = ((grid_height - (rows - 1) as f32 * card_gap) / rows as f32)
+                .clamp(CARD_MIN_HEIGHT, CARD_HEIGHT);
+            let page_size = rows * columns;
 
             let page_count = filtered_kinds.len().div_ceil(page_size).max(1);
             current_page = current_page.min(page_count - 1);
 
-            let rows = page_size.div_ceil(columns);
-            let cards_height = rows as f32 * card_height
-                + (rows.saturating_sub(1)) as f32 * card_gap;
-            let content_height = 126.0 + 58.0 + cards_height + 78.0 + 140.0 + 34.0;
-            let top_space = ((viewport_height - content_height) * 0.5)
-                .max(if compact_layout { 8.0 } else { 14.0 });
+            let cards_height = rows as f32 * card_height + (rows - 1) as f32 * card_gap;
+            let top_space = ((viewport_height - cards_height - chrome_height) * 0.5).max(6.0);
             ui.add_space(top_space);
-            if compact_layout {
-                ui.label(
-                    egui::RichText::new("COMPACT VIEW  ·  SCROLL IF THE FOOTER IS OUT OF VIEW")
-                        .size(7.0)
-                        .color(egui::Color32::from_rgb(70, 99, 116)),
-                );
-                ui.add_space(3.0);
-            }
 
             // Clean, centered title. The old cyan NEXUS wordmark and rails
             // have been removed to give the library more breathing room.
@@ -606,7 +605,7 @@ pub fn show(
             // Count and instruction share a fixed centered rail, so neither
             // drifts to the extreme edge of a wide desktop window.
             ui.add_space(9.0);
-            let status_width = ui.available_width().min(760.0);
+            let status_width = grid_space.max(0.0);
             ui.horizontal(|ui| {
                 ui.add_space(((ui.available_width() - status_width) * 0.5).max(0.0));
                 ui.allocate_ui_with_layout(
@@ -701,17 +700,8 @@ pub fn show(
 
             // ── Gradient environment cards ────────────────────────────────
             let available_width = ui.available_width();
-            let card_width = if is_android {
-                ((available_width.min(900.0)
-                    - (columns - 1) as f32 * card_gap)
-                    / columns as f32)
-                    .clamp(180.0, 440.0)
-            } else {
-                ((available_width.min(770.0)
-                    - (columns - 1) as f32 * card_gap)
-                    / columns as f32)
-                    .clamp(240.0, 360.0)
-            };
+            let card_width = ((grid_space - (columns - 1) as f32 * card_gap) / columns as f32)
+                .min(440.0);
             let grid_width = columns as f32 * card_width
                 + (columns - 1) as f32 * card_gap;
 
@@ -2882,10 +2872,11 @@ fn show_environment_plus_page(ui: &mut egui::Ui, time: f32) -> (bool, Option<Ani
     // rather than a tile in a wall. Compact windows gracefully become a list.
     let available = ui.available_width();
     let content_width = available.min(1500.0);
-    let columns = if content_width >= 1000.0 { 2 } else { 1 };
+    let content_width = content_width - 48.0;
+    let columns = if content_width >= 900.0 { 2 } else { 1 };
     let gap = if columns == 2 { 28.0_f32 } else { 0.0_f32 };
     let card_width = if columns == 2 {
-        ((content_width - gap) / 2.0).clamp(460.0, 700.0)
+        ((content_width - gap) / 2.0).min(700.0)
     } else {
         content_width.min(920.0)
     };
@@ -3714,252 +3705,6 @@ fn paint_carmine_preview(painter: &egui::Painter, rect: egui::Rect, time: f32) {
     );
 }
 
-fn paint_background(ui: &egui::Ui, screen: egui::Rect, time: f32, gold_theme: bool) {
-    let painter = ui.painter_at(screen);
-    let (base_top, base_bottom, accent, secondary, star) = if gold_theme {
-        (
-            [6, 6, 9],
-            [17, 10, 11],
-            [190, 132, 72],
-            [111, 53, 47],
-            [255, 211, 150],
-        )
-    } else {
-        (
-            [3, 6, 13],
-            [5, 11, 22],
-            [65, 177, 211],
-            [111, 83, 190],
-            [177, 224, 246],
-        )
-    };
-
-    painter.rect_filled(
-        screen,
-        0.0,
-        egui::Color32::from_rgb(base_top[0], base_top[1], base_top[2]),
-    );
-
-    // A restrained vertical falloff gives the library depth without the old
-    // "horizon/floor" look. The card grid remains the visual focal point.
-    for band in 0..18 {
-        let t = band as f32 / 17.0;
-        let top = screen.top() + t * screen.height();
-        let bottom = screen.top() + (t + 1.0 / 17.0) * screen.height() + 1.0;
-        let blend = t * t * 0.82;
-        let color = egui::Color32::from_rgb(
-            (base_top[0] as f32 + (base_bottom[0] as f32 - base_top[0] as f32) * blend) as u8,
-            (base_top[1] as f32 + (base_bottom[1] as f32 - base_top[1] as f32) * blend) as u8,
-            (base_top[2] as f32 + (base_bottom[2] as f32 - base_top[2] as f32) * blend) as u8,
-        );
-        painter.rect_filled(
-            egui::Rect::from_min_max(
-                egui::pos2(screen.left(), top),
-                egui::pos2(screen.right(), bottom),
-            ),
-            0.0,
-            color,
-        );
-    }
-
-    // Broad, faint colour pools sit behind the interface like distant light
-    // sources. They are simple layered circles, not a per-pixel shader.
-    let drift = (time * 0.035).sin() * screen.width() * 0.018;
-    let glow_sources = [
-        (
-            egui::pos2(screen.left() + screen.width() * 0.17 + drift, screen.top() + screen.height() * 0.34),
-            screen.width() * 0.28,
-            accent,
-        ),
-        (
-            egui::pos2(screen.left() + screen.width() * 0.86 - drift, screen.top() + screen.height() * 0.40),
-            screen.width() * 0.27,
-            secondary,
-        ),
-        (
-            egui::pos2(screen.center().x, screen.top() + screen.height() * 0.31),
-            screen.width() * 0.34,
-            accent,
-        ),
-    ];
-    for (center, radius, color) in glow_sources {
-        for layer in (0..11).rev() {
-            let t = layer as f32 / 10.0;
-            let layer_radius = radius * (0.18 + t * 0.82);
-            let alpha = (1.0 + (1.0 - t) * 1.8) as u8;
-            painter.circle_filled(
-                center,
-                layer_radius,
-                egui::Color32::from_rgba_unmultiplied(
-                    color[0], color[1], color[2], alpha,
-                ),
-            );
-        }
-    }
-
-    // The central aperture is made from subtle elliptical instrument rings.
-    // A little rotation keeps it alive without competing with the cards.
-    let center = egui::pos2(
-        screen.center().x,
-        screen.top() + screen.height() * 0.39,
-    );
-    let rotation = time * 0.018;
-    for (rx, ry, alpha, width, phase) in [
-        (screen.width() * 0.35, screen.height() * 0.43, 13, 0.9, 0.0),
-        (screen.width() * 0.43, screen.height() * 0.54, 8, 0.75_f32, 0.17),
-        (screen.width() * 0.25, screen.height() * 0.31, 8, 0.65, -0.10),
-    ] {
-        let mut points = Vec::with_capacity(65);
-        for step in 0..=64 {
-            let angle = std::f32::consts::TAU * step as f32 / 64.0;
-            let local_x = rx * angle.cos();
-            let local_y = ry * angle.sin();
-            let angle = rotation + phase;
-            let x = local_x * angle.cos() - local_y * angle.sin();
-            let y = local_x * angle.sin() + local_y * angle.cos();
-            points.push(center + egui::vec2(x, y));
-        }
-        painter.add(egui::Shape::line(
-            points,
-            egui::Stroke::new(
-                width,
-                egui::Color32::from_rgba_unmultiplied(
-                    accent[0], accent[1], accent[2], alpha,
-                ),
-            ),
-        ));
-    }
-
-    // Fine orbit ticks and small junctions make the halo read as a designed
-    // interface instrument instead of a decorative circle.
-    for index in 0..48 {
-        let angle = std::f32::consts::TAU * index as f32 / 48.0 + rotation;
-        let outer = egui::pos2(
-            center.x + angle.cos() * screen.width() * 0.405,
-            center.y + angle.sin() * screen.height() * 0.49,
-        );
-        let inner = egui::pos2(
-            center.x + angle.cos() * (screen.width() * 0.405 - if index % 4 == 0 { 8.0 } else { 3.0 }),
-            center.y + angle.sin() * (screen.height() * 0.49 - if index % 4 == 0 { 8.0 } else { 3.0 }),
-        );
-        let alpha = if index % 4 == 0 { 31 } else { 12 };
-        painter.line_segment(
-            [inner, outer],
-            egui::Stroke::new(
-                if index % 4 == 0 { 0.85 } else { 0.55_f32 },
-                egui::Color32::from_rgba_unmultiplied(
-                    star[0], star[1], star[2], alpha,
-                ),
-            ),
-        );
-    }
-
-    // Sparse, anchored signal points: they twinkle in place rather than
-    // jittering across the screen, keeping the background calm and readable.
-    for index in 0..46 {
-        let mut seed = (index as u32).wrapping_mul(2_246_822_519);
-        seed ^= seed >> 15;
-        seed = seed.wrapping_mul(3_266_489_917);
-        seed ^= seed >> 16;
-        let nx = (seed & 0xffff) as f32 / 65_535.0;
-        let ny = ((seed >> 16) & 0xffff) as f32 / 65_535.0;
-        let x = screen.left() + nx * screen.width();
-        let y = screen.top() + ny * screen.height();
-        let pulse = (time * (0.55 + (index % 5) as f32 * 0.11) + index as f32 * 1.73)
-            .sin() * 0.5 + 0.5;
-        let alpha = (7.0 + pulse * if index % 9 == 0 { 26.0 } else { 11.0 }) as u8;
-        let radius = if index % 9 == 0 { 1.25 + pulse * 0.75 } else { 0.65 };
-        painter.circle_filled(
-            egui::pos2(x, y),
-            radius,
-            egui::Color32::from_rgba_unmultiplied(
-                star[0], star[1], star[2], alpha,
-            ),
-        );
-        if index % 9 == 0 && pulse > 0.72 {
-            painter.line_segment(
-                [egui::pos2(x - 4.0, y), egui::pos2(x + 4.0, y)],
-                egui::Stroke::new(
-                    0.55_f32,
-                    egui::Color32::from_rgba_unmultiplied(
-                        star[0], star[1], star[2], (alpha as f32 * 0.62) as u8,
-                    ),
-                ),
-            );
-        }
-    }
-
-    // Angular data rails frame the outer edges. These replace the old
-    // perspective floor grid and give the library a cleaner control-room feel.
-    let rail_alpha = if gold_theme { 24 } else { 22 };
-    for side in [0.0_f32, 1.0_f32] {
-        let edge_x = if side < 0.5 { screen.left() } else { screen.right() };
-        let direction = if side < 0.5 { 1.0 } else { -1.0 };
-        let x0 = edge_x + direction * screen.width() * 0.045;
-        let x1 = edge_x + direction * screen.width() * 0.105;
-        let top_y = screen.top() + screen.height() * 0.16;
-        let lower_y = screen.top() + screen.height() * 0.78;
-        let rail_color = egui::Color32::from_rgba_unmultiplied(
-            accent[0], accent[1], accent[2], rail_alpha,
-        );
-        painter.line_segment(
-            [egui::pos2(x0, top_y), egui::pos2(x0, lower_y)],
-            egui::Stroke::new(0.7_f32, rail_color),
-        );
-        painter.line_segment(
-            [egui::pos2(edge_x, top_y + 34.0), egui::pos2(x1, top_y + 34.0)],
-            egui::Stroke::new(0.65_f32, rail_color),
-        );
-        painter.line_segment(
-            [egui::pos2(x0, lower_y - 42.0), egui::pos2(edge_x, lower_y - 42.0)],
-            egui::Stroke::new(0.65_f32, rail_color),
-        );
-        for node_y in [top_y + 34.0, screen.center().y, lower_y - 42.0] {
-            painter.circle_filled(
-                egui::pos2(x0, node_y),
-                2.0,
-                egui::Color32::from_rgba_unmultiplied(
-                    star[0], star[1], star[2], 54,
-                ),
-            );
-        }
-    }
-
-    // Tiny corner registration marks finish the frame.
-    let corner = egui::Color32::from_rgba_unmultiplied(
-        accent[0], accent[1], accent[2], 38,
-    );
-    let inset = 18.0;
-    let length = 28.0;
-    for (x, y, sx, sy) in [
-        (screen.left() + inset, screen.top() + inset, 1.0, 1.0),
-        (screen.right() - inset, screen.top() + inset, -1.0, 1.0),
-        (screen.left() + inset, screen.bottom() - inset, 1.0, -1.0),
-        (screen.right() - inset, screen.bottom() - inset, -1.0, -1.0),
-    ] {
-        let origin = egui::pos2(x, y);
-        painter.line_segment(
-            [origin, origin + egui::vec2(length * sx, 0.0)],
-            egui::Stroke::new(0.8_f32, corner),
-        );
-        painter.line_segment(
-            [origin, origin + egui::vec2(0.0, length * sy)],
-            egui::Stroke::new(0.8_f32, corner),
-        );
-    }
-
-    // A single, low-opacity scanner glides over the background at a slow pace.
-    let scan_x = screen.left() + (time * 8.0).rem_euclid(screen.width().max(1.0));
-    painter.line_segment(
-        [egui::pos2(scan_x, screen.top()), egui::pos2(scan_x, screen.bottom())],
-        egui::Stroke::new(
-            10.0_f32,
-            egui::Color32::from_rgba_unmultiplied(
-                accent[0], accent[1], accent[2], 3,
-            ),
-        ),
-    );
-}
 fn page_arrow(ui: &mut egui::Ui, left: bool, enabled: bool, time: f32) -> bool {
     let size = egui::vec2(38.0, 34.0);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
@@ -5211,8 +4956,6 @@ fn animation_card(
 ) -> Option<AnimationCardAction> {
     let size = egui::vec2(width, height);
     let (allocated_rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-    let compact = height < CARD_HEIGHT;
-    let scale = (height / CARD_HEIGHT).clamp(0.72, 1.0);
     let ctx = ui.ctx().clone();
     let opacity = opacity.clamp(0.0, 1.0);
     let palette = palette_for(kind);
@@ -5250,10 +4993,10 @@ fn animation_card(
     // Keep the muffled hit target distinct from the card's launch targets.
     let control_rect = egui::Rect::from_min_size(
         egui::pos2(
-            rect.right() - 111.0,
-            rect.bottom() - if compact { 24.0 } else { 28.0 },
+            rect.right() - 87.0,
+            rect.bottom() - 27.0,
         ),
-        egui::vec2(101.0, if compact { 18.0 } else { 20.0 }),
+        egui::vec2(79.0, 19.0),
     );
     let top_launch_right = rect.right();
     let top_launch_rect = egui::Rect::from_min_max(
@@ -5347,10 +5090,6 @@ fn animation_card(
         if hovered { 1.0 } else { 0.0 },
         0.15,
     );
-    if hovered && live_preview_enabled {
-        live_preview.update_for(kind, time);
-        ctx.request_repaint_after(std::time::Duration::from_millis(33));
-    }
     let pressed = ctx.animate_value_with_time(
         egui::Id::new(("nexus_card_pressed_v4", index)),
         if top_response.is_pointer_button_down_on() || lower_response.is_pointer_button_down_on() { 1.0 } else { 0.0 },
@@ -5365,165 +5104,102 @@ fn animation_card(
         ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
     }
 
-    let visual_rect = rect.translate(egui::vec2(horizontal_offset, 0.0));
-    let visual_control_rect = control_rect.translate(egui::vec2(horizontal_offset, 0.0));
-    let painter = ui.painter();
-    let clipped = painter.with_clip_rect(visual_rect);
-    // Lift, deepen and brighten the panel as the pointer approaches it.
-    painter.rect_filled(
-        visual_rect.expand(2.0 + hover * 3.0),
-        13.0,
-        egui::Color32::from_rgba_unmultiplied(
-            palette.middle[0], palette.middle[1], palette.middle[2], (5.0 + hover * 20.0) as u8,
-        ),
-    );
-    painter.rect_filled(
-        visual_rect,
-        11.0,
-        egui::Color32::from_rgb(
-            9 + (hover * 6.0) as u8,
-            15 + (hover * 7.0) as u8,
-            24 + (hover * 9.0) as u8,
-        ),
-    );
+    let visual_rect = rect.translate(egui::vec2(horizontal_offset, -hover * 3.0 + pressed * 2.0));
+    let visual_control_rect = control_rect.translate(visual_rect.min - rect.min);
+    let painter = ui.painter().clone();
+    let tone = |c: [u8; 3], a: f32| egui::Color32::from_rgba_unmultiplied(c[0], c[1], c[2], (a * opacity) as u8);
 
-    clipped.circle_filled(
-        visual_rect.left_top() + egui::vec2(25.0, 3.0),
-        94.0 + hover * 24.0,
-        egui::Color32::from_rgba_unmultiplied(
-            palette.start[0], palette.start[1], palette.start[2], (5.0 + hover * 22.0) as u8,
-        ),
-    );
-    clipped.circle_filled(
-        visual_rect.right_bottom() - egui::vec2(8.0, 8.0),
-        86.0 + hover * 20.0,
-        egui::Color32::from_rgba_unmultiplied(
-            palette.end[0], palette.end[1], palette.end[2], (4.0 + hover * 21.0) as u8,
-        ),
-    );
-
-    // Gradient identity strip with a more noticeable, smoothly sweeping highlight.
-    let gradient_rect = egui::Rect::from_min_max(
-        visual_rect.left_top() + egui::vec2(1.0, 1.0),
-        egui::pos2(visual_rect.right() - 1.0, visual_rect.top() + 8.0),
-    );
-    paint_gradient_bar(painter, gradient_rect, palette, opacity);
-    let sweep_speed = 38.0 + hover * 70.0;
-    let sweep_x = gradient_rect.left()
-        + ((time * sweep_speed + index as f32 * 23.0).rem_euclid(gradient_rect.width().max(1.0)));
-    painter.line_segment(
-        [
-            egui::pos2(sweep_x, gradient_rect.top() + 1.0),
-            egui::pos2(sweep_x, gradient_rect.bottom() - 1.0),
-        ],
-        egui::Stroke::new(1.3_f32 + hover * 0.8, fade_color(egui::Color32::WHITE, (0.25 + hover * 0.38) * opacity)),
-    );
-
-    // A brighter two-layer border and a small active rail make hover obvious.
-    painter.rect_stroke(
-        visual_rect,
-        11.0,
-        egui::Stroke::new(
-            1.0_f32 + hover * 1.25,
-            egui::Color32::from_rgba_unmultiplied(
-                palette.middle[0], palette.middle[1], palette.middle[2], ((58.0 + hover * 155.0) * opacity) as u8,
-            ),
-        ),
-        egui::StrokeKind::Outside,
-    );
-    if hover > 0.02 {
-        painter.rect_stroke(
-            visual_rect.expand(2.0 + hover * 2.0),
-            13.0,
-            egui::Stroke::new(
-                1.0_f32,
-                egui::Color32::from_rgba_unmultiplied(
-                    palette.end[0], palette.end[1], palette.end[2], (20.0 + hover * 55.0) as u8,
-                ),
-            ),
-            egui::StrokeKind::Outside,
+    // Soft shadow, then the body.
+    for step in 1..=4 {
+        let spread = step as f32 * (2.0 + hover);
+        painter.rect_filled(
+            visual_rect.expand(spread).translate(egui::vec2(0.0, 5.0)),
+            14.0 + spread,
+            egui::Color32::from_black_alpha((26.0 * opacity) as u8),
         );
     }
+    if hover > 0.01 {
+        painter.rect_filled(visual_rect.expand(4.0 * hover), 17.0, tone(palette.middle, 55.0 * hover));
+    }
+    painter.rect_filled(visual_rect, 13.0, tone([12, 17, 29], 248.0));
 
-    // Top metadata and animated module glyph.
-    painter.text(
-        visual_rect.left_top() + egui::vec2(16.0, 22.0 * scale),
-        egui::Align2::LEFT_CENTER,
-        format!("MODULE  {:02}", index + 1),
-        egui::FontId::monospace(8.0),
-        fade_color(MUTED, opacity),
+    // The world itself, running in miniature.
+    let art = egui::Rect::from_min_max(
+        visual_rect.min + egui::vec2(6.0, 6.0),
+        egui::pos2(visual_rect.right() - 6.0, visual_rect.bottom() - 78.0),
     );
-    let icon_center = visual_rect.right_top() + egui::vec2(-29.0 * scale, 32.0 * scale);
-    painter.circle_filled(
-        icon_center,
-        17.0 * scale + hover * 4.0,
-        egui::Color32::from_rgba_unmultiplied(
-            palette.middle[0], palette.middle[1], palette.middle[2], (15.0 + hover * 32.0) as u8,
-        ),
-    );
-    painter.circle_stroke(
-        icon_center,
-        17.0 * scale + hover * 4.0,
-        egui::Stroke::new(
-            1.0_f32 + hover * 0.8,
-            egui::Color32::from_rgba_unmultiplied(
-                palette.end[0], palette.end[1], palette.end[2], (65.0 + hover * 150.0) as u8,
-            ),
-        ),
-    );
-    // Environment icons are drawn as vector artwork rather than font glyphs.
-    // This avoids missing-character boxes on systems with different fonts.
-    paint_environment_icon(
-        painter,
-        kind,
-        icon_center,
-        14.0 + hover * 1.0,
-        palette,
-        time,
-        hover,
-        opacity,
+    if art.is_positive() {
+        live_preview.paint(ui, art, kind, time, hovered && live_preview_enabled);
+        // Fade the art into the card and dim it while a page is turning.
+        let mut shade = egui::Mesh::default();
+        let floor = art.bottom() - art.height().min(34.0);
+        shade.colored_vertex(egui::pos2(art.left(), floor), egui::Color32::TRANSPARENT);
+        shade.colored_vertex(egui::pos2(art.right(), floor), egui::Color32::TRANSPARENT);
+        shade.colored_vertex(art.left_bottom(), tone([12, 17, 29], 235.0));
+        shade.colored_vertex(art.right_bottom(), tone([12, 17, 29], 235.0));
+        shade.add_triangle(0, 1, 2);
+        shade.add_triangle(2, 1, 3);
+        painter.add(shade);
+        if opacity < 1.0 {
+            painter.rect_filled(art, 0.0, egui::Color32::from_rgba_unmultiplied(12, 17, 29, ((1.0 - opacity) * 255.0) as u8));
+        }
+    }
+    painter.rect_stroke(
+        visual_rect,
+        13.0,
+        egui::Stroke::new(1.0 + hover * 0.8, tone(palette.middle, 80.0 + 160.0 * hover)),
+        egui::StrokeKind::Inside,
     );
 
-    painter.text(
-        visual_rect.left_top() + egui::vec2(16.0, 54.0 * scale),
+    // Module number and glyph sit on the art.
+    let badge = egui::Rect::from_min_size(art.min + egui::vec2(7.0, 7.0), egui::vec2(30.0, 18.0));
+    painter.rect_filled(badge, 5.0, tone([6, 9, 17], 220.0));
+    painter.text(badge.center(), egui::Align2::CENTER_CENTER, format!("{:02}", index + 1), egui::FontId::monospace(10.0), tone(palette.end, 255.0));
+    let icon_center = egui::pos2(art.right() - 20.0, art.top() + 20.0);
+    painter.circle_filled(icon_center, 15.0 + hover * 2.0, tone([6, 9, 17], 220.0));
+    paint_environment_icon(&painter, kind, icon_center, 11.0 + hover, palette, time, hover, opacity);
+
+    let text_left = visual_rect.left() + 14.0;
+    let text = painter.with_clip_rect(egui::Rect::from_min_max(
+        visual_rect.min,
+        visual_rect.max - egui::vec2(10.0, 0.0),
+    ));
+    text.text(
+        egui::pos2(text_left, visual_rect.bottom() - 60.0),
         egui::Align2::LEFT_CENTER,
         kind.name(),
-        egui::FontId::proportional(19.0 * scale + hover * 1.0),
+        egui::FontId::proportional(18.0),
         fade_color(TEXT, opacity),
     );
-    painter.text(
-        visual_rect.left_top() + egui::vec2(16.0, 78.0 * scale),
-        egui::Align2::LEFT_CENTER,
-        kind.description(),
-        egui::FontId::proportional(9.5 * scale),
-        fade_color(egui::Color32::from_rgb(151, 169, 183), opacity),
+    // One line of description, cut with an ellipsis when the card is narrow.
+    let mut job = egui::text::LayoutJob::simple_singleline(
+        kind.description().to_owned(),
+        egui::FontId::proportional(11.5),
+        fade_color(egui::Color32::from_rgb(158, 176, 194), opacity),
     );
+    job.wrap = egui::text::TextWrapping::truncate_at_width(visual_rect.width() - 28.0);
+    let galley = painter.layout_job(job);
+    text.galley(egui::pos2(text_left, visual_rect.bottom() - 47.0), galley, TEXT);
 
-    // Atmospheric tags are intentionally kept inside the floating dossier.
-    // The card itself stays clean and focuses on the environment identity.
-
-    // Breathing module-status indicator along the lower edge.
-    let pulse = (time * 1.25 + index as f32 * 0.73).sin() * 0.5 + 0.5;
-    let live_color = egui::Color32::from_rgb(palette.middle[0], palette.middle[1], palette.middle[2]);
-    painter.circle_filled(
-        visual_rect.left_bottom() + egui::vec2(19.0 * scale, -16.0 * scale),
-        2.0 * scale + pulse * 0.65 + hover * 0.6,
-        fade_color(live_color, (0.60 + pulse * 0.35) * opacity),
-    );
-    painter.text(
-        visual_rect.left_bottom() + egui::vec2(28.0 * scale, -16.0 * scale),
-        egui::Align2::LEFT_CENTER,
-        if hover > 0.35 { "READY  /  CLICK TO ENTER  ↗" } else { "MODULE READY" },
-        egui::FontId::monospace(if compact { 6.4 } else { 7.0 }),
-        fade_color(
-            if hover > 0.35 {
-                egui::Color32::from_rgb(palette.end[0], palette.end[1], palette.end[2])
-            } else {
-                MUTED
-            },
-            opacity,
-        ),
-    );
+    // Tags, as many as fit beside the audio switch.
+    let mut tag_x = text_left;
+    for tag in tag::tags_for(kind) {
+        let galley = painter.layout_no_wrap(
+            tag.label().to_owned(),
+            egui::FontId::proportional(10.0),
+            tone(palette.end, 235.0),
+        );
+        let chip = egui::Rect::from_min_size(
+            egui::pos2(tag_x, visual_rect.bottom() - 26.0),
+            egui::vec2(galley.size().x + 12.0, 17.0),
+        );
+        if chip.right() > visual_control_rect.left() - 6.0 {
+            break;
+        }
+        painter.rect_filled(chip, 8.0, tone(palette.start, 55.0));
+        painter.galley(chip.center() - galley.size() * 0.5, galley, TEXT);
+        tag_x = chip.right() + 5.0;
+    }
 
     // The red button is a separate hit target, not part of Cityfall's launch area.
     if end_feature_visible && !end_prompt_open {
@@ -5652,7 +5328,7 @@ fn animation_card(
         egui::vec2(13.0, 13.0),
     );
     let accent = egui::Color32::from_rgb(palette.middle[0], palette.middle[1], palette.middle[2]);
-    paint_checkmark(painter, checkbox_rect, muffled, accent, opacity, control_hover);
+    paint_checkmark(&painter, checkbox_rect, muffled, accent, opacity, control_hover);
     painter.text(
         egui::pos2(checkbox_rect.right() + 6.0, visual_control_rect.center().y),
         egui::Align2::LEFT_CENTER,
@@ -5665,77 +5341,6 @@ fn animation_card(
         if let Some(engine) = audio.as_deref_mut() {
             engine.set_environment_muffled(key, !muffled);
         }
-    }
-
-    // Paint the live thumbnail after the card body and controls. The old
-    // order drew this first, then covered it with the opaque card background.
-    if live_preview_enabled && hover > 0.02 {
-        let preview_size = egui::vec2(98.0 * scale, 34.0 * scale);
-        let preview_rect = egui::Rect::from_min_size(
-            egui::pos2(
-                visual_rect.right() - preview_size.x - 12.0 * scale,
-                visual_rect.top() + height * 0.56,
-            ),
-            preview_size,
-        );
-        painter.rect_filled(
-            preview_rect.expand(2.0),
-            6.0,
-            egui::Color32::from_rgba_unmultiplied(
-                palette.middle[0], palette.middle[1], palette.middle[2],
-                (38.0 * hover * opacity) as u8,
-            ),
-        );
-        live_preview.paint(&painter, preview_rect, hover * opacity);
-        painter.text(
-            egui::pos2(preview_rect.left() + 4.0, preview_rect.top() - 5.0),
-            egui::Align2::LEFT_CENTER,
-            "LIVE FEED",
-            egui::FontId::monospace(5.8),
-            fade_color(
-                egui::Color32::from_rgb(palette.end[0], palette.end[1], palette.end[2]),
-                hover * opacity,
-            ),
-        );
-    }
-
-
-    // Bring up a floating neon dossier beside the active card. The tiny
-    // retained hover target lets the pointer move from the card into the panel.
-    let dossier_state_id = egui::Id::new(("nexus_dossier_active", index));
-    let dossier_start_id = egui::Id::new(("nexus_dossier_start", index));
-    let dossier_was_active = ctx.data(|data| data.get_temp::<bool>(dossier_state_id).unwrap_or(false));
-    let dossier_target = hovered || dossier_was_active;
-    let mut dossier_start = ctx.data(|data| data.get_temp::<f32>(dossier_start_id).unwrap_or(-1.0));
-    if dossier_target && dossier_start < 0.0 {
-        dossier_start = time;
-        ctx.data_mut(|data| data.insert_temp(dossier_start_id, dossier_start));
-    }
-    let flicker_elapsed = if dossier_start >= 0.0 { (time - dossier_start).max(0.0) } else { 1.5 };
-    let dossier_opacity = ctx.animate_value_with_time(
-        egui::Id::new(("nexus_dossier_opacity", index)),
-        if dossier_target { 1.0 } else { 0.0 },
-        0.22,
-    );
-    if dossier_opacity > 0.015 {
-        let (dossier_rect, panel_hovered) = paint_environment_dossier(
-            &ctx, kind, index, visual_rect, time, dossier_opacity, flicker_elapsed,
-        );
-        let pointer_in_bridge = ctx.input(|input| input.pointer.hover_pos())
-            .is_some_and(|pointer| {
-                visual_rect.expand(14.0).union(dossier_rect.expand(14.0)).contains(pointer)
-            });
-        let dossier_stays_active = hovered || panel_hovered || pointer_in_bridge;
-        ctx.data_mut(|data| data.insert_temp(dossier_state_id, dossier_stays_active));
-        if !dossier_stays_active {
-            ctx.data_mut(|data| data.insert_temp(dossier_start_id, -1.0_f32));
-        }
-        ctx.request_repaint();
-    } else {
-        ctx.data_mut(|data| {
-            data.insert_temp(dossier_state_id, false);
-            data.insert_temp(dossier_start_id, -1.0_f32);
-        });
     }
 
     if hovered || (hover > 0.001 && hover < 0.999) || pressed > 0.001
@@ -5755,462 +5360,6 @@ fn animation_card(
     }
 }
 
-
-fn environment_index_classification(kind: AnimationKind) -> (&'static str, [u8; 3]) {
-    use AnimationKind::*;
-    match kind {
-        Cityfall | DeadChannel | Flood | LiminalArchive | TrainStation | TheLongHour | WhiteSpace =>
-            ("UNSTABLE", [238, 177, 105]),
-        Origin | CarmineEye | Ton618 | FairyFountain | SunkenCathedral =>
-            ("RESTRICTED", [239, 107, 121]),
-        _ => ("STABLE", [91, 205, 231]),
-    }
-}
-
-fn paint_environment_dossier(
-    ctx: &egui::Context,
-    kind: AnimationKind,
-    index: usize,
-    card_rect: egui::Rect,
-    time: f32,
-    opacity: f32,
-    flicker_elapsed: f32,
-) -> (egui::Rect, bool) {
-    let bounds = ctx.content_rect().shrink(12.0);
-    let panel_width = if bounds.width() < 1250.0 { 232.0 } else { 286.0 };
-    let panel_height = 208.0;
-    let open_to_left = card_rect.center().x < bounds.center().x;
-    let connector_gap = if bounds.width() < 900.0 { 34.0 } else { 76.0 };
-    let desired_x = if open_to_left {
-        card_rect.left() - panel_width - connector_gap
-    } else {
-        card_rect.right() + connector_gap
-    };
-    let min_x = bounds.left() + 6.0;
-    let max_x = (bounds.right() - panel_width - 6.0).max(min_x);
-    let x = desired_x.clamp(min_x, max_x);
-    let y = (card_rect.center().y - panel_height * 0.5)
-        .clamp(bounds.top() + 8.0, (bounds.bottom() - panel_height - 8.0).max(bounds.top() + 8.0));
-    let position = egui::pos2(x, y);
-    let panel_rect = egui::Rect::from_min_size(position, egui::vec2(panel_width, panel_height));
-
-    let area = egui::Area::new(egui::Id::new(("nexus_environment_dossier_area", index)))
-        .order(egui::Order::Foreground)
-        .fixed_pos(position)
-        .movable(false)
-        .interactable(true)
-        .show(ctx, |ui| {
-            let (rect, response) = ui.allocate_exact_size(
-                egui::vec2(panel_width, panel_height),
-                egui::Sense::hover(),
-            );
-            let painter = ui.painter();
-            let palette = palette_for(kind);
-            // A quick neon ignition: two brown-outs, a surge, then lock-on.
-            const BOOT_FLICKER: [f32; 7] = [
-                0.02, 0.18, 0.04, 0.64, 0.24, 1.0, 1.0,
-            ];
-            let boot_step = (flicker_elapsed / 0.04).floor() as usize;
-            let boot_gain = BOOT_FLICKER.get(boot_step).copied().unwrap_or(1.0);
-            let visible = (opacity * boot_gain).clamp(0.0, 1.0);
-            let accent = egui::Color32::from_rgb(
-                palette.middle[0],
-                palette.middle[1],
-                palette.middle[2],
-            );
-            let bright = egui::Color32::from_rgb(
-                palette.end[0],
-                palette.end[1],
-                palette.end[2],
-            );
-
-            painter.rect_filled(
-                rect.expand(7.0),
-                12.0,
-                egui::Color32::from_rgba_unmultiplied(
-                    palette.middle[0],
-                    palette.middle[1],
-                    palette.middle[2],
-                    (17.0 * visible) as u8,
-                ),
-            );
-            painter.rect_filled(
-                rect,
-                9.0,
-                egui::Color32::from_rgba_unmultiplied(5, 10, 17, (242.0 * visible) as u8),
-            );
-            painter.rect_stroke(
-                rect,
-                9.0,
-                egui::Stroke::new(
-                    1.0 + visible * 0.45,
-                    egui::Color32::from_rgba_unmultiplied(
-                        palette.end[0],
-                        palette.end[1],
-                        palette.end[2],
-                        (150.0 * visible) as u8,
-                    ),
-                ),
-                egui::StrokeKind::Inside,
-            );
-
-            // Draw a circuit-like tether from the card's live-feed window to
-            // the dossier. Orthogonal segments, pulsing nodes and a rotating
-            // scan reticle create the redacted-file connection motif.
-            let wire = painter.with_clip_rect(ctx.content_rect());
-            let card_scale = (card_rect.height() / CARD_HEIGHT).clamp(0.72, 1.0);
-            let feed_size = egui::vec2(98.0 * card_scale, 34.0 * card_scale);
-            let feed_rect = egui::Rect::from_min_size(
-                egui::pos2(
-                    card_rect.right() - feed_size.x - 12.0 * card_scale,
-                    card_rect.top() + card_rect.height() * 0.56,
-                ),
-                feed_size,
-            );
-            // Anchor the wire to the environment card's outer edge, aligned with the
-            // live-preview window. This keeps the connector outside the artwork
-            // instead of drawing across the card's title and tags.
-            let from = if open_to_left {
-                egui::pos2(card_rect.left(), feed_rect.center().y)
-            } else {
-                egui::pos2(card_rect.right(), feed_rect.center().y)
-            };
-            let to = if open_to_left {
-                egui::pos2(rect.right(), rect.top() + 55.0)
-            } else {
-                egui::pos2(rect.left(), rect.top() + 55.0)
-            };
-            let elbow_x = (from.x + to.x) * 0.5;
-            let elbow_a = egui::pos2(elbow_x, from.y);
-            let elbow_b = egui::pos2(elbow_x, to.y);
-            let wire_alpha = (190.0 * visible) as u8;
-            let wire_points = [from, elbow_a, elbow_b, to];
-            for segment in wire_points.windows(2) {
-                wire.line_segment(
-                    [segment[0], segment[1]],
-                    egui::Stroke::new(
-                        3.0_f32,
-                        egui::Color32::from_rgba_unmultiplied(
-                            accent.r(), accent.g(), accent.b(), (28.0 * visible) as u8,
-                        ),
-                    ),
-                );
-                wire.line_segment(
-                    [segment[0], segment[1]],
-                    egui::Stroke::new(
-                        1.0_f32,
-                        egui::Color32::from_rgba_unmultiplied(
-                            bright.r(),
-                            bright.g(),
-                            bright.b(),
-                            wire_alpha,
-                        ),
-                    ),
-                );
-            }
-            let hub = egui::pos2(elbow_x, (from.y + to.y) * 0.5);
-            let hub_radius = 8.0;
-            wire.circle_stroke(
-                hub,
-                hub_radius + 2.0,
-                egui::Stroke::new(
-                    1.0_f32,
-                    egui::Color32::from_rgba_unmultiplied(
-                        bright.r(), bright.g(), bright.b(), (100.0 * visible) as u8,
-                    ),
-                ),
-            );
-            wire.circle_filled(
-                hub,
-                2.1,
-                egui::Color32::from_rgba_unmultiplied(
-                    bright.r(), bright.g(), bright.b(), wire_alpha,
-                ),
-            );
-            let rotation = time * 2.2 + index as f32 * 0.37;
-            let rotating_tip = hub + egui::vec2(rotation.cos(), rotation.sin()) * hub_radius;
-            wire.line_segment(
-                [hub, rotating_tip],
-                egui::Stroke::new(
-                    1.35_f32,
-                    egui::Color32::from_rgba_unmultiplied(
-                        225, 246, 255, (210.0 * visible) as u8,
-                    ),
-                ),
-            );
-            wire.circle_stroke(
-                from,
-                4.5,
-                egui::Stroke::new(
-                    1.2_f32,
-                    egui::Color32::from_rgba_unmultiplied(
-                        bright.r(), bright.g(), bright.b(), (210.0 * visible) as u8,
-                    ),
-                ),
-            );
-            wire.circle_filled(
-                to,
-                2.8,
-                egui::Color32::from_rgba_unmultiplied(
-                    bright.r(), bright.g(), bright.b(), (220.0 * visible) as u8,
-                ),
-            );
-
-            // A small signal packet travels along the three straight wire runs.
-            let length_a = (elbow_a.x - from.x).abs();
-            let length_b = (elbow_b.y - elbow_a.y).abs();
-            let length_c = (to.x - elbow_b.x).abs();
-            let wire_length = (length_a + length_b + length_c).max(1.0);
-            let travel = (time * 105.0 + index as f32 * 11.0).rem_euclid(wire_length);
-            let packet = if travel < length_a {
-                egui::pos2(from.x + (elbow_a.x - from.x).signum() * travel, from.y)
-            } else if travel < length_a + length_b {
-                egui::pos2(elbow_a.x, elbow_a.y + (elbow_b.y - elbow_a.y).signum() * (travel - length_a))
-            } else {
-                egui::pos2(elbow_b.x + (to.x - elbow_b.x).signum() * (travel - length_a - length_b), to.y)
-            };
-            wire.circle_filled(
-                packet,
-                2.1,
-                egui::Color32::from_rgba_unmultiplied(
-                    232, 249, 255, (235.0 * visible) as u8,
-                ),
-            );
-
-            // Neon corner brackets and a moving scan beam make the dossier
-            // feel like a small system panel coming online.
-            let left = rect.left() + 9.0;
-            let right = rect.right() - 9.0;
-            let top = rect.top() + 8.0;
-            let bottom = rect.bottom() - 8.0;
-            let bracket = 12.0;
-            let bracket_stroke = egui::Stroke::new(
-                1.15_f32,
-                egui::Color32::from_rgba_unmultiplied(
-                    bright.r(), bright.g(), bright.b(), (205.0 * visible) as u8,
-                ),
-            );
-            for (a, b) in [
-                (egui::pos2(left, top), egui::pos2(left + bracket, top)),
-                (egui::pos2(left, top), egui::pos2(left, top + bracket)),
-                (egui::pos2(right, top), egui::pos2(right - bracket, top)),
-                (egui::pos2(right, top), egui::pos2(right, top + bracket)),
-                (egui::pos2(left, bottom), egui::pos2(left + bracket, bottom)),
-                (egui::pos2(left, bottom), egui::pos2(left, bottom - bracket)),
-                (egui::pos2(right, bottom), egui::pos2(right - bracket, bottom)),
-                (egui::pos2(right, bottom), egui::pos2(right, bottom - bracket)),
-            ] {
-                painter.line_segment([a, b], bracket_stroke);
-            }
-            let scan_x = rect.left() + 12.0
-                + (time * 92.0 + index as f32 * 19.0).rem_euclid((rect.width() - 24.0).max(1.0));
-            painter.line_segment(
-                [
-                    egui::pos2(scan_x, rect.top() + 3.0),
-                    egui::pos2(scan_x, rect.bottom() - 3.0),
-                ],
-                egui::Stroke::new(
-                    1.0_f32,
-                    egui::Color32::from_rgba_unmultiplied(
-                        bright.r(), bright.g(), bright.b(), (58.0 * visible) as u8,
-                    ),
-                ),
-            );
-
-            painter.text(
-                egui::pos2(rect.left() + 15.0, rect.top() + 18.0),
-                egui::Align2::LEFT_CENTER,
-                "NEXUS  /  ENVIRONMENT INDEX",
-                egui::FontId::monospace(6.7),
-                egui::Color32::from_rgba_unmultiplied(
-                    bright.r(), bright.g(), bright.b(), (220.0 * visible) as u8,
-                ),
-            );
-            painter.text(
-                egui::pos2(rect.right() - 15.0, rect.top() + 18.0),
-                egui::Align2::RIGHT_CENTER,
-                format!("ENTRY {:02}", index + 1),
-                egui::FontId::monospace(6.4),
-                egui::Color32::from_rgba_unmultiplied(148, 174, 193, (190.0 * visible) as u8),
-            );
-            painter.line_segment(
-                [
-                    egui::pos2(rect.left() + 14.0, rect.top() + 31.0),
-                    egui::pos2(rect.right() - 14.0, rect.top() + 31.0),
-                ],
-                egui::Stroke::new(
-                    1.1_f32,
-                    egui::Color32::from_rgba_unmultiplied(
-                        accent.r(), accent.g(), accent.b(), (155.0 * visible) as u8,
-                    ),
-                ),
-            );
-
-            let title_pos = egui::pos2(rect.left() + 15.0, rect.top() + 49.0);
-            let title_jitter = if flicker_elapsed < 0.24 {
-                ((time * 91.0 + index as f32).sin() * 1.1).round()
-            } else {
-                0.0
-            };
-            painter.text(
-                title_pos + egui::vec2(title_jitter + 1.0, 0.0),
-                egui::Align2::LEFT_CENTER,
-                kind.name(),
-                egui::FontId::proportional(15.5),
-                egui::Color32::from_rgba_unmultiplied(
-                    bright.r(), bright.g(), bright.b(), (95.0 * visible) as u8,
-                ),
-            );
-            painter.text(
-                title_pos,
-                egui::Align2::LEFT_CENTER,
-                kind.name(),
-                egui::FontId::proportional(15.5),
-                egui::Color32::from_rgba_unmultiplied(232, 243, 249, (245.0 * visible) as u8),
-            );
-
-            let (index_class, index_rgb) = environment_index_classification(kind);
-            painter.text(
-                egui::pos2(rect.left() + 15.0, rect.top() + 64.0),
-                egui::Align2::LEFT_CENTER,
-                "INDEX CLASSIFICATION",
-                egui::FontId::monospace(5.8),
-                egui::Color32::from_rgba_unmultiplied(126, 151, 171, (190.0 * visible) as u8),
-            );
-            painter.text(
-                egui::pos2(rect.right() - 15.0, rect.top() + 64.0),
-                egui::Align2::RIGHT_CENTER,
-                index_class,
-                egui::FontId::monospace(6.2),
-                egui::Color32::from_rgba_unmultiplied(
-                    index_rgb[0], index_rgb[1], index_rgb[2], (225.0 * visible) as u8,
-                ),
-            );
-
-            // Wrap the environment description to keep long names and lore
-            // text readable at both standard and compact window sizes.
-            let max_chars = ((panel_width - 32.0) / 4.25).floor().max(24.0) as usize;
-            let mut description_lines: Vec<String> = Vec::new();
-            let mut line = String::new();
-            for word in kind.description().split_whitespace() {
-                if !line.is_empty() && line.len() + word.len() + 1 > max_chars {
-                    description_lines.push(std::mem::take(&mut line));
-                }
-                if !line.is_empty() {
-                    line.push(' ');
-                }
-                line.push_str(word);
-            }
-            if !line.is_empty() {
-                description_lines.push(line);
-            }
-            for (line_index, description_line) in description_lines.iter().take(3).enumerate() {
-                painter.text(
-                    egui::pos2(
-                        rect.left() + 15.0,
-                        rect.top() + 82.0 + line_index as f32 * 10.5,
-                    ),
-                    egui::Align2::LEFT_CENTER,
-                    description_line,
-                    egui::FontId::proportional(8.0),
-                    egui::Color32::from_rgba_unmultiplied(157, 177, 191, (215.0 * visible) as u8),
-                );
-            }
-
-            painter.line_segment(
-                [
-                    egui::pos2(rect.left() + 14.0, rect.top() + 118.0),
-                    egui::pos2(rect.right() - 14.0, rect.top() + 118.0),
-                ],
-                egui::Stroke::new(
-                    0.65_f32,
-                    egui::Color32::from_rgba_unmultiplied(98, 124, 145, (92.0 * visible) as u8),
-                ),
-            );
-            painter.text(
-                egui::pos2(rect.left() + 15.0, rect.top() + 131.0),
-                egui::Align2::LEFT_CENTER,
-                "ATMOSPHERIC SIGNATURE  /  TAG CLASSIFICATION",
-                egui::FontId::monospace(5.9),
-                egui::Color32::from_rgba_unmultiplied(126, 151, 171, (200.0 * visible) as u8),
-            );
-
-            let mut chip_x = rect.left() + 15.0;
-            let mut chip_y = rect.top() + 142.0;
-            let chip_right = rect.right() - 14.0;
-            for tag in tag::tags_for(kind) {
-                let label = tag.label();
-                let chip_width = 12.0 + label.chars().count() as f32 * 4.15;
-                if chip_x + chip_width > chip_right {
-                    chip_x = rect.left() + 15.0;
-                    chip_y += 16.0;
-                }
-                if chip_y > rect.top() + 174.0 {
-                    break;
-                }
-                let chip_rect = egui::Rect::from_min_size(
-                    egui::pos2(chip_x, chip_y),
-                    egui::vec2(chip_width, 13.0),
-                );
-                let color = tag.color();
-                painter.rect_filled(
-                    chip_rect,
-                    4.0,
-                    egui::Color32::from_rgba_unmultiplied(
-                        color[0], color[1], color[2], (32.0 * visible) as u8,
-                    ),
-                );
-                painter.rect_stroke(
-                    chip_rect,
-                    4.0,
-                    egui::Stroke::new(
-                        0.65_f32,
-                        egui::Color32::from_rgba_unmultiplied(
-                            color[0], color[1], color[2], (105.0 * visible) as u8,
-                        ),
-                    ),
-                    egui::StrokeKind::Inside,
-                );
-                painter.text(
-                    chip_rect.center(),
-                    egui::Align2::CENTER_CENTER,
-                    label,
-                    egui::FontId::monospace(6.0),
-                    egui::Color32::from_rgba_unmultiplied(211, 224, 233, (220.0 * visible) as u8),
-                );
-                chip_x += chip_width + 5.0;
-            }
-
-            painter.line_segment(
-                [
-                    egui::pos2(rect.left() + 14.0, rect.bottom() - 25.0),
-                    egui::pos2(rect.right() - 14.0, rect.bottom() - 25.0),
-                ],
-                egui::Stroke::new(
-                    0.65_f32,
-                    egui::Color32::from_rgba_unmultiplied(98, 124, 145, (82.0 * visible) as u8),
-                ),
-            );
-            let pulse = (time * 2.1 + index as f32 * 0.77).sin().abs();
-            painter.circle_filled(
-                egui::pos2(rect.left() + 18.0, rect.bottom() - 12.0),
-                2.0 + pulse * 0.7,
-                egui::Color32::from_rgba_unmultiplied(
-                    bright.r(), bright.g(), bright.b(), (210.0 * visible) as u8,
-                ),
-            );
-            painter.text(
-                egui::pos2(rect.left() + 27.0, rect.bottom() - 12.0),
-                egui::Align2::LEFT_CENTER,
-                "ACCESS  /  SELECT MODULE TO INITIALIZE",
-                egui::FontId::monospace(5.8),
-                egui::Color32::from_rgba_unmultiplied(165, 187, 201, (210.0 * visible) as u8),
-            );
-            response.hovered()
-        });
-
-    (panel_rect, area.inner)
-}
 
 fn tag_filter_chip(ui: &mut egui::Ui, tag: Tag, selected: bool, opacity: f32) -> bool {
     let label = tag.label();
@@ -6269,48 +5418,4 @@ fn tag_filter_chip(ui: &mut egui::Ui, tag: Tag, selected: bool, opacity: f32) ->
         ctx.request_repaint();
     }
     response.clicked()
-}
-
-fn paint_gradient_bar(
-    painter: &egui::Painter,
-    rect: egui::Rect,
-    palette: CardPalette,
-    opacity: f32,
-) {
-    const SEGMENTS: usize = 28;
-    let clipped = painter.with_clip_rect(rect);
-    for i in 0..SEGMENTS {
-        let t0 = i as f32 / SEGMENTS as f32;
-        let t1 = (i + 1) as f32 / SEGMENTS as f32;
-        let color = gradient_color(palette, (t0 + t1) * 0.5);
-        let x0 = rect.left() + rect.width() * t0;
-        let x1 = rect.left() + rect.width() * t1 + 0.6;
-        clipped.rect_filled(
-            egui::Rect::from_min_max(
-                egui::pos2(x0, rect.top()),
-                egui::pos2(x1, rect.bottom()),
-            ),
-            0.0,
-            egui::Color32::from_rgba_unmultiplied(
-                color[0], color[1], color[2], (188.0 * opacity) as u8,
-            ),
-        );
-    }
-}
-
-fn gradient_color(palette: CardPalette, t: f32) -> [u8; 3] {
-    if t < 0.5 {
-        mix_rgb(palette.start, palette.middle, t * 2.0)
-    } else {
-        mix_rgb(palette.middle, palette.end, (t - 0.5) * 2.0)
-    }
-}
-
-fn mix_rgb(a: [u8; 3], b: [u8; 3], t: f32) -> [u8; 3] {
-    let t = t.clamp(0.0, 1.0);
-    [
-        (a[0] as f32 + (b[0] as f32 - a[0] as f32) * t) as u8,
-        (a[1] as f32 + (b[1] as f32 - a[1] as f32) * t) as u8,
-        (a[2] as f32 + (b[2] as f32 - a[2] as f32) * t) as u8,
-    ]
 }

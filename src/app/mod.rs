@@ -1,3 +1,4 @@
+mod backdrop;
 pub mod borderless;
 pub mod discord_rpc;
 pub mod end_sequence;
@@ -239,6 +240,13 @@ impl Visualizer {
     }
 
     fn show_library_version(&self, ctx: &egui::Context) {
+        // The Deluxe page scrolls, and the label would sit on top of its cards.
+        let deluxe_open = ctx.data(|data| {
+            data.get_temp::<bool>(egui::Id::new("nexus_environment_plus_open")).unwrap_or(false)
+        });
+        if deluxe_open {
+            return;
+        }
         egui::Area::new(egui::Id::new("nexus_library_version_footer"))
             .order(egui::Order::Foreground)
             .anchor(egui::Align2::LEFT_BOTTOM, egui::vec2(20.0, -28.0))

@@ -169,7 +169,7 @@ impl AnimationKind {
             Self::Ton618 => "An ultramassive quasar with a gravitationally lensed accretion disk",
             Self::FairyFountain => "A sunlit meadow hides an ancient fountain blooming with fairy light",
             Self::TheLongHour => "A colossal clock tower keeps time over an endless rust-red desert",
-            Self::WhiteSpace => "A silent monochrome dreamscape of graphite, memories and familiar objects",
+            Self::WhiteSpace => "A quiet white room, drawn and redrawn in pencil",
         }
     }
 

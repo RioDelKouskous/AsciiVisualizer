@@ -1,4 +1,5 @@
 pub mod renderer;
+pub mod sketch;
 
 #[derive(Clone, Copy)]
 pub struct Cell {
@@ -31,6 +32,12 @@ pub struct Glow {
 }
 
 pub trait Animation {
+    /// Scenes drawn as vector art return it here and are painted instead of
+    /// their character frame.
+    fn sketch(&self) -> Option<&sketch::Sketch> {
+        None
+    }
+
     fn resize(&mut self, width: usize, height: usize);
     fn update(&mut self, delta: f32) -> Frame;
 

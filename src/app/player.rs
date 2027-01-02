@@ -127,6 +127,13 @@ pub fn show(
     let shaken_rect = rect.translate(egui::vec2(offset[0], offset[1]));
     let mut render_ui = ui.new_child(egui::UiBuilder::new().max_rect(shaken_rect));
 
+    if let Some(sketch) = animation.sketch() {
+        sketch.paint(render_ui.painter(), shaken_rect);
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(40));
+        return;
+    }
+
     if let Some(background) = animation.background_color() {
         render_ui.painter().rect_filled(
             shaken_rect,
